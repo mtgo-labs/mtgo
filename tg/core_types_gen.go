@@ -3032,6 +3032,7 @@ type Config struct {
 	RevokePmInbox           bool   `json:"revoke_pm_inbox,omitempty"`
 	BlockedMode             bool   `json:"blocked_mode,omitempty"`
 	ForceTryIPv6            bool   `json:"force_try_ipv6,omitempty"`
+	FpnvAllowed             bool   `json:"fpnv_allowed,omitempty"`
 	// Date is the current date at the server (Unix timestamp).
 	Date int32 `json:"date,omitempty"`
 	// Expires is the expiration timestamp of this config; refetch via help.getConfig when it expires.
@@ -3128,6 +3129,9 @@ func (v *Config) SetFlags() {
 	}
 	if v.ForceTryIPv6 {
 		v.Flags.Set(14)
+	}
+	if v.FpnvAllowed {
+		v.Flags.Set(17)
 	}
 	if v.TmpSessions != 0 {
 		v.Flags.Set(0)
@@ -3265,6 +3269,7 @@ func DecodeConfig(r *Reader) (*Config, error) {
 	v.RevokePmInbox = v.Flags.Has(6)
 	v.BlockedMode = v.Flags.Has(8)
 	v.ForceTryIPv6 = v.Flags.Has(14)
+	v.FpnvAllowed = v.Flags.Has(17)
 	_rDate, _eDate := r.ReadInt32()
 	if _eDate != nil {
 		return nil, _eDate
@@ -14008,6 +14013,7 @@ type WalletTransaction struct {
 	Failed           bool                       `json:"failed,omitempty"`
 	KeyChange        bool                       `json:"key_change,omitempty"`
 	CommentEncrypted bool                       `json:"comment_encrypted,omitempty"`
+	SuspectedSpam    bool                       `json:"suspected_spam,omitempty"`
 	ID               string                     `json:"id,omitempty"`
 	Amount           int64                      `json:"amount,omitempty"`
 	Fee              int64                      `json:"fee,omitempty"`
@@ -14034,6 +14040,9 @@ func (v *WalletTransaction) SetFlags() {
 	}
 	if v.CommentEncrypted {
 		v.Flags.Set(6)
+	}
+	if v.SuspectedSpam {
+		v.Flags.Set(8)
 	}
 	if v.Comment != "" {
 		v.Flags.Set(3)
@@ -14093,6 +14102,7 @@ func DecodeWalletTransaction(r *Reader) (*WalletTransaction, error) {
 	v.Failed = v.Flags.Has(2)
 	v.KeyChange = v.Flags.Has(5)
 	v.CommentEncrypted = v.Flags.Has(6)
+	v.SuspectedSpam = v.Flags.Has(8)
 	_rID, _eID := r.ReadString()
 	if _eID != nil {
 		return nil, _eID
@@ -15336,6 +15346,702 @@ func DecodeWidgetQueryTypeSentTransaction(r *Reader) (*WidgetQueryTypeSentTransa
 func init() {
 	Registry[WidgetQueryTypeSentTransactionTypeID] = func(r *Reader) (TLObject, error) {
 		return DecodeWidgetQueryTypeSentTransaction(r)
+	}
+}
+
+// WalletOnchainGiftActionClass is the interface for TL type WalletOnchainGiftAction.
+// Implementations must satisfy TLObject and are used to represent
+// any constructor of the WalletOnchainGiftAction TL type.
+type WalletOnchainGiftActionClass interface {
+	TLObject
+	isWalletOnchainGiftAction()
+}
+
+// WalletOnchainGiftActionBuyTypeID is the constructor ID for TL type walletOnchainGiftActionBuy.
+const WalletOnchainGiftActionBuyTypeID = 0xf932b52d
+
+// WalletOnchainGiftActionDelistTypeID is the constructor ID for TL type walletOnchainGiftActionDelist.
+const WalletOnchainGiftActionDelistTypeID = 0x9a082f8e
+
+// WalletOnchainGiftActionChangePriceTypeID is the constructor ID for TL type walletOnchainGiftActionChangePrice.
+const WalletOnchainGiftActionChangePriceTypeID = 0x480a59bd
+
+// WalletOnchainGiftActionOfferCreateTypeID is the constructor ID for TL type walletOnchainGiftActionOfferCreate.
+const WalletOnchainGiftActionOfferCreateTypeID = 0xe50fd20e
+
+// WalletOnchainGiftActionOfferAcceptTypeID is the constructor ID for TL type walletOnchainGiftActionOfferAccept.
+const WalletOnchainGiftActionOfferAcceptTypeID = 0xf4d60e48
+
+// WalletOnchainGiftActionOfferCancelTypeID is the constructor ID for TL type walletOnchainGiftActionOfferCancel.
+const WalletOnchainGiftActionOfferCancelTypeID = 0x65c8b78d
+
+// WalletOnchainGiftActionOfferDeclineTypeID is the constructor ID for TL type walletOnchainGiftActionOfferDecline.
+const WalletOnchainGiftActionOfferDeclineTypeID = 0xc5a854ec
+
+// WalletOnchainGiftActionOfferExpireTypeID is the constructor ID for TL type walletOnchainGiftActionOfferExpire.
+const WalletOnchainGiftActionOfferExpireTypeID = 0xda858ed0
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionBuy as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionBuy) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionDelist as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionDelist) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionChangePrice as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionChangePrice) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionOfferCreate as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionOfferCreate) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionOfferAccept as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionOfferAccept) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionOfferCancel as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionOfferCancel) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionOfferDecline as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionOfferDecline) isWalletOnchainGiftAction() {}
+
+// isWalletOnchainGiftAction marks WalletOnchainGiftActionOfferExpire as implementing the WalletOnchainGiftActionClass interface.
+func (*WalletOnchainGiftActionOfferExpire) isWalletOnchainGiftAction() {}
+
+// WalletOnchainGiftActionBuy represents the TL constructor walletOnchainGiftActionBuy (0xf932b52d).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionBuy for reference.
+type WalletOnchainGiftActionBuy struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0xf932b52d.
+func (v *WalletOnchainGiftActionBuy) ConstructorID() uint32 {
+	return WalletOnchainGiftActionBuyTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionBuy to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionBuy) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionBuyTypeID)
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionBuy deserializes a WalletOnchainGiftActionBuy from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionBuy(r *Reader) (*WalletOnchainGiftActionBuy, error) {
+	v := &WalletOnchainGiftActionBuy{}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionBuyTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionBuy(r)
+	}
+}
+
+// WalletOnchainGiftActionDelist represents the TL constructor walletOnchainGiftActionDelist (0x9a082f8e).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionDelist for reference.
+type WalletOnchainGiftActionDelist struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0x9a082f8e.
+func (v *WalletOnchainGiftActionDelist) ConstructorID() uint32 {
+	return WalletOnchainGiftActionDelistTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionDelist to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionDelist) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionDelistTypeID)
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionDelist deserializes a WalletOnchainGiftActionDelist from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionDelist(r *Reader) (*WalletOnchainGiftActionDelist, error) {
+	v := &WalletOnchainGiftActionDelist{}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionDelistTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionDelist(r)
+	}
+}
+
+// WalletOnchainGiftActionChangePrice represents the TL constructor walletOnchainGiftActionChangePrice (0x480a59bd).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionChangePrice for reference.
+type WalletOnchainGiftActionChangePrice struct {
+	Flags    Fields `json:"-"`
+	OldPrice int64  `json:"old_price,omitempty"`
+	NewPrice int64  `json:"new_price,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletOnchainGiftActionChangePrice) SetFlags() {
+	if v.OldPrice != 0 {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x480a59bd.
+func (v *WalletOnchainGiftActionChangePrice) ConstructorID() uint32 {
+	return WalletOnchainGiftActionChangePriceTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionChangePrice to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionChangePrice) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionChangePriceTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteLong(b, v.OldPrice)
+	}
+	WriteLong(b, v.NewPrice)
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionChangePrice deserializes a WalletOnchainGiftActionChangePrice from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionChangePrice(r *Reader) (*WalletOnchainGiftActionChangePrice, error) {
+	v := &WalletOnchainGiftActionChangePrice{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_rOldPrice, _eOldPrice := r.ReadInt64()
+		if _eOldPrice != nil {
+			return nil, _eOldPrice
+		}
+		v.OldPrice = _rOldPrice
+	}
+	_rNewPrice, _eNewPrice := r.ReadInt64()
+	if _eNewPrice != nil {
+		return nil, _eNewPrice
+	}
+	v.NewPrice = _rNewPrice
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionChangePriceTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionChangePrice(r)
+	}
+}
+
+// WalletOnchainGiftActionOfferCreate represents the TL constructor walletOnchainGiftActionOfferCreate (0xe50fd20e).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionOfferCreate for reference.
+type WalletOnchainGiftActionOfferCreate struct {
+	Flags               Fields `json:"-"`
+	OfferAddress        string `json:"offer_address,omitempty"`
+	CounterpartyAddress string `json:"counterparty_address,omitempty"`
+	Price               int64  `json:"price,omitempty"`
+	Amount              int64  `json:"amount,omitempty"`
+	ServiceFee          int64  `json:"service_fee,omitempty"`
+	ExpiresAt           int32  `json:"expires_at,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletOnchainGiftActionOfferCreate) SetFlags() {
+	if v.CounterpartyAddress != "" {
+		v.Flags.Set(0)
+	}
+	if v.ExpiresAt != 0 {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xe50fd20e.
+func (v *WalletOnchainGiftActionOfferCreate) ConstructorID() uint32 {
+	return WalletOnchainGiftActionOfferCreateTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionOfferCreate to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionOfferCreate) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionOfferCreateTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.OfferAddress)
+	if v.Flags.Has(0) {
+		WriteString(b, v.CounterpartyAddress)
+	}
+	WriteLong(b, v.Price)
+	WriteLong(b, v.Amount)
+	WriteLong(b, v.ServiceFee)
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.ExpiresAt))
+	}
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionOfferCreate deserializes a WalletOnchainGiftActionOfferCreate from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionOfferCreate(r *Reader) (*WalletOnchainGiftActionOfferCreate, error) {
+	v := &WalletOnchainGiftActionOfferCreate{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	if v.Flags.Has(0) {
+		_rCounterpartyAddress, _eCounterpartyAddress := r.ReadString()
+		if _eCounterpartyAddress != nil {
+			return nil, _eCounterpartyAddress
+		}
+		v.CounterpartyAddress = _rCounterpartyAddress
+	}
+	_rPrice, _ePrice := r.ReadInt64()
+	if _ePrice != nil {
+		return nil, _ePrice
+	}
+	v.Price = _rPrice
+	_rAmount, _eAmount := r.ReadInt64()
+	if _eAmount != nil {
+		return nil, _eAmount
+	}
+	v.Amount = _rAmount
+	_rServiceFee, _eServiceFee := r.ReadInt64()
+	if _eServiceFee != nil {
+		return nil, _eServiceFee
+	}
+	v.ServiceFee = _rServiceFee
+	if v.Flags.Has(1) {
+		_rExpiresAt, _eExpiresAt := r.ReadInt32()
+		if _eExpiresAt != nil {
+			return nil, _eExpiresAt
+		}
+		v.ExpiresAt = _rExpiresAt
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionOfferCreateTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionOfferCreate(r)
+	}
+}
+
+// WalletOnchainGiftActionOfferAccept represents the TL constructor walletOnchainGiftActionOfferAccept (0xf4d60e48).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionOfferAccept for reference.
+type WalletOnchainGiftActionOfferAccept struct {
+	Flags               Fields `json:"-"`
+	Buyer               bool   `json:"buyer,omitempty"`
+	OfferAddress        string `json:"offer_address,omitempty"`
+	CounterpartyAddress string `json:"counterparty_address,omitempty"`
+	Price               int64  `json:"price,omitempty"`
+	ServiceFee          int64  `json:"service_fee,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletOnchainGiftActionOfferAccept) SetFlags() {
+	if v.Buyer {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xf4d60e48.
+func (v *WalletOnchainGiftActionOfferAccept) ConstructorID() uint32 {
+	return WalletOnchainGiftActionOfferAcceptTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionOfferAccept to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionOfferAccept) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionOfferAcceptTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.OfferAddress)
+	WriteString(b, v.CounterpartyAddress)
+	WriteLong(b, v.Price)
+	WriteLong(b, v.ServiceFee)
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionOfferAccept deserializes a WalletOnchainGiftActionOfferAccept from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionOfferAccept(r *Reader) (*WalletOnchainGiftActionOfferAccept, error) {
+	v := &WalletOnchainGiftActionOfferAccept{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Buyer = v.Flags.Has(0)
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	_rCounterpartyAddress, _eCounterpartyAddress := r.ReadString()
+	if _eCounterpartyAddress != nil {
+		return nil, _eCounterpartyAddress
+	}
+	v.CounterpartyAddress = _rCounterpartyAddress
+	_rPrice, _ePrice := r.ReadInt64()
+	if _ePrice != nil {
+		return nil, _ePrice
+	}
+	v.Price = _rPrice
+	_rServiceFee, _eServiceFee := r.ReadInt64()
+	if _eServiceFee != nil {
+		return nil, _eServiceFee
+	}
+	v.ServiceFee = _rServiceFee
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionOfferAcceptTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionOfferAccept(r)
+	}
+}
+
+// WalletOnchainGiftActionOfferCancel represents the TL constructor walletOnchainGiftActionOfferCancel (0x65c8b78d).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionOfferCancel for reference.
+type WalletOnchainGiftActionOfferCancel struct {
+	Flags               Fields `json:"-"`
+	OfferAddress        string `json:"offer_address,omitempty"`
+	CounterpartyAddress string `json:"counterparty_address,omitempty"`
+	Price               int64  `json:"price,omitempty"`
+	RefundAmount        int64  `json:"refund_amount,omitempty"`
+	Fine                int64  `json:"fine,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletOnchainGiftActionOfferCancel) SetFlags() {
+	if v.CounterpartyAddress != "" {
+		v.Flags.Set(0)
+	}
+	if v.Price != 0 {
+		v.Flags.Set(1)
+	}
+	if v.Fine != 0 {
+		v.Flags.Set(2)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x65c8b78d.
+func (v *WalletOnchainGiftActionOfferCancel) ConstructorID() uint32 {
+	return WalletOnchainGiftActionOfferCancelTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionOfferCancel to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionOfferCancel) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionOfferCancelTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.OfferAddress)
+	if v.Flags.Has(0) {
+		WriteString(b, v.CounterpartyAddress)
+	}
+	if v.Flags.Has(1) {
+		WriteLong(b, v.Price)
+	}
+	WriteLong(b, v.RefundAmount)
+	if v.Flags.Has(2) {
+		WriteLong(b, v.Fine)
+	}
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionOfferCancel deserializes a WalletOnchainGiftActionOfferCancel from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionOfferCancel(r *Reader) (*WalletOnchainGiftActionOfferCancel, error) {
+	v := &WalletOnchainGiftActionOfferCancel{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	if v.Flags.Has(0) {
+		_rCounterpartyAddress, _eCounterpartyAddress := r.ReadString()
+		if _eCounterpartyAddress != nil {
+			return nil, _eCounterpartyAddress
+		}
+		v.CounterpartyAddress = _rCounterpartyAddress
+	}
+	if v.Flags.Has(1) {
+		_rPrice, _ePrice := r.ReadInt64()
+		if _ePrice != nil {
+			return nil, _ePrice
+		}
+		v.Price = _rPrice
+	}
+	_rRefundAmount, _eRefundAmount := r.ReadInt64()
+	if _eRefundAmount != nil {
+		return nil, _eRefundAmount
+	}
+	v.RefundAmount = _rRefundAmount
+	if v.Flags.Has(2) {
+		_rFine, _eFine := r.ReadInt64()
+		if _eFine != nil {
+			return nil, _eFine
+		}
+		v.Fine = _rFine
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionOfferCancelTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionOfferCancel(r)
+	}
+}
+
+// WalletOnchainGiftActionOfferDecline represents the TL constructor walletOnchainGiftActionOfferDecline (0xc5a854ec).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionOfferDecline for reference.
+type WalletOnchainGiftActionOfferDecline struct {
+	Flags               Fields `json:"-"`
+	OfferAddress        string `json:"offer_address,omitempty"`
+	CounterpartyAddress string `json:"counterparty_address,omitempty"`
+	Price               int64  `json:"price,omitempty"`
+	RefundAmount        int64  `json:"refund_amount,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletOnchainGiftActionOfferDecline) SetFlags() {
+	if v.CounterpartyAddress != "" {
+		v.Flags.Set(0)
+	}
+	if v.Price != 0 {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xc5a854ec.
+func (v *WalletOnchainGiftActionOfferDecline) ConstructorID() uint32 {
+	return WalletOnchainGiftActionOfferDeclineTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionOfferDecline to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionOfferDecline) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionOfferDeclineTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.OfferAddress)
+	if v.Flags.Has(0) {
+		WriteString(b, v.CounterpartyAddress)
+	}
+	if v.Flags.Has(1) {
+		WriteLong(b, v.Price)
+	}
+	WriteLong(b, v.RefundAmount)
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionOfferDecline deserializes a WalletOnchainGiftActionOfferDecline from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionOfferDecline(r *Reader) (*WalletOnchainGiftActionOfferDecline, error) {
+	v := &WalletOnchainGiftActionOfferDecline{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	if v.Flags.Has(0) {
+		_rCounterpartyAddress, _eCounterpartyAddress := r.ReadString()
+		if _eCounterpartyAddress != nil {
+			return nil, _eCounterpartyAddress
+		}
+		v.CounterpartyAddress = _rCounterpartyAddress
+	}
+	if v.Flags.Has(1) {
+		_rPrice, _ePrice := r.ReadInt64()
+		if _ePrice != nil {
+			return nil, _ePrice
+		}
+		v.Price = _rPrice
+	}
+	_rRefundAmount, _eRefundAmount := r.ReadInt64()
+	if _eRefundAmount != nil {
+		return nil, _eRefundAmount
+	}
+	v.RefundAmount = _rRefundAmount
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionOfferDeclineTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionOfferDecline(r)
+	}
+}
+
+// WalletOnchainGiftActionOfferExpire represents the TL constructor walletOnchainGiftActionOfferExpire (0xda858ed0).
+//
+// See https://core.telegram.org/constructor/walletOnchainGiftActionOfferExpire for reference.
+type WalletOnchainGiftActionOfferExpire struct {
+	Flags               Fields `json:"-"`
+	OfferAddress        string `json:"offer_address,omitempty"`
+	CounterpartyAddress string `json:"counterparty_address,omitempty"`
+	Price               int64  `json:"price,omitempty"`
+	RefundAmount        int64  `json:"refund_amount,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletOnchainGiftActionOfferExpire) SetFlags() {
+	if v.CounterpartyAddress != "" {
+		v.Flags.Set(0)
+	}
+	if v.Price != 0 {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xda858ed0.
+func (v *WalletOnchainGiftActionOfferExpire) ConstructorID() uint32 {
+	return WalletOnchainGiftActionOfferExpireTypeID
+}
+
+// Encode serializes WalletOnchainGiftActionOfferExpire to a bytes.Buffer using the TL binary protocol.
+func (v *WalletOnchainGiftActionOfferExpire) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletOnchainGiftActionOfferExpireTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.OfferAddress)
+	if v.Flags.Has(0) {
+		WriteString(b, v.CounterpartyAddress)
+	}
+	if v.Flags.Has(1) {
+		WriteLong(b, v.Price)
+	}
+	WriteLong(b, v.RefundAmount)
+	return nil
+}
+
+// DecodeWalletOnchainGiftActionOfferExpire deserializes a WalletOnchainGiftActionOfferExpire from a reader using the TL binary protocol.
+func DecodeWalletOnchainGiftActionOfferExpire(r *Reader) (*WalletOnchainGiftActionOfferExpire, error) {
+	v := &WalletOnchainGiftActionOfferExpire{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	if v.Flags.Has(0) {
+		_rCounterpartyAddress, _eCounterpartyAddress := r.ReadString()
+		if _eCounterpartyAddress != nil {
+			return nil, _eCounterpartyAddress
+		}
+		v.CounterpartyAddress = _rCounterpartyAddress
+	}
+	if v.Flags.Has(1) {
+		_rPrice, _ePrice := r.ReadInt64()
+		if _ePrice != nil {
+			return nil, _ePrice
+		}
+		v.Price = _rPrice
+	}
+	_rRefundAmount, _eRefundAmount := r.ReadInt64()
+	if _eRefundAmount != nil {
+		return nil, _eRefundAmount
+	}
+	v.RefundAmount = _rRefundAmount
+	return v, nil
+}
+
+func init() {
+	Registry[WalletOnchainGiftActionOfferExpireTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletOnchainGiftActionOfferExpire(r)
+	}
+}
+
+// TranscriptionModelTypeID is the constructor ID for TL type transcriptionModel.
+const TranscriptionModelTypeID = 0x00c16f15
+
+// TranscriptionModel represents the TL constructor transcriptionModel (0x00c16f15).
+//
+// See https://core.telegram.org/constructor/transcriptionModel for reference.
+type TranscriptionModel struct {
+	Document  DocumentClass `json:"document,omitempty"`
+	Languages []string      `json:"languages,omitempty"`
+	Version   int32         `json:"version,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x00c16f15.
+func (v *TranscriptionModel) ConstructorID() uint32 {
+	return TranscriptionModelTypeID
+}
+
+// Encode serializes TranscriptionModel to a bytes.Buffer using the TL binary protocol.
+func (v *TranscriptionModel) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, TranscriptionModelTypeID)
+	if _err := EncodeTLObject(b, v.Document); _err != nil {
+		return fmt.Errorf("encode field document: %w", _err)
+	}
+	WriteVectorString(b, v.Languages)
+	WriteInt(b, uint32(v.Version))
+	return nil
+}
+
+// DecodeTranscriptionModel deserializes a TranscriptionModel from a reader using the TL binary protocol.
+func DecodeTranscriptionModel(r *Reader) (*TranscriptionModel, error) {
+	v := &TranscriptionModel{}
+	_objDocument, _errDocument := ReadTLObject(r)
+	if _errDocument != nil {
+		return nil, _errDocument
+	}
+	_cDocument, _okDocument := _objDocument.(DocumentClass)
+	if !_okDocument {
+		return nil, fmt.Errorf("decode: field document: unexpected type %T", _objDocument)
+	}
+	v.Document = _cDocument
+	_vvLanguages, _veLanguages := r.ReadVectorString()
+	if _veLanguages != nil {
+		return nil, _veLanguages
+	}
+	v.Languages = _vvLanguages
+	_rVersion, _eVersion := r.ReadInt32()
+	if _eVersion != nil {
+		return nil, _eVersion
+	}
+	v.Version = _rVersion
+	return v, nil
+}
+
+func init() {
+	Registry[TranscriptionModelTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeTranscriptionModel(r)
 	}
 }
 

@@ -6761,7 +6761,7 @@ type StarGiftClass interface {
 const StarGiftTypeID = 0x313a9547
 
 // StarGiftUniqueTypeID is the constructor ID for TL type starGiftUnique.
-const StarGiftUniqueTypeID = 0x85f0a9cd
+const StarGiftUniqueTypeID = 0x87214192
 
 // isStarGift marks StarGift as implementing the StarGiftClass interface.
 func (*StarGift) isStarGift() {}
@@ -7132,7 +7132,7 @@ func init() {
 	}
 }
 
-// StarGiftUnique represents the TL constructor starGiftUnique (0x85f0a9cd).
+// StarGiftUnique represents the TL constructor starGiftUnique (0x87214192).
 //
 // See https://core.telegram.org/constructor/starGiftUnique for reference.
 type StarGiftUnique struct {
@@ -7142,6 +7142,11 @@ type StarGiftUnique struct {
 	ThemeAvailable      bool                     `json:"theme_available,omitempty"`
 	Burned              bool                     `json:"burned,omitempty"`
 	Crafted             bool                     `json:"crafted,omitempty"`
+	OnchainSale         bool                     `json:"onchain_sale,omitempty"`
+	FixedSale           bool                     `json:"fixed_sale,omitempty"`
+	MySale              bool                     `json:"my_sale,omitempty"`
+	OfferMinAmount      int64                    `json:"offer_min_amount,omitempty"`
+	FeeBps              int32                    `json:"fee_bps,omitempty"`
 	ID                  int64                    `json:"id,omitempty"`
 	GiftID              int64                    `json:"gift_id,omitempty"`
 	Title               string                   `json:"title,omitempty"`
@@ -7182,6 +7187,21 @@ func (v *StarGiftUnique) SetFlags() {
 	}
 	if v.Crafted {
 		v.Flags.Set(15)
+	}
+	if v.OnchainSale {
+		v.Flags.Set(17)
+	}
+	if v.FixedSale {
+		v.Flags.Set(19)
+	}
+	if v.MySale {
+		v.Flags.Set(21)
+	}
+	if v.OfferMinAmount != 0 {
+		v.Flags.Set(18)
+	}
+	if v.FeeBps != 0 {
+		v.Flags.Set(20)
 	}
 	if v.OwnerID != nil {
 		v.Flags.Set(0)
@@ -7227,7 +7247,7 @@ func (v *StarGiftUnique) SetFlags() {
 	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x85f0a9cd.
+// ConstructorID returns the TL constructor identifier 0x87214192.
 func (v *StarGiftUnique) ConstructorID() uint32 {
 	return StarGiftUniqueTypeID
 }
@@ -7240,6 +7260,12 @@ func (v *StarGiftUnique) Encode(b *bytes.Buffer) error {
 	WriteInt(b, StarGiftUniqueTypeID)
 	v.SetFlags()
 	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(18) {
+		WriteLong(b, v.OfferMinAmount)
+	}
+	if v.Flags.Has(20) {
+		WriteInt(b, uint32(v.FeeBps))
+	}
 	WriteLong(b, v.ID)
 	WriteLong(b, v.GiftID)
 	WriteString(b, v.Title)
@@ -7328,6 +7354,23 @@ func DecodeStarGiftUnique(r *Reader) (*StarGiftUnique, error) {
 	v.ThemeAvailable = v.Flags.Has(9)
 	v.Burned = v.Flags.Has(14)
 	v.Crafted = v.Flags.Has(15)
+	v.OnchainSale = v.Flags.Has(17)
+	v.FixedSale = v.Flags.Has(19)
+	v.MySale = v.Flags.Has(21)
+	if v.Flags.Has(18) {
+		_rOfferMinAmount, _eOfferMinAmount := r.ReadInt64()
+		if _eOfferMinAmount != nil {
+			return nil, _eOfferMinAmount
+		}
+		v.OfferMinAmount = _rOfferMinAmount
+	}
+	if v.Flags.Has(20) {
+		_rFeeBps, _eFeeBps := r.ReadInt32()
+		if _eFeeBps != nil {
+			return nil, _eFeeBps
+		}
+		v.FeeBps = _rFeeBps
+	}
 	_rID, _eID := r.ReadInt64()
 	if _eID != nil {
 		return nil, _eID
@@ -12314,5 +12357,522 @@ func DecodePaymentsStarGiftDepositPayload(r *Reader) (*PaymentsStarGiftDepositPa
 func init() {
 	Registry[PaymentsStarGiftDepositPayloadTypeID] = func(r *Reader) (TLObject, error) {
 		return DecodePaymentsStarGiftDepositPayload(r)
+	}
+}
+
+// StarGiftOnchainSalePayloadClass is the interface for TL type StarGiftOnchainSalePayload.
+// Implementations must satisfy TLObject and are used to represent
+// any constructor of the StarGiftOnchainSalePayload TL type.
+type StarGiftOnchainSalePayloadClass interface {
+	TLObject
+	isStarGiftOnchainSalePayload()
+}
+
+// PaymentsStarGiftOnchainSalePayloadTypeID is the constructor ID for TL type payments.starGiftOnchainSalePayload.
+const PaymentsStarGiftOnchainSalePayloadTypeID = 0x3d1356f0
+
+// PaymentsStarGiftOnchainFixedSalePayloadTypeID is the constructor ID for TL type payments.starGiftOnchainFixedSalePayload.
+const PaymentsStarGiftOnchainFixedSalePayloadTypeID = 0x82f9c2b7
+
+// isStarGiftOnchainSalePayload marks PaymentsStarGiftOnchainSalePayload as implementing the StarGiftOnchainSalePayloadClass interface.
+func (*PaymentsStarGiftOnchainSalePayload) isStarGiftOnchainSalePayload() {}
+
+// isStarGiftOnchainSalePayload marks PaymentsStarGiftOnchainFixedSalePayload as implementing the StarGiftOnchainSalePayloadClass interface.
+func (*PaymentsStarGiftOnchainFixedSalePayload) isStarGiftOnchainSalePayload() {}
+
+// PaymentsStarGiftOnchainSalePayload represents the TL constructor payments.starGiftOnchainSalePayload (0x3d1356f0).
+//
+// See https://core.telegram.org/constructor/payments.starGiftOnchainSalePayload for reference.
+type PaymentsStarGiftOnchainSalePayload struct {
+	Flags            Fields `json:"-"`
+	GaslessAvailable bool   `json:"gasless_available,omitempty"`
+	NftAddress       string `json:"nft_address,omitempty"`
+	Amount           int64  `json:"amount,omitempty"`
+	Payload          []byte `json:"payload,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsStarGiftOnchainSalePayload) SetFlags() {
+	if v.GaslessAvailable {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x3d1356f0.
+func (v *PaymentsStarGiftOnchainSalePayload) ConstructorID() uint32 {
+	return PaymentsStarGiftOnchainSalePayloadTypeID
+}
+
+// Encode serializes PaymentsStarGiftOnchainSalePayload to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsStarGiftOnchainSalePayload) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsStarGiftOnchainSalePayloadTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.NftAddress)
+	WriteLong(b, v.Amount)
+	WriteBytes(b, v.Payload)
+	return nil
+}
+
+// DecodePaymentsStarGiftOnchainSalePayload deserializes a PaymentsStarGiftOnchainSalePayload from a reader using the TL binary protocol.
+func DecodePaymentsStarGiftOnchainSalePayload(r *Reader) (*PaymentsStarGiftOnchainSalePayload, error) {
+	v := &PaymentsStarGiftOnchainSalePayload{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.GaslessAvailable = v.Flags.Has(0)
+	_rNftAddress, _eNftAddress := r.ReadString()
+	if _eNftAddress != nil {
+		return nil, _eNftAddress
+	}
+	v.NftAddress = _rNftAddress
+	_rAmount, _eAmount := r.ReadInt64()
+	if _eAmount != nil {
+		return nil, _eAmount
+	}
+	v.Amount = _rAmount
+	_rPayload, _ePayload := r.ReadBytes()
+	if _ePayload != nil {
+		return nil, _ePayload
+	}
+	v.Payload = _rPayload
+	return v, nil
+}
+
+func init() {
+	Registry[PaymentsStarGiftOnchainSalePayloadTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodePaymentsStarGiftOnchainSalePayload(r)
+	}
+}
+
+// PaymentsStarGiftOnchainFixedSalePayload represents the TL constructor payments.starGiftOnchainFixedSalePayload (0x82f9c2b7).
+//
+// See https://core.telegram.org/constructor/payments.starGiftOnchainFixedSalePayload for reference.
+type PaymentsStarGiftOnchainFixedSalePayload struct {
+	Flags           Fields                                   `json:"-"`
+	SaleAddress     string                                   `json:"sale_address,omitempty"`
+	Messages        []*PaymentsStarGiftOnchainOfferTxMessage `json:"messages,omitempty"`
+	GaslessMessages []*PaymentsStarGiftOnchainOfferTxMessage `json:"gasless_messages,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsStarGiftOnchainFixedSalePayload) SetFlags() {
+	if v.GaslessMessages != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x82f9c2b7.
+func (v *PaymentsStarGiftOnchainFixedSalePayload) ConstructorID() uint32 {
+	return PaymentsStarGiftOnchainFixedSalePayloadTypeID
+}
+
+// Encode serializes PaymentsStarGiftOnchainFixedSalePayload to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsStarGiftOnchainFixedSalePayload) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsStarGiftOnchainFixedSalePayloadTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.SaleAddress)
+	WriteInt(b, 0x1cb5c415)
+	WriteInt(b, uint32(len(v.Messages)))
+	for _, _item := range v.Messages {
+		if _err := EncodeTLObject(b, _item); _err != nil {
+			return fmt.Errorf("encode field messages: %w", _err)
+		}
+	}
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.GaslessMessages)))
+		for _, _item := range v.GaslessMessages {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field gasless_messages: %w", _err)
+			}
+		}
+	}
+	return nil
+}
+
+// DecodePaymentsStarGiftOnchainFixedSalePayload deserializes a PaymentsStarGiftOnchainFixedSalePayload from a reader using the TL binary protocol.
+func DecodePaymentsStarGiftOnchainFixedSalePayload(r *Reader) (*PaymentsStarGiftOnchainFixedSalePayload, error) {
+	v := &PaymentsStarGiftOnchainFixedSalePayload{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rSaleAddress, _eSaleAddress := r.ReadString()
+	if _eSaleAddress != nil {
+		return nil, _eSaleAddress
+	}
+	v.SaleAddress = _rSaleAddress
+	_vhdrMessages, _ehdrMessages := r.ReadUint32()
+	if _ehdrMessages != nil {
+		return nil, _ehdrMessages
+	}
+	if _errMessages := checkVectorConstructor(_vhdrMessages); _errMessages != nil {
+		return nil, _errMessages
+	}
+	_cntMessages, _ecntMessages := r.ReadUint32()
+	if _ecntMessages != nil {
+		return nil, _ecntMessages
+	}
+	if _errMessages := checkVectorCount(_cntMessages); _errMessages != nil {
+		return nil, _errMessages
+	}
+	v.Messages = make([]*PaymentsStarGiftOnchainOfferTxMessage, _cntMessages)
+	for _iMessages := range v.Messages {
+		_objMessages, _errMessages := ReadTLObject(r)
+		if _errMessages != nil {
+			return nil, _errMessages
+		}
+		_cMessages, _okMessages := _objMessages.(*PaymentsStarGiftOnchainOfferTxMessage)
+		if !_okMessages {
+			return nil, fmt.Errorf("decode: field messages: unexpected type %T", _objMessages)
+		}
+		v.Messages[_iMessages] = _cMessages
+	}
+	if v.Flags.Has(0) {
+		_vhdrGaslessMessages, _ehdrGaslessMessages := r.ReadUint32()
+		if _ehdrGaslessMessages != nil {
+			return nil, _ehdrGaslessMessages
+		}
+		if _errGaslessMessages := checkVectorConstructor(_vhdrGaslessMessages); _errGaslessMessages != nil {
+			return nil, _errGaslessMessages
+		}
+		_cntGaslessMessages, _ecntGaslessMessages := r.ReadUint32()
+		if _ecntGaslessMessages != nil {
+			return nil, _ecntGaslessMessages
+		}
+		if _errGaslessMessages := checkVectorCount(_cntGaslessMessages); _errGaslessMessages != nil {
+			return nil, _errGaslessMessages
+		}
+		v.GaslessMessages = make([]*PaymentsStarGiftOnchainOfferTxMessage, _cntGaslessMessages)
+		for _iGaslessMessages := range v.GaslessMessages {
+			_objGaslessMessages, _errGaslessMessages := ReadTLObject(r)
+			if _errGaslessMessages != nil {
+				return nil, _errGaslessMessages
+			}
+			_cGaslessMessages, _okGaslessMessages := _objGaslessMessages.(*PaymentsStarGiftOnchainOfferTxMessage)
+			if !_okGaslessMessages {
+				return nil, fmt.Errorf("decode: field gasless_messages: unexpected type %T", _objGaslessMessages)
+			}
+			v.GaslessMessages[_iGaslessMessages] = _cGaslessMessages
+		}
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[PaymentsStarGiftOnchainFixedSalePayloadTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodePaymentsStarGiftOnchainFixedSalePayload(r)
+	}
+}
+
+// PaymentsStarGiftOnchainOfferTxInitStateTypeID is the constructor ID for TL type payments.starGiftOnchainOfferTxInitState.
+const PaymentsStarGiftOnchainOfferTxInitStateTypeID = 0x08d6e475
+
+// PaymentsStarGiftOnchainOfferTxInitState represents the TL constructor payments.starGiftOnchainOfferTxInitState (0x08d6e475).
+//
+// See https://core.telegram.org/constructor/payments.starGiftOnchainOfferTxInitState for reference.
+type PaymentsStarGiftOnchainOfferTxInitState struct {
+	Code []byte `json:"code,omitempty"`
+	Data []byte `json:"data,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x08d6e475.
+func (v *PaymentsStarGiftOnchainOfferTxInitState) ConstructorID() uint32 {
+	return PaymentsStarGiftOnchainOfferTxInitStateTypeID
+}
+
+// Encode serializes PaymentsStarGiftOnchainOfferTxInitState to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsStarGiftOnchainOfferTxInitState) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsStarGiftOnchainOfferTxInitStateTypeID)
+	WriteBytes(b, v.Code)
+	WriteBytes(b, v.Data)
+	return nil
+}
+
+// DecodePaymentsStarGiftOnchainOfferTxInitState deserializes a PaymentsStarGiftOnchainOfferTxInitState from a reader using the TL binary protocol.
+func DecodePaymentsStarGiftOnchainOfferTxInitState(r *Reader) (*PaymentsStarGiftOnchainOfferTxInitState, error) {
+	v := &PaymentsStarGiftOnchainOfferTxInitState{}
+	_rCode, _eCode := r.ReadBytes()
+	if _eCode != nil {
+		return nil, _eCode
+	}
+	v.Code = _rCode
+	_rData, _eData := r.ReadBytes()
+	if _eData != nil {
+		return nil, _eData
+	}
+	v.Data = _rData
+	return v, nil
+}
+
+func init() {
+	Registry[PaymentsStarGiftOnchainOfferTxInitStateTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodePaymentsStarGiftOnchainOfferTxInitState(r)
+	}
+}
+
+// PaymentsStarGiftOnchainOfferTxMessageTypeID is the constructor ID for TL type payments.starGiftOnchainOfferTxMessage.
+const PaymentsStarGiftOnchainOfferTxMessageTypeID = 0x889c8615
+
+// PaymentsStarGiftOnchainOfferTxMessage represents the TL constructor payments.starGiftOnchainOfferTxMessage (0x889c8615).
+//
+// See https://core.telegram.org/constructor/payments.starGiftOnchainOfferTxMessage for reference.
+type PaymentsStarGiftOnchainOfferTxMessage struct {
+	Flags       Fields                                   `json:"-"`
+	Destination string                                   `json:"destination,omitempty"`
+	Value       int64                                    `json:"value,omitempty"`
+	Mode        int32                                    `json:"mode,omitempty"`
+	Body        []byte                                   `json:"body,omitempty"`
+	InitState   *PaymentsStarGiftOnchainOfferTxInitState `json:"init_state,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsStarGiftOnchainOfferTxMessage) SetFlags() {
+	if v.InitState != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x889c8615.
+func (v *PaymentsStarGiftOnchainOfferTxMessage) ConstructorID() uint32 {
+	return PaymentsStarGiftOnchainOfferTxMessageTypeID
+}
+
+// Encode serializes PaymentsStarGiftOnchainOfferTxMessage to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsStarGiftOnchainOfferTxMessage) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsStarGiftOnchainOfferTxMessageTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.Destination)
+	WriteLong(b, v.Value)
+	WriteInt(b, uint32(v.Mode))
+	WriteBytes(b, v.Body)
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.InitState); _err != nil {
+			return fmt.Errorf("encode field init_state: %w", _err)
+		}
+	}
+	return nil
+}
+
+// DecodePaymentsStarGiftOnchainOfferTxMessage deserializes a PaymentsStarGiftOnchainOfferTxMessage from a reader using the TL binary protocol.
+func DecodePaymentsStarGiftOnchainOfferTxMessage(r *Reader) (*PaymentsStarGiftOnchainOfferTxMessage, error) {
+	v := &PaymentsStarGiftOnchainOfferTxMessage{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rDestination, _eDestination := r.ReadString()
+	if _eDestination != nil {
+		return nil, _eDestination
+	}
+	v.Destination = _rDestination
+	_rValue, _eValue := r.ReadInt64()
+	if _eValue != nil {
+		return nil, _eValue
+	}
+	v.Value = _rValue
+	_rMode, _eMode := r.ReadInt32()
+	if _eMode != nil {
+		return nil, _eMode
+	}
+	v.Mode = _rMode
+	_rBody, _eBody := r.ReadBytes()
+	if _eBody != nil {
+		return nil, _eBody
+	}
+	v.Body = _rBody
+	if v.Flags.Has(0) {
+		_objInitState, _errInitState := ReadTLObject(r)
+		if _errInitState != nil {
+			return nil, _errInitState
+		}
+		_cInitState, _okInitState := _objInitState.(*PaymentsStarGiftOnchainOfferTxInitState)
+		if !_okInitState {
+			return nil, fmt.Errorf("decode: field init_state: unexpected type %T", _objInitState)
+		}
+		v.InitState = _cInitState
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[PaymentsStarGiftOnchainOfferTxMessageTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodePaymentsStarGiftOnchainOfferTxMessage(r)
+	}
+}
+
+// PaymentsStarGiftOnchainOfferTxTypeID is the constructor ID for TL type payments.starGiftOnchainOfferTx.
+const PaymentsStarGiftOnchainOfferTxTypeID = 0xfe5681cf
+
+// PaymentsStarGiftOnchainOfferTx represents the TL constructor payments.starGiftOnchainOfferTx (0xfe5681cf).
+//
+// See https://core.telegram.org/constructor/payments.starGiftOnchainOfferTx for reference.
+type PaymentsStarGiftOnchainOfferTx struct {
+	Flags              Fields                                 `json:"-"`
+	OfferID            int64                                  `json:"offer_id,omitempty"`
+	OfferAddress       string                                 `json:"offer_address,omitempty"`
+	ExpiresAt          int32                                  `json:"expires_at,omitempty"`
+	Message            *PaymentsStarGiftOnchainOfferTxMessage `json:"message,omitempty"`
+	GaslessMessage     *PaymentsStarGiftOnchainOfferTxMessage `json:"gasless_message,omitempty"`
+	RentBudget         int64                                  `json:"rent_budget,omitempty"`
+	ExecutionAllowance int64                                  `json:"execution_allowance,omitempty"`
+	ForwardAmount      int64                                  `json:"forward_amount,omitempty"`
+	Fine               int64                                  `json:"fine,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsStarGiftOnchainOfferTx) SetFlags() {
+	if v.GaslessMessage != nil {
+		v.Flags.Set(3)
+	}
+	if v.RentBudget != 0 {
+		v.Flags.Set(0)
+	}
+	if v.ExecutionAllowance != 0 {
+		v.Flags.Set(0)
+	}
+	if v.ForwardAmount != 0 {
+		v.Flags.Set(1)
+	}
+	if v.Fine != 0 {
+		v.Flags.Set(2)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xfe5681cf.
+func (v *PaymentsStarGiftOnchainOfferTx) ConstructorID() uint32 {
+	return PaymentsStarGiftOnchainOfferTxTypeID
+}
+
+// Encode serializes PaymentsStarGiftOnchainOfferTx to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsStarGiftOnchainOfferTx) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsStarGiftOnchainOfferTxTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteLong(b, v.OfferID)
+	WriteString(b, v.OfferAddress)
+	WriteInt(b, uint32(v.ExpiresAt))
+	if _err := EncodeTLObject(b, v.Message); _err != nil {
+		return fmt.Errorf("encode field message: %w", _err)
+	}
+	if v.Flags.Has(3) {
+		if _err := EncodeTLObject(b, v.GaslessMessage); _err != nil {
+			return fmt.Errorf("encode field gasless_message: %w", _err)
+		}
+	}
+	if v.Flags.Has(0) {
+		WriteLong(b, v.RentBudget)
+	}
+	if v.Flags.Has(0) {
+		WriteLong(b, v.ExecutionAllowance)
+	}
+	if v.Flags.Has(1) {
+		WriteLong(b, v.ForwardAmount)
+	}
+	if v.Flags.Has(2) {
+		WriteLong(b, v.Fine)
+	}
+	return nil
+}
+
+// DecodePaymentsStarGiftOnchainOfferTx deserializes a PaymentsStarGiftOnchainOfferTx from a reader using the TL binary protocol.
+func DecodePaymentsStarGiftOnchainOfferTx(r *Reader) (*PaymentsStarGiftOnchainOfferTx, error) {
+	v := &PaymentsStarGiftOnchainOfferTx{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rOfferID, _eOfferID := r.ReadInt64()
+	if _eOfferID != nil {
+		return nil, _eOfferID
+	}
+	v.OfferID = _rOfferID
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	_rExpiresAt, _eExpiresAt := r.ReadInt32()
+	if _eExpiresAt != nil {
+		return nil, _eExpiresAt
+	}
+	v.ExpiresAt = _rExpiresAt
+	_objMessage, _errMessage := ReadTLObject(r)
+	if _errMessage != nil {
+		return nil, _errMessage
+	}
+	_cMessage, _okMessage := _objMessage.(*PaymentsStarGiftOnchainOfferTxMessage)
+	if !_okMessage {
+		return nil, fmt.Errorf("decode: field message: unexpected type %T", _objMessage)
+	}
+	v.Message = _cMessage
+	if v.Flags.Has(3) {
+		_objGaslessMessage, _errGaslessMessage := ReadTLObject(r)
+		if _errGaslessMessage != nil {
+			return nil, _errGaslessMessage
+		}
+		_cGaslessMessage, _okGaslessMessage := _objGaslessMessage.(*PaymentsStarGiftOnchainOfferTxMessage)
+		if !_okGaslessMessage {
+			return nil, fmt.Errorf("decode: field gasless_message: unexpected type %T", _objGaslessMessage)
+		}
+		v.GaslessMessage = _cGaslessMessage
+	}
+	if v.Flags.Has(0) {
+		_rRentBudget, _eRentBudget := r.ReadInt64()
+		if _eRentBudget != nil {
+			return nil, _eRentBudget
+		}
+		v.RentBudget = _rRentBudget
+	}
+	if v.Flags.Has(0) {
+		_rExecutionAllowance, _eExecutionAllowance := r.ReadInt64()
+		if _eExecutionAllowance != nil {
+			return nil, _eExecutionAllowance
+		}
+		v.ExecutionAllowance = _rExecutionAllowance
+	}
+	if v.Flags.Has(1) {
+		_rForwardAmount, _eForwardAmount := r.ReadInt64()
+		if _eForwardAmount != nil {
+			return nil, _eForwardAmount
+		}
+		v.ForwardAmount = _rForwardAmount
+	}
+	if v.Flags.Has(2) {
+		_rFine, _eFine := r.ReadInt64()
+		if _eFine != nil {
+			return nil, _eFine
+		}
+		v.Fine = _rFine
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[PaymentsStarGiftOnchainOfferTxTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodePaymentsStarGiftOnchainOfferTx(r)
 	}
 }

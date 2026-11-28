@@ -15071,6 +15071,9 @@ const WalletTransactionPeerChannelTypeID = 0x54e70c31
 // WalletTransactionPeerTelegramGiftTypeID is the constructor ID for TL type walletTransactionPeerTelegramGift.
 const WalletTransactionPeerTelegramGiftTypeID = 0xf4729499
 
+// WalletTransactionPeerOnchainGiftTypeID is the constructor ID for TL type walletTransactionPeerOnchainGift.
+const WalletTransactionPeerOnchainGiftTypeID = 0x4af4aff8
+
 // isWalletTransactionPeer marks WalletTransactionPeerUser as implementing the WalletTransactionPeerClass interface.
 func (*WalletTransactionPeerUser) isWalletTransactionPeer() {}
 
@@ -15088,6 +15091,9 @@ func (*WalletTransactionPeerChannel) isWalletTransactionPeer() {}
 
 // isWalletTransactionPeer marks WalletTransactionPeerTelegramGift as implementing the WalletTransactionPeerClass interface.
 func (*WalletTransactionPeerTelegramGift) isWalletTransactionPeer() {}
+
+// isWalletTransactionPeer marks WalletTransactionPeerOnchainGift as implementing the WalletTransactionPeerClass interface.
+func (*WalletTransactionPeerOnchainGift) isWalletTransactionPeer() {}
 
 // WalletTransactionPeerUser represents the TL constructor walletTransactionPeerUser (0xd4ea706d).
 //
@@ -15448,6 +15454,51 @@ func DecodeWalletTransactionPeerTelegramGift(r *Reader) (*WalletTransactionPeerT
 func init() {
 	Registry[WalletTransactionPeerTelegramGiftTypeID] = func(r *Reader) (TLObject, error) {
 		return DecodeWalletTransactionPeerTelegramGift(r)
+	}
+}
+
+// WalletTransactionPeerOnchainGift represents the TL constructor walletTransactionPeerOnchainGift (0x4af4aff8).
+//
+// See https://core.telegram.org/constructor/walletTransactionPeerOnchainGift for reference.
+type WalletTransactionPeerOnchainGift struct {
+	Action WalletOnchainGiftActionClass `json:"action,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x4af4aff8.
+func (v *WalletTransactionPeerOnchainGift) ConstructorID() uint32 {
+	return WalletTransactionPeerOnchainGiftTypeID
+}
+
+// Encode serializes WalletTransactionPeerOnchainGift to a bytes.Buffer using the TL binary protocol.
+func (v *WalletTransactionPeerOnchainGift) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletTransactionPeerOnchainGiftTypeID)
+	if _err := EncodeTLObject(b, v.Action); _err != nil {
+		return fmt.Errorf("encode field action: %w", _err)
+	}
+	return nil
+}
+
+// DecodeWalletTransactionPeerOnchainGift deserializes a WalletTransactionPeerOnchainGift from a reader using the TL binary protocol.
+func DecodeWalletTransactionPeerOnchainGift(r *Reader) (*WalletTransactionPeerOnchainGift, error) {
+	v := &WalletTransactionPeerOnchainGift{}
+	_objAction, _errAction := ReadTLObject(r)
+	if _errAction != nil {
+		return nil, _errAction
+	}
+	_cAction, _okAction := _objAction.(WalletOnchainGiftActionClass)
+	if !_okAction {
+		return nil, fmt.Errorf("decode: field action: unexpected type %T", _objAction)
+	}
+	v.Action = _cAction
+	return v, nil
+}
+
+func init() {
+	Registry[WalletTransactionPeerOnchainGiftTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletTransactionPeerOnchainGift(r)
 	}
 }
 

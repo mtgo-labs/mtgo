@@ -88,7 +88,7 @@ const UpdateWebPageTypeID = 0x7f891213
 const UpdateReadMessagesContentsTypeID = 0xf8227181
 
 // UpdateChannelTooLongTypeID is the constructor ID for TL type updateChannelTooLong.
-const UpdateChannelTooLongTypeID = 0x108d941f
+const UpdateChannelTooLongTypeID = 0x0f4e4e5a
 
 // UpdateChannelTypeID is the constructor ID for TL type updateChannel.
 const UpdateChannelTypeID = 0x635b4c09
@@ -2665,13 +2665,15 @@ func init() {
 	}
 }
 
-// UpdateChannelTooLong represents the TL constructor updateChannelTooLong (0x108d941f).
+// UpdateChannelTooLong represents the TL constructor updateChannelTooLong (0x0f4e4e5a).
 //
 // See https://core.telegram.org/constructor/updateChannelTooLong for reference.
 type UpdateChannelTooLong struct {
-	Flags     Fields `json:"-"`
-	ChannelID int64  `json:"channel_id,omitempty"`
-	PTS       int32  `json:"pts,omitempty"`
+	Flags       Fields `json:"-"`
+	ChannelID   int64  `json:"channel_id,omitempty"`
+	PTS         int32  `json:"pts,omitempty"`
+	LastMsgID   int32  `json:"last_msg_id,omitempty"`
+	LastMsgDate int32  `json:"last_msg_date,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -2679,9 +2681,15 @@ func (v *UpdateChannelTooLong) SetFlags() {
 	if v.PTS != 0 {
 		v.Flags.Set(0)
 	}
+	if v.LastMsgID != 0 {
+		v.Flags.Set(1)
+	}
+	if v.LastMsgDate != 0 {
+		v.Flags.Set(1)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x108d941f.
+// ConstructorID returns the TL constructor identifier 0x0f4e4e5a.
 func (v *UpdateChannelTooLong) ConstructorID() uint32 {
 	return UpdateChannelTooLongTypeID
 }
@@ -2697,6 +2705,12 @@ func (v *UpdateChannelTooLong) Encode(b *bytes.Buffer) error {
 	WriteLong(b, v.ChannelID)
 	if v.Flags.Has(0) {
 		WriteInt(b, uint32(v.PTS))
+	}
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.LastMsgID))
+	}
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.LastMsgDate))
 	}
 	return nil
 }
@@ -2720,6 +2734,20 @@ func DecodeUpdateChannelTooLong(r *Reader) (*UpdateChannelTooLong, error) {
 			return nil, _ePTS
 		}
 		v.PTS = _rPTS
+	}
+	if v.Flags.Has(1) {
+		_rLastMsgID, _eLastMsgID := r.ReadInt32()
+		if _eLastMsgID != nil {
+			return nil, _eLastMsgID
+		}
+		v.LastMsgID = _rLastMsgID
+	}
+	if v.Flags.Has(1) {
+		_rLastMsgDate, _eLastMsgDate := r.ReadInt32()
+		if _eLastMsgDate != nil {
+			return nil, _eLastMsgDate
+		}
+		v.LastMsgDate = _rLastMsgDate
 	}
 	return v, nil
 }
@@ -12780,10 +12808,10 @@ type DifferenceClass interface {
 const UpdatesDifferenceEmptyTypeID = 0x5d75a138
 
 // UpdatesDifferenceTypeID is the constructor ID for TL type updates.difference.
-const UpdatesDifferenceTypeID = 0x00f49ca0
+const UpdatesDifferenceTypeID = 0xb78fca40
 
 // UpdatesDifferenceSliceTypeID is the constructor ID for TL type updates.differenceSlice.
-const UpdatesDifferenceSliceTypeID = 0xa8fb1981
+const UpdatesDifferenceSliceTypeID = 0x07c52f53
 
 // UpdatesDifferenceTooLongTypeID is the constructor ID for TL type updates.differenceTooLong.
 const UpdatesDifferenceTooLongTypeID = 0x4afe8f6d
@@ -12846,10 +12874,12 @@ func init() {
 	}
 }
 
-// UpdatesDifference represents the TL constructor updates.difference (0x00f49ca0).
+// UpdatesDifference represents the TL constructor updates.difference (0xb78fca40).
 //
 // See https://core.telegram.org/constructor/updates.difference for reference.
 type UpdatesDifference struct {
+	Flags                Fields                  `json:"-"`
+	Topics               []ForumTopicClass       `json:"topics,omitempty"`
 	NewMessages          []MessageClass          `json:"new_messages,omitempty"`
 	NewEncryptedMessages []EncryptedMessageClass `json:"new_encrypted_messages,omitempty"`
 	OtherUpdates         []UpdateClass           `json:"other_updates,omitempty"`
@@ -12858,7 +12888,14 @@ type UpdatesDifference struct {
 	State                *UpdatesState           `json:"state,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x00f49ca0.
+// SetFlags computes flags from non-zero optional fields.
+func (v *UpdatesDifference) SetFlags() {
+	if v.Topics != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xb78fca40.
 func (v *UpdatesDifference) ConstructorID() uint32 {
 	return UpdatesDifferenceTypeID
 }
@@ -12869,6 +12906,17 @@ func (v *UpdatesDifference) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, UpdatesDifferenceTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
+	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.NewMessages)))
 	for _, _item := range v.NewMessages {
@@ -12913,6 +12961,39 @@ func (v *UpdatesDifference) Encode(b *bytes.Buffer) error {
 // DecodeUpdatesDifference deserializes a UpdatesDifference from a reader using the TL binary protocol.
 func DecodeUpdatesDifference(r *Reader) (*UpdatesDifference, error) {
 	v := &UpdatesDifference{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
+	}
 	_vhdrNewMessages, _ehdrNewMessages := r.ReadUint32()
 	if _ehdrNewMessages != nil {
 		return nil, _ehdrNewMessages
@@ -13061,10 +13142,12 @@ func init() {
 	}
 }
 
-// UpdatesDifferenceSlice represents the TL constructor updates.differenceSlice (0xa8fb1981).
+// UpdatesDifferenceSlice represents the TL constructor updates.differenceSlice (0x07c52f53).
 //
 // See https://core.telegram.org/constructor/updates.differenceSlice for reference.
 type UpdatesDifferenceSlice struct {
+	Flags                Fields                  `json:"-"`
+	Topics               []ForumTopicClass       `json:"topics,omitempty"`
 	NewMessages          []MessageClass          `json:"new_messages,omitempty"`
 	NewEncryptedMessages []EncryptedMessageClass `json:"new_encrypted_messages,omitempty"`
 	OtherUpdates         []UpdateClass           `json:"other_updates,omitempty"`
@@ -13073,7 +13156,14 @@ type UpdatesDifferenceSlice struct {
 	IntermediateState    *UpdatesState           `json:"intermediate_state,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0xa8fb1981.
+// SetFlags computes flags from non-zero optional fields.
+func (v *UpdatesDifferenceSlice) SetFlags() {
+	if v.Topics != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x07c52f53.
 func (v *UpdatesDifferenceSlice) ConstructorID() uint32 {
 	return UpdatesDifferenceSliceTypeID
 }
@@ -13084,6 +13174,17 @@ func (v *UpdatesDifferenceSlice) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, UpdatesDifferenceSliceTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
+	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.NewMessages)))
 	for _, _item := range v.NewMessages {
@@ -13128,6 +13229,39 @@ func (v *UpdatesDifferenceSlice) Encode(b *bytes.Buffer) error {
 // DecodeUpdatesDifferenceSlice deserializes a UpdatesDifferenceSlice from a reader using the TL binary protocol.
 func DecodeUpdatesDifferenceSlice(r *Reader) (*UpdatesDifferenceSlice, error) {
 	v := &UpdatesDifferenceSlice{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
+	}
 	_vhdrNewMessages, _ehdrNewMessages := r.ReadUint32()
 	if _ehdrNewMessages != nil {
 		return nil, _ehdrNewMessages
@@ -14353,10 +14487,10 @@ type ChannelDifferenceClass interface {
 const UpdatesChannelDifferenceEmptyTypeID = 0x3e11affb
 
 // UpdatesChannelDifferenceTooLongTypeID is the constructor ID for TL type updates.channelDifferenceTooLong.
-const UpdatesChannelDifferenceTooLongTypeID = 0xa4bcc6fe
+const UpdatesChannelDifferenceTooLongTypeID = 0x15b37781
 
 // UpdatesChannelDifferenceTypeID is the constructor ID for TL type updates.channelDifference.
-const UpdatesChannelDifferenceTypeID = 0x2064674e
+const UpdatesChannelDifferenceTypeID = 0xd29de13d
 
 // isChannelDifference marks UpdatesChannelDifferenceEmpty as implementing the ChannelDifferenceClass interface.
 func (*UpdatesChannelDifferenceEmpty) isChannelDifference() {}
@@ -14437,17 +14571,18 @@ func init() {
 	}
 }
 
-// UpdatesChannelDifferenceTooLong represents the TL constructor updates.channelDifferenceTooLong (0xa4bcc6fe).
+// UpdatesChannelDifferenceTooLong represents the TL constructor updates.channelDifferenceTooLong (0x15b37781).
 //
 // See https://core.telegram.org/constructor/updates.channelDifferenceTooLong for reference.
 type UpdatesChannelDifferenceTooLong struct {
-	Flags    Fields         `json:"-"`
-	Final    bool           `json:"final,omitempty"`
-	Timeout  int32          `json:"timeout,omitempty"`
-	Dialog   DialogClass    `json:"dialog,omitempty"`
-	Messages []MessageClass `json:"messages,omitempty"`
-	Chats    []ChatClass    `json:"chats,omitempty"`
-	Users    []UserClass    `json:"users,omitempty"`
+	Flags    Fields            `json:"-"`
+	Final    bool              `json:"final,omitempty"`
+	Timeout  int32             `json:"timeout,omitempty"`
+	Topics   []ForumTopicClass `json:"topics,omitempty"`
+	Dialog   DialogClass       `json:"dialog,omitempty"`
+	Messages []MessageClass    `json:"messages,omitempty"`
+	Chats    []ChatClass       `json:"chats,omitempty"`
+	Users    []UserClass       `json:"users,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -14458,9 +14593,12 @@ func (v *UpdatesChannelDifferenceTooLong) SetFlags() {
 	if v.Timeout != 0 {
 		v.Flags.Set(1)
 	}
+	if v.Topics != nil {
+		v.Flags.Set(2)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0xa4bcc6fe.
+// ConstructorID returns the TL constructor identifier 0x15b37781.
 func (v *UpdatesChannelDifferenceTooLong) ConstructorID() uint32 {
 	return UpdatesChannelDifferenceTooLongTypeID
 }
@@ -14475,6 +14613,15 @@ func (v *UpdatesChannelDifferenceTooLong) Encode(b *bytes.Buffer) error {
 	WriteInt(b, uint32(v.Flags))
 	if v.Flags.Has(1) {
 		WriteInt(b, uint32(v.Timeout))
+	}
+	if v.Flags.Has(2) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
 	}
 	if _err := EncodeTLObject(b, v.Dialog); _err != nil {
 		return fmt.Errorf("encode field dialog: %w", _err)
@@ -14518,6 +14665,34 @@ func DecodeUpdatesChannelDifferenceTooLong(r *Reader) (*UpdatesChannelDifference
 			return nil, _eTimeout
 		}
 		v.Timeout = _rTimeout
+	}
+	if v.Flags.Has(2) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
 	}
 	_objDialog, _errDialog := ReadTLObject(r)
 	if _errDialog != nil {
@@ -14615,18 +14790,19 @@ func init() {
 	}
 }
 
-// UpdatesChannelDifference represents the TL constructor updates.channelDifference (0x2064674e).
+// UpdatesChannelDifference represents the TL constructor updates.channelDifference (0xd29de13d).
 //
 // See https://core.telegram.org/constructor/updates.channelDifference for reference.
 type UpdatesChannelDifference struct {
-	Flags        Fields         `json:"-"`
-	Final        bool           `json:"final,omitempty"`
-	PTS          int32          `json:"pts,omitempty"`
-	Timeout      int32          `json:"timeout,omitempty"`
-	NewMessages  []MessageClass `json:"new_messages,omitempty"`
-	OtherUpdates []UpdateClass  `json:"other_updates,omitempty"`
-	Chats        []ChatClass    `json:"chats,omitempty"`
-	Users        []UserClass    `json:"users,omitempty"`
+	Flags        Fields            `json:"-"`
+	Final        bool              `json:"final,omitempty"`
+	PTS          int32             `json:"pts,omitempty"`
+	Timeout      int32             `json:"timeout,omitempty"`
+	Topics       []ForumTopicClass `json:"topics,omitempty"`
+	NewMessages  []MessageClass    `json:"new_messages,omitempty"`
+	OtherUpdates []UpdateClass     `json:"other_updates,omitempty"`
+	Chats        []ChatClass       `json:"chats,omitempty"`
+	Users        []UserClass       `json:"users,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -14637,9 +14813,12 @@ func (v *UpdatesChannelDifference) SetFlags() {
 	if v.Timeout != 0 {
 		v.Flags.Set(1)
 	}
+	if v.Topics != nil {
+		v.Flags.Set(2)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x2064674e.
+// ConstructorID returns the TL constructor identifier 0xd29de13d.
 func (v *UpdatesChannelDifference) ConstructorID() uint32 {
 	return UpdatesChannelDifferenceTypeID
 }
@@ -14655,6 +14834,15 @@ func (v *UpdatesChannelDifference) Encode(b *bytes.Buffer) error {
 	WriteInt(b, uint32(v.PTS))
 	if v.Flags.Has(1) {
 		WriteInt(b, uint32(v.Timeout))
+	}
+	if v.Flags.Has(2) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
 	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.NewMessages)))
@@ -14707,6 +14895,34 @@ func DecodeUpdatesChannelDifference(r *Reader) (*UpdatesChannelDifference, error
 			return nil, _eTimeout
 		}
 		v.Timeout = _rTimeout
+	}
+	if v.Flags.Has(2) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
 	}
 	_vhdrNewMessages, _ehdrNewMessages := r.ReadUint32()
 	if _ehdrNewMessages != nil {

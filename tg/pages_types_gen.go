@@ -1924,7 +1924,7 @@ const PageBlockThinkingTypeID = 0x3c29a3e2
 const InputPageBlockMapTypeID = 0x574b617f
 
 // PageBlockBlockquoteBlocksTypeID is the constructor ID for TL type pageBlockBlockquoteBlocks.
-const PageBlockBlockquoteBlocksTypeID = 0x0e6e47c4
+const PageBlockBlockquoteBlocksTypeID = 0x2613f896
 
 // PageBlockButtonRowTypeID is the constructor ID for TL type pageBlockButtonRow.
 const PageBlockButtonRowTypeID = 0x6d640318
@@ -4407,15 +4407,24 @@ func init() {
 	}
 }
 
-// PageBlockBlockquoteBlocks represents the TL constructor pageBlockBlockquoteBlocks (0x0e6e47c4).
+// PageBlockBlockquoteBlocks represents the TL constructor pageBlockBlockquoteBlocks (0x2613f896).
 //
 // See https://core.telegram.org/constructor/pageBlockBlockquoteBlocks for reference.
 type PageBlockBlockquoteBlocks struct {
-	Blocks  []PageBlockClass `json:"blocks,omitempty"`
-	Caption RichTextClass    `json:"caption,omitempty"`
+	Flags     Fields           `json:"-"`
+	Collapsed bool             `json:"collapsed,omitempty"`
+	Blocks    []PageBlockClass `json:"blocks,omitempty"`
+	Caption   RichTextClass    `json:"caption,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x0e6e47c4.
+// SetFlags computes flags from non-zero optional fields.
+func (v *PageBlockBlockquoteBlocks) SetFlags() {
+	if v.Collapsed {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x2613f896.
 func (v *PageBlockBlockquoteBlocks) ConstructorID() uint32 {
 	return PageBlockBlockquoteBlocksTypeID
 }
@@ -4426,6 +4435,8 @@ func (v *PageBlockBlockquoteBlocks) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, PageBlockBlockquoteBlocksTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.Blocks)))
 	for _, _item := range v.Blocks {
@@ -4442,6 +4453,12 @@ func (v *PageBlockBlockquoteBlocks) Encode(b *bytes.Buffer) error {
 // DecodePageBlockBlockquoteBlocks deserializes a PageBlockBlockquoteBlocks from a reader using the TL binary protocol.
 func DecodePageBlockBlockquoteBlocks(r *Reader) (*PageBlockBlockquoteBlocks, error) {
 	v := &PageBlockBlockquoteBlocks{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Collapsed = v.Flags.Has(0)
 	_vhdrBlocks, _ehdrBlocks := r.ReadUint32()
 	if _ehdrBlocks != nil {
 		return nil, _ehdrBlocks

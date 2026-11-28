@@ -13,4 +13,5 @@ var ConstructorMapAicompose = map[uint32]func() TLObject{
 	0xc1f46103: func() TLObject { return &AicomposeTonesNotModified{} },
 	0x6c9d0efe: func() TLObject { return &AicomposeTones{} },
 	0xf1d628ec: func() TLObject { return &AiComposeToneExample{} },
+	0xa82101f0: func() TLObject { return &InputAiComposeStyle{} },
 }

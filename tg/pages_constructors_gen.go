@@ -74,7 +74,7 @@ var ConstructorMapPages = map[uint32]func() TLObject{
 	0x59080c20: func() TLObject { return &PageBlockMath{} },
 	0x3c29a3e2: func() TLObject { return &PageBlockThinking{} },
 	0x574b617f: func() TLObject { return &InputPageBlockMap{} },
-	0x0e6e47c4: func() TLObject { return &PageBlockBlockquoteBlocks{} },
+	0x2613f896: func() TLObject { return &PageBlockBlockquoteBlocks{} },
 	0x6d640318: func() TLObject { return &PageBlockButtonRow{} },
 	0x38fa3ba3: func() TLObject { return &PageBlockDocument{} },
 	0x34566b6a: func() TLObject { return &PageTableCell{} },

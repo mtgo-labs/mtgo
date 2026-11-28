@@ -72,7 +72,7 @@ var ConstructorMapPayments = map[uint32]func() TLObject{
 	0x94ce852a: func() TLObject { return &StarsGiveawayOption{} },
 	0x54236209: func() TLObject { return &StarsGiveawayWinnersOption{} },
 	0x313a9547: func() TLObject { return &StarGift{} },
-	0x85f0a9cd: func() TLObject { return &StarGiftUnique{} },
+	0x87214192: func() TLObject { return &StarGiftUnique{} },
 	0xa388a368: func() TLObject { return &PaymentsStarGiftsNotModified{} },
 	0x2ed82995: func() TLObject { return &PaymentsStarGifts{} },
 	0xdd0c66f2: func() TLObject { return &StarRefProgram{} },
@@ -127,4 +127,9 @@ var ConstructorMapPayments = map[uint32]func() TLObject{
 	0xcef7e7a8: func() TLObject { return &StarGiftAttributeRarityLegendary{} },
 	0xbbcce4c2: func() TLObject { return &PaymentsCurrencyRates{} },
 	0x725bb4eb: func() TLObject { return &PaymentsStarGiftDepositPayload{} },
+	0x3d1356f0: func() TLObject { return &PaymentsStarGiftOnchainSalePayload{} },
+	0x82f9c2b7: func() TLObject { return &PaymentsStarGiftOnchainFixedSalePayload{} },
+	0x08d6e475: func() TLObject { return &PaymentsStarGiftOnchainOfferTxInitState{} },
+	0x889c8615: func() TLObject { return &PaymentsStarGiftOnchainOfferTxMessage{} },
+	0xfe5681cf: func() TLObject { return &PaymentsStarGiftOnchainOfferTx{} },
 }
