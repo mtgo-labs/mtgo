@@ -400,3 +400,64 @@ func (c *RPCClient) AicomposeGetToneExample(ctx context.Context, req *AicomposeG
 	}
 	return nil, fmt.Errorf("unexpected result type %T", result)
 }
+
+// AicomposeSetChatStyleTypeID is the constructor ID for the RPC function aicompose.setChatStyle.
+const AicomposeSetChatStyleTypeID = 0x5d9939c0
+
+// AicomposeSetChatStyleRequest represents TL type `aicompose.setChatStyle#5d9939c0`.
+//
+// See https://core.telegram.org/method/aicompose/setChatStyle for reference.
+type AicomposeSetChatStyleRequest struct {
+	Flags Fields               `json:"-"`
+	Peer  InputPeerClass       `json:"peer,omitempty"`
+	Style *InputAiComposeStyle `json:"style,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *AicomposeSetChatStyleRequest) SetFlags() {
+	if v.Style != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x5d9939c0.
+func (v *AicomposeSetChatStyleRequest) ConstructorID() uint32 {
+	return AicomposeSetChatStyleTypeID
+}
+
+// Encode serializes AicomposeSetChatStyleRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AicomposeSetChatStyleRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AicomposeSetChatStyleTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if _err := EncodeTLObject(b, v.Peer); _err != nil {
+		return fmt.Errorf("encode field peer: %w", _err)
+	}
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.Style); _err != nil {
+			return fmt.Errorf("encode field style: %w", _err)
+		}
+	}
+	return nil
+}
+
+// AicomposeSetChatStyle invokes the aicompose.setChatStyle RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AicomposeSetChatStyle(ctx context.Context, req *AicomposeSetChatStyleRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}

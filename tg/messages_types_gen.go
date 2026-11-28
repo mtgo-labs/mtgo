@@ -22,7 +22,7 @@ const ChatFullTypeID = 0x2633421b
 const ChannelFullTypeID = 0xc4c4dd40
 
 // CommunityFullTypeID is the constructor ID for TL type communityFull.
-const CommunityFullTypeID = 0xcbb7a507
+const CommunityFullTypeID = 0x706702fb
 
 // MessagesChatFullTypeID is the constructor ID for TL type messages.chatFull.
 const MessagesChatFullTypeID = 0xe5d7d19c
@@ -1255,22 +1255,26 @@ func init() {
 	}
 }
 
-// CommunityFull represents the TL constructor communityFull (0xcbb7a507).
+// CommunityFull represents the TL constructor communityFull (0x706702fb).
 //
 // See https://core.telegram.org/constructor/communityFull for reference.
 type CommunityFull struct {
-	Flags                   Fields           `json:"-"`
-	ID                      int64            `json:"id,omitempty"`
-	About                   string           `json:"about,omitempty"`
-	ChatPhoto               PhotoClass       `json:"chat_photo,omitempty"`
-	LinkedPeers             []*CommunityPeer `json:"linked_peers,omitempty"`
-	AdminsCount             int32            `json:"admins_count,omitempty"`
-	KickedCount             int32            `json:"kicked_count,omitempty"`
-	PeerLinkRequestsPending int32            `json:"peer_link_requests_pending,omitempty"`
+	Flags                   Fields              `json:"-"`
+	ID                      int64               `json:"id,omitempty"`
+	About                   string              `json:"about,omitempty"`
+	ChatPhoto               PhotoClass          `json:"chat_photo,omitempty"`
+	LinkedPeers             []*CommunityPeer    `json:"linked_peers,omitempty"`
+	NotifySettings          *PeerNotifySettings `json:"notify_settings,omitempty"`
+	AdminsCount             int32               `json:"admins_count,omitempty"`
+	KickedCount             int32               `json:"kicked_count,omitempty"`
+	PeerLinkRequestsPending int32               `json:"peer_link_requests_pending,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
 func (v *CommunityFull) SetFlags() {
+	if v.NotifySettings != nil {
+		v.Flags.Set(3)
+	}
 	if v.AdminsCount != 0 {
 		v.Flags.Set(1)
 	}
@@ -1282,7 +1286,7 @@ func (v *CommunityFull) SetFlags() {
 	}
 }
 
-// ConstructorID returns the TL constructor identifier 0xcbb7a507.
+// ConstructorID returns the TL constructor identifier 0x706702fb.
 func (v *CommunityFull) ConstructorID() uint32 {
 	return CommunityFullTypeID
 }
@@ -1305,6 +1309,11 @@ func (v *CommunityFull) Encode(b *bytes.Buffer) error {
 	for _, _item := range v.LinkedPeers {
 		if _err := EncodeTLObject(b, _item); _err != nil {
 			return fmt.Errorf("encode field linked_peers: %w", _err)
+		}
+	}
+	if v.Flags.Has(3) {
+		if _err := EncodeTLObject(b, v.NotifySettings); _err != nil {
+			return fmt.Errorf("encode field notify_settings: %w", _err)
 		}
 	}
 	if v.Flags.Has(1) {
@@ -1371,6 +1380,17 @@ func DecodeCommunityFull(r *Reader) (*CommunityFull, error) {
 			return nil, fmt.Errorf("decode: field linked_peers: unexpected type %T", _objLinkedPeers)
 		}
 		v.LinkedPeers[_iLinkedPeers] = _cLinkedPeers
+	}
+	if v.Flags.Has(3) {
+		_objNotifySettings, _errNotifySettings := ReadTLObject(r)
+		if _errNotifySettings != nil {
+			return nil, _errNotifySettings
+		}
+		_cNotifySettings, _okNotifySettings := _objNotifySettings.(*PeerNotifySettings)
+		if !_okNotifySettings {
+			return nil, fmt.Errorf("decode: field notify_settings: unexpected type %T", _objNotifySettings)
+		}
+		v.NotifySettings = _cNotifySettings
 	}
 	if v.Flags.Has(1) {
 		_rAdminsCount, _eAdminsCount := r.ReadInt32()
@@ -4683,13 +4703,19 @@ const MessageActionChangeCommunityTypeID = 0x5d20bae8
 const MessageActionChatJoinedViaCommunityTypeID = 0x4a8bfe80
 
 // MessageActionGramTransferTypeID is the constructor ID for TL type messageActionGramTransfer.
-const MessageActionGramTransferTypeID = 0x9329ea33
+const MessageActionGramTransferTypeID = 0x34f87469
 
 // MessageActionWalletTonConnectRequestTypeID is the constructor ID for TL type messageActionWalletTonConnectRequest.
 const MessageActionWalletTonConnectRequestTypeID = 0x69b8c4bf
 
 // MessageActionNoPaidMessagesTokenUsedTypeID is the constructor ID for TL type messageActionNoPaidMessagesTokenUsed.
 const MessageActionNoPaidMessagesTokenUsedTypeID = 0xc1d2f1c6
+
+// MessageActionStarGiftOnchainOfferTypeID is the constructor ID for TL type messageActionStarGiftOnchainOffer.
+const MessageActionStarGiftOnchainOfferTypeID = 0x444a6568
+
+// MessageActionBotInviteTypeID is the constructor ID for TL type messageActionBotInvite.
+const MessageActionBotInviteTypeID = 0xe509b17b
 
 // isMessageAction marks MessageActionEmpty as implementing the MessageActionClass interface.
 func (*MessageActionEmpty) isMessageAction() {}
@@ -4906,6 +4932,12 @@ func (*MessageActionWalletTonConnectRequest) isMessageAction() {}
 
 // isMessageAction marks MessageActionNoPaidMessagesTokenUsed as implementing the MessageActionClass interface.
 func (*MessageActionNoPaidMessagesTokenUsed) isMessageAction() {}
+
+// isMessageAction marks MessageActionStarGiftOnchainOffer as implementing the MessageActionClass interface.
+func (*MessageActionStarGiftOnchainOffer) isMessageAction() {}
+
+// isMessageAction marks MessageActionBotInvite as implementing the MessageActionClass interface.
+func (*MessageActionBotInvite) isMessageAction() {}
 
 // MessageActionEmpty represents the TL constructor messageActionEmpty (0xb6aef7b0).
 //
@@ -9570,16 +9602,17 @@ func init() {
 	}
 }
 
-// MessageActionGramTransfer represents the TL constructor messageActionGramTransfer (0x9329ea33).
+// MessageActionGramTransfer represents the TL constructor messageActionGramTransfer (0x34f87469).
 //
 // See https://core.telegram.org/constructor/messageActionGramTransfer for reference.
 type MessageActionGramTransfer struct {
-	Flags            Fields `json:"-"`
-	CommentEncrypted bool   `json:"comment_encrypted,omitempty"`
-	Amount           int64  `json:"amount,omitempty"`
-	PeerAddress      string `json:"peer_address,omitempty"`
-	TransactionID    string `json:"transaction_id,omitempty"`
-	Comment          string `json:"comment,omitempty"`
+	Flags              Fields `json:"-"`
+	CommentEncrypted   bool   `json:"comment_encrypted,omitempty"`
+	Amount             int64  `json:"amount,omitempty"`
+	PeerAddress        string `json:"peer_address,omitempty"`
+	TransactionID      string `json:"transaction_id,omitempty"`
+	Comment            string `json:"comment,omitempty"`
+	OnrampProviderName string `json:"onramp_provider_name,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -9590,9 +9623,12 @@ func (v *MessageActionGramTransfer) SetFlags() {
 	if v.Comment != "" {
 		v.Flags.Set(0)
 	}
+	if v.OnrampProviderName != "" {
+		v.Flags.Set(2)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x9329ea33.
+// ConstructorID returns the TL constructor identifier 0x34f87469.
 func (v *MessageActionGramTransfer) ConstructorID() uint32 {
 	return MessageActionGramTransferTypeID
 }
@@ -9610,6 +9646,9 @@ func (v *MessageActionGramTransfer) Encode(b *bytes.Buffer) error {
 	WriteString(b, v.TransactionID)
 	if v.Flags.Has(0) {
 		WriteString(b, v.Comment)
+	}
+	if v.Flags.Has(2) {
+		WriteString(b, v.OnrampProviderName)
 	}
 	return nil
 }
@@ -9644,6 +9683,13 @@ func DecodeMessageActionGramTransfer(r *Reader) (*MessageActionGramTransfer, err
 			return nil, _eComment
 		}
 		v.Comment = _rComment
+	}
+	if v.Flags.Has(2) {
+		_rOnrampProviderName, _eOnrampProviderName := r.ReadString()
+		if _eOnrampProviderName != nil {
+			return nil, _eOnrampProviderName
+		}
+		v.OnrampProviderName = _rOnrampProviderName
 	}
 	return v, nil
 }
@@ -9793,6 +9839,200 @@ func DecodeMessageActionNoPaidMessagesTokenUsed(r *Reader) (*MessageActionNoPaid
 func init() {
 	Registry[MessageActionNoPaidMessagesTokenUsedTypeID] = func(r *Reader) (TLObject, error) {
 		return DecodeMessageActionNoPaidMessagesTokenUsed(r)
+	}
+}
+
+// MessageActionStarGiftOnchainOffer represents the TL constructor messageActionStarGiftOnchainOffer (0x444a6568).
+//
+// See https://core.telegram.org/constructor/messageActionStarGiftOnchainOffer for reference.
+type MessageActionStarGiftOnchainOffer struct {
+	Flags        Fields        `json:"-"`
+	Accepted     bool          `json:"accepted,omitempty"`
+	Declined     bool          `json:"declined,omitempty"`
+	Cancelled    bool          `json:"cancelled,omitempty"`
+	Expired      bool          `json:"expired,omitempty"`
+	Settled      bool          `json:"settled,omitempty"`
+	Buyer        bool          `json:"buyer,omitempty"`
+	Cancelling   bool          `json:"cancelling,omitempty"`
+	OfferID      int64         `json:"offer_id,omitempty"`
+	Gift         StarGiftClass `json:"gift,omitempty"`
+	Amount       int64         `json:"amount,omitempty"`
+	FeeBps       int32         `json:"fee_bps,omitempty"`
+	ExpiresAt    int32         `json:"expires_at,omitempty"`
+	OfferAddress string        `json:"offer_address,omitempty"`
+	BuyerRefund  int64         `json:"buyer_refund,omitempty"`
+	Fine         int64         `json:"fine,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *MessageActionStarGiftOnchainOffer) SetFlags() {
+	if v.Accepted {
+		v.Flags.Set(0)
+	}
+	if v.Declined {
+		v.Flags.Set(1)
+	}
+	if v.Cancelled {
+		v.Flags.Set(2)
+	}
+	if v.Expired {
+		v.Flags.Set(3)
+	}
+	if v.Settled {
+		v.Flags.Set(6)
+	}
+	if v.Buyer {
+		v.Flags.Set(7)
+	}
+	if v.Cancelling {
+		v.Flags.Set(8)
+	}
+	if v.BuyerRefund != 0 {
+		v.Flags.Set(4)
+	}
+	if v.Fine != 0 {
+		v.Flags.Set(5)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x444a6568.
+func (v *MessageActionStarGiftOnchainOffer) ConstructorID() uint32 {
+	return MessageActionStarGiftOnchainOfferTypeID
+}
+
+// Encode serializes MessageActionStarGiftOnchainOffer to a bytes.Buffer using the TL binary protocol.
+func (v *MessageActionStarGiftOnchainOffer) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessageActionStarGiftOnchainOfferTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteLong(b, v.OfferID)
+	if _err := EncodeTLObject(b, v.Gift); _err != nil {
+		return fmt.Errorf("encode field gift: %w", _err)
+	}
+	WriteLong(b, v.Amount)
+	WriteInt(b, uint32(v.FeeBps))
+	WriteInt(b, uint32(v.ExpiresAt))
+	WriteString(b, v.OfferAddress)
+	if v.Flags.Has(4) {
+		WriteLong(b, v.BuyerRefund)
+	}
+	if v.Flags.Has(5) {
+		WriteLong(b, v.Fine)
+	}
+	return nil
+}
+
+// DecodeMessageActionStarGiftOnchainOffer deserializes a MessageActionStarGiftOnchainOffer from a reader using the TL binary protocol.
+func DecodeMessageActionStarGiftOnchainOffer(r *Reader) (*MessageActionStarGiftOnchainOffer, error) {
+	v := &MessageActionStarGiftOnchainOffer{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Accepted = v.Flags.Has(0)
+	v.Declined = v.Flags.Has(1)
+	v.Cancelled = v.Flags.Has(2)
+	v.Expired = v.Flags.Has(3)
+	v.Settled = v.Flags.Has(6)
+	v.Buyer = v.Flags.Has(7)
+	v.Cancelling = v.Flags.Has(8)
+	_rOfferID, _eOfferID := r.ReadInt64()
+	if _eOfferID != nil {
+		return nil, _eOfferID
+	}
+	v.OfferID = _rOfferID
+	_objGift, _errGift := ReadTLObject(r)
+	if _errGift != nil {
+		return nil, _errGift
+	}
+	_cGift, _okGift := _objGift.(StarGiftClass)
+	if !_okGift {
+		return nil, fmt.Errorf("decode: field gift: unexpected type %T", _objGift)
+	}
+	v.Gift = _cGift
+	_rAmount, _eAmount := r.ReadInt64()
+	if _eAmount != nil {
+		return nil, _eAmount
+	}
+	v.Amount = _rAmount
+	_rFeeBps, _eFeeBps := r.ReadInt32()
+	if _eFeeBps != nil {
+		return nil, _eFeeBps
+	}
+	v.FeeBps = _rFeeBps
+	_rExpiresAt, _eExpiresAt := r.ReadInt32()
+	if _eExpiresAt != nil {
+		return nil, _eExpiresAt
+	}
+	v.ExpiresAt = _rExpiresAt
+	_rOfferAddress, _eOfferAddress := r.ReadString()
+	if _eOfferAddress != nil {
+		return nil, _eOfferAddress
+	}
+	v.OfferAddress = _rOfferAddress
+	if v.Flags.Has(4) {
+		_rBuyerRefund, _eBuyerRefund := r.ReadInt64()
+		if _eBuyerRefund != nil {
+			return nil, _eBuyerRefund
+		}
+		v.BuyerRefund = _rBuyerRefund
+	}
+	if v.Flags.Has(5) {
+		_rFine, _eFine := r.ReadInt64()
+		if _eFine != nil {
+			return nil, _eFine
+		}
+		v.Fine = _rFine
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[MessageActionStarGiftOnchainOfferTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeMessageActionStarGiftOnchainOffer(r)
+	}
+}
+
+// MessageActionBotInvite represents the TL constructor messageActionBotInvite (0xe509b17b).
+//
+// See https://core.telegram.org/constructor/messageActionBotInvite for reference.
+type MessageActionBotInvite struct {
+	InviterID int64 `json:"inviter_id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xe509b17b.
+func (v *MessageActionBotInvite) ConstructorID() uint32 {
+	return MessageActionBotInviteTypeID
+}
+
+// Encode serializes MessageActionBotInvite to a bytes.Buffer using the TL binary protocol.
+func (v *MessageActionBotInvite) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessageActionBotInviteTypeID)
+	WriteLong(b, v.InviterID)
+	return nil
+}
+
+// DecodeMessageActionBotInvite deserializes a MessageActionBotInvite from a reader using the TL binary protocol.
+func DecodeMessageActionBotInvite(r *Reader) (*MessageActionBotInvite, error) {
+	v := &MessageActionBotInvite{}
+	_rInviterID, _eInviterID := r.ReadInt64()
+	if _eInviterID != nil {
+		return nil, _eInviterID
+	}
+	v.InviterID = _rInviterID
+	return v, nil
+}
+
+func init() {
+	Registry[MessageActionBotInviteTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeMessageActionBotInvite(r)
 	}
 }
 
@@ -10206,7 +10446,7 @@ type PeerSettingsClass interface {
 }
 
 // PeerSettingsTypeID is the constructor ID for TL type peerSettings.
-const PeerSettingsTypeID = 0xf47741f7
+const PeerSettingsTypeID = 0x2441c84b
 
 // MessagesPeerSettingsTypeID is the constructor ID for TL type messages.peerSettings.
 const MessagesPeerSettingsTypeID = 0x6880b94d
@@ -10217,7 +10457,7 @@ func (*PeerSettings) isPeerSettings() {}
 // isPeerSettings marks MessagesPeerSettings as implementing the PeerSettingsClass interface.
 func (*MessagesPeerSettings) isPeerSettings() {}
 
-// PeerSettings represents the TL constructor peerSettings (0xf47741f7).
+// PeerSettings represents the TL constructor peerSettings (0x2441c84b).
 //
 // See https://core.telegram.org/constructor/peerSettings for reference.
 type PeerSettings struct {
@@ -10243,6 +10483,8 @@ type PeerSettings struct {
 	PhoneCountry           string `json:"phone_country,omitempty"`
 	NameChangeDate         int32  `json:"name_change_date,omitempty"`
 	PhotoChangeDate        int32  `json:"photo_change_date,omitempty"`
+	BotInviterID           int64  `json:"bot_inviter_id,omitempty"`
+	BotOwnerID             int64  `json:"bot_owner_id,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -10310,9 +10552,15 @@ func (v *PeerSettings) SetFlags() {
 	if v.PhotoChangeDate != 0 {
 		v.Flags.Set(18)
 	}
+	if v.BotInviterID != 0 {
+		v.Flags.Set(19)
+	}
+	if v.BotOwnerID != 0 {
+		v.Flags.Set(20)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0xf47741f7.
+// ConstructorID returns the TL constructor identifier 0x2441c84b.
 func (v *PeerSettings) ConstructorID() uint32 {
 	return PeerSettingsTypeID
 }
@@ -10354,6 +10602,12 @@ func (v *PeerSettings) Encode(b *bytes.Buffer) error {
 	}
 	if v.Flags.Has(18) {
 		WriteInt(b, uint32(v.PhotoChangeDate))
+	}
+	if v.Flags.Has(19) {
+		WriteLong(b, v.BotInviterID)
+	}
+	if v.Flags.Has(20) {
+		WriteLong(b, v.BotOwnerID)
 	}
 	return nil
 }
@@ -10446,6 +10700,20 @@ func DecodePeerSettings(r *Reader) (*PeerSettings, error) {
 			return nil, _ePhotoChangeDate
 		}
 		v.PhotoChangeDate = _rPhotoChangeDate
+	}
+	if v.Flags.Has(19) {
+		_rBotInviterID, _eBotInviterID := r.ReadInt64()
+		if _eBotInviterID != nil {
+			return nil, _eBotInviterID
+		}
+		v.BotInviterID = _rBotInviterID
+	}
+	if v.Flags.Has(20) {
+		_rBotOwnerID, _eBotOwnerID := r.ReadInt64()
+		if _eBotOwnerID != nil {
+			return nil, _eBotOwnerID
+		}
+		v.BotOwnerID = _rBotOwnerID
 	}
 	return v, nil
 }
@@ -10578,10 +10846,10 @@ type DialogsClass interface {
 }
 
 // MessagesDialogsTypeID is the constructor ID for TL type messages.dialogs.
-const MessagesDialogsTypeID = 0x15ba6c40
+const MessagesDialogsTypeID = 0x2dfdd993
 
 // MessagesDialogsSliceTypeID is the constructor ID for TL type messages.dialogsSlice.
-const MessagesDialogsSliceTypeID = 0x71e094f3
+const MessagesDialogsSliceTypeID = 0xd1747044
 
 // MessagesDialogsNotModifiedTypeID is the constructor ID for TL type messages.dialogsNotModified.
 const MessagesDialogsNotModifiedTypeID = 0xf0e3e596
@@ -10595,17 +10863,26 @@ func (*MessagesDialogsSlice) isDialogs() {}
 // isDialogs marks MessagesDialogsNotModified as implementing the DialogsClass interface.
 func (*MessagesDialogsNotModified) isDialogs() {}
 
-// MessagesDialogs represents the TL constructor messages.dialogs (0x15ba6c40).
+// MessagesDialogs represents the TL constructor messages.dialogs (0x2dfdd993).
 //
 // See https://core.telegram.org/constructor/messages.dialogs for reference.
 type MessagesDialogs struct {
-	Dialogs  []DialogClass  `json:"dialogs,omitempty"`
-	Messages []MessageClass `json:"messages,omitempty"`
-	Chats    []ChatClass    `json:"chats,omitempty"`
-	Users    []UserClass    `json:"users,omitempty"`
+	Flags    Fields            `json:"-"`
+	Topics   []ForumTopicClass `json:"topics,omitempty"`
+	Dialogs  []DialogClass     `json:"dialogs,omitempty"`
+	Messages []MessageClass    `json:"messages,omitempty"`
+	Chats    []ChatClass       `json:"chats,omitempty"`
+	Users    []UserClass       `json:"users,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x15ba6c40.
+// SetFlags computes flags from non-zero optional fields.
+func (v *MessagesDialogs) SetFlags() {
+	if v.Topics != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x2dfdd993.
 func (v *MessagesDialogs) ConstructorID() uint32 {
 	return MessagesDialogsTypeID
 }
@@ -10616,6 +10893,17 @@ func (v *MessagesDialogs) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, MessagesDialogsTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
+	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.Dialogs)))
 	for _, _item := range v.Dialogs {
@@ -10650,6 +10938,39 @@ func (v *MessagesDialogs) Encode(b *bytes.Buffer) error {
 // DecodeMessagesDialogs deserializes a MessagesDialogs from a reader using the TL binary protocol.
 func DecodeMessagesDialogs(r *Reader) (*MessagesDialogs, error) {
 	v := &MessagesDialogs{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
+	}
 	_vhdrDialogs, _ehdrDialogs := r.ReadUint32()
 	if _ehdrDialogs != nil {
 		return nil, _ehdrDialogs
@@ -10763,18 +11084,27 @@ func init() {
 	}
 }
 
-// MessagesDialogsSlice represents the TL constructor messages.dialogsSlice (0x71e094f3).
+// MessagesDialogsSlice represents the TL constructor messages.dialogsSlice (0xd1747044).
 //
 // See https://core.telegram.org/constructor/messages.dialogsSlice for reference.
 type MessagesDialogsSlice struct {
-	Count    int32          `json:"count,omitempty"`
-	Dialogs  []DialogClass  `json:"dialogs,omitempty"`
-	Messages []MessageClass `json:"messages,omitempty"`
-	Chats    []ChatClass    `json:"chats,omitempty"`
-	Users    []UserClass    `json:"users,omitempty"`
+	Flags    Fields            `json:"-"`
+	Count    int32             `json:"count,omitempty"`
+	Topics   []ForumTopicClass `json:"topics,omitempty"`
+	Dialogs  []DialogClass     `json:"dialogs,omitempty"`
+	Messages []MessageClass    `json:"messages,omitempty"`
+	Chats    []ChatClass       `json:"chats,omitempty"`
+	Users    []UserClass       `json:"users,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x71e094f3.
+// SetFlags computes flags from non-zero optional fields.
+func (v *MessagesDialogsSlice) SetFlags() {
+	if v.Topics != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xd1747044.
 func (v *MessagesDialogsSlice) ConstructorID() uint32 {
 	return MessagesDialogsSliceTypeID
 }
@@ -10785,7 +11115,18 @@ func (v *MessagesDialogsSlice) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, MessagesDialogsSliceTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
 	WriteInt(b, uint32(v.Count))
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
+	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.Dialogs)))
 	for _, _item := range v.Dialogs {
@@ -10820,11 +11161,44 @@ func (v *MessagesDialogsSlice) Encode(b *bytes.Buffer) error {
 // DecodeMessagesDialogsSlice deserializes a MessagesDialogsSlice from a reader using the TL binary protocol.
 func DecodeMessagesDialogsSlice(r *Reader) (*MessagesDialogsSlice, error) {
 	v := &MessagesDialogsSlice{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
 	_rCount, _eCount := r.ReadInt32()
 	if _eCount != nil {
 		return nil, _eCount
 	}
 	v.Count = _rCount
+	if v.Flags.Has(0) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
+	}
 	_vhdrDialogs, _ehdrDialogs := r.ReadUint32()
 	if _ehdrDialogs != nil {
 		return nil, _ehdrDialogs
@@ -21497,20 +21871,29 @@ func init() {
 }
 
 // MessagesPeerDialogsTypeID is the constructor ID for TL type messages.peerDialogs.
-const MessagesPeerDialogsTypeID = 0x3371c354
+const MessagesPeerDialogsTypeID = 0xa749f3e5
 
-// MessagesPeerDialogs represents the TL constructor messages.peerDialogs (0x3371c354).
+// MessagesPeerDialogs represents the TL constructor messages.peerDialogs (0xa749f3e5).
 //
 // See https://core.telegram.org/constructor/messages.peerDialogs for reference.
 type MessagesPeerDialogs struct {
-	Dialogs  []DialogClass  `json:"dialogs,omitempty"`
-	Messages []MessageClass `json:"messages,omitempty"`
-	Chats    []ChatClass    `json:"chats,omitempty"`
-	Users    []UserClass    `json:"users,omitempty"`
-	State    *UpdatesState  `json:"state,omitempty"`
+	Flags    Fields            `json:"-"`
+	Topics   []ForumTopicClass `json:"topics,omitempty"`
+	Dialogs  []DialogClass     `json:"dialogs,omitempty"`
+	Messages []MessageClass    `json:"messages,omitempty"`
+	Chats    []ChatClass       `json:"chats,omitempty"`
+	Users    []UserClass       `json:"users,omitempty"`
+	State    *UpdatesState     `json:"state,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x3371c354.
+// SetFlags computes flags from non-zero optional fields.
+func (v *MessagesPeerDialogs) SetFlags() {
+	if v.Topics != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xa749f3e5.
 func (v *MessagesPeerDialogs) ConstructorID() uint32 {
 	return MessagesPeerDialogsTypeID
 }
@@ -21521,6 +21904,17 @@ func (v *MessagesPeerDialogs) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, MessagesPeerDialogsTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Topics)))
+		for _, _item := range v.Topics {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field topics: %w", _err)
+			}
+		}
+	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.Dialogs)))
 	for _, _item := range v.Dialogs {
@@ -21558,6 +21952,39 @@ func (v *MessagesPeerDialogs) Encode(b *bytes.Buffer) error {
 // DecodeMessagesPeerDialogs deserializes a MessagesPeerDialogs from a reader using the TL binary protocol.
 func DecodeMessagesPeerDialogs(r *Reader) (*MessagesPeerDialogs, error) {
 	v := &MessagesPeerDialogs{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_vhdrTopics, _ehdrTopics := r.ReadUint32()
+		if _ehdrTopics != nil {
+			return nil, _ehdrTopics
+		}
+		if _errTopics := checkVectorConstructor(_vhdrTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		_cntTopics, _ecntTopics := r.ReadUint32()
+		if _ecntTopics != nil {
+			return nil, _ecntTopics
+		}
+		if _errTopics := checkVectorCount(_cntTopics); _errTopics != nil {
+			return nil, _errTopics
+		}
+		v.Topics = make([]ForumTopicClass, _cntTopics)
+		for _iTopics := range v.Topics {
+			_objTopics, _errTopics := ReadTLObject(r)
+			if _errTopics != nil {
+				return nil, _errTopics
+			}
+			_cTopics, _okTopics := _objTopics.(ForumTopicClass)
+			if !_okTopics {
+				return nil, fmt.Errorf("decode: field topics: unexpected type %T", _objTopics)
+			}
+			v.Topics[_iTopics] = _cTopics
+		}
+	}
 	_vhdrDialogs, _ehdrDialogs := r.ReadUint32()
 	if _ehdrDialogs != nil {
 		return nil, _ehdrDialogs
@@ -21689,10 +22116,10 @@ type DraftMessageClass interface {
 }
 
 // DraftMessageEmptyTypeID is the constructor ID for TL type draftMessageEmpty.
-const DraftMessageEmptyTypeID = 0x1b0c841a
+const DraftMessageEmptyTypeID = 0x22c44bc8
 
 // DraftMessageTypeID is the constructor ID for TL type draftMessage.
-const DraftMessageTypeID = 0x60fe3294
+const DraftMessageTypeID = 0x9cb1d4fa
 
 // isDraftMessage marks DraftMessageEmpty as implementing the DraftMessageClass interface.
 func (*DraftMessageEmpty) isDraftMessage() {}
@@ -21700,12 +22127,13 @@ func (*DraftMessageEmpty) isDraftMessage() {}
 // isDraftMessage marks DraftMessage as implementing the DraftMessageClass interface.
 func (*DraftMessage) isDraftMessage() {}
 
-// DraftMessageEmpty represents the TL constructor draftMessageEmpty (0x1b0c841a).
+// DraftMessageEmpty represents the TL constructor draftMessageEmpty (0x22c44bc8).
 //
 // See https://core.telegram.org/constructor/draftMessageEmpty for reference.
 type DraftMessageEmpty struct {
-	Flags Fields `json:"-"`
-	Date  int32  `json:"date,omitempty"`
+	Flags   Fields               `json:"-"`
+	Date    int32                `json:"date,omitempty"`
+	AiStyle *InputAiComposeStyle `json:"ai_style,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -21713,9 +22141,12 @@ func (v *DraftMessageEmpty) SetFlags() {
 	if v.Date != 0 {
 		v.Flags.Set(0)
 	}
+	if v.AiStyle != nil {
+		v.Flags.Set(1)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x1b0c841a.
+// ConstructorID returns the TL constructor identifier 0x22c44bc8.
 func (v *DraftMessageEmpty) ConstructorID() uint32 {
 	return DraftMessageEmptyTypeID
 }
@@ -21730,6 +22161,11 @@ func (v *DraftMessageEmpty) Encode(b *bytes.Buffer) error {
 	WriteInt(b, uint32(v.Flags))
 	if v.Flags.Has(0) {
 		WriteInt(b, uint32(v.Date))
+	}
+	if v.Flags.Has(1) {
+		if _err := EncodeTLObject(b, v.AiStyle); _err != nil {
+			return fmt.Errorf("encode field ai_style: %w", _err)
+		}
 	}
 	return nil
 }
@@ -21749,6 +22185,17 @@ func DecodeDraftMessageEmpty(r *Reader) (*DraftMessageEmpty, error) {
 		}
 		v.Date = _rDate
 	}
+	if v.Flags.Has(1) {
+		_objAiStyle, _errAiStyle := ReadTLObject(r)
+		if _errAiStyle != nil {
+			return nil, _errAiStyle
+		}
+		_cAiStyle, _okAiStyle := _objAiStyle.(*InputAiComposeStyle)
+		if !_okAiStyle {
+			return nil, fmt.Errorf("decode: field ai_style: unexpected type %T", _objAiStyle)
+		}
+		v.AiStyle = _cAiStyle
+	}
 	return v, nil
 }
 
@@ -21758,7 +22205,7 @@ func init() {
 	}
 }
 
-// DraftMessage represents the TL constructor draftMessage (0x60fe3294).
+// DraftMessage represents the TL constructor draftMessage (0x9cb1d4fa).
 //
 // See https://core.telegram.org/constructor/draftMessage for reference.
 type DraftMessage struct {
@@ -21773,6 +22220,7 @@ type DraftMessage struct {
 	Effect        int64                `json:"effect,omitempty"`
 	SuggestedPost *SuggestedPost       `json:"suggested_post,omitempty"`
 	RichMessage   *RichMessage         `json:"rich_message,omitempty"`
+	AiStyle       *InputAiComposeStyle `json:"ai_style,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -21801,9 +22249,12 @@ func (v *DraftMessage) SetFlags() {
 	if v.RichMessage != nil {
 		v.Flags.Set(9)
 	}
+	if v.AiStyle != nil {
+		v.Flags.Set(10)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x60fe3294.
+// ConstructorID returns the TL constructor identifier 0x9cb1d4fa.
 func (v *DraftMessage) ConstructorID() uint32 {
 	return DraftMessageTypeID
 }
@@ -21848,6 +22299,11 @@ func (v *DraftMessage) Encode(b *bytes.Buffer) error {
 	if v.Flags.Has(9) {
 		if _err := EncodeTLObject(b, v.RichMessage); _err != nil {
 			return fmt.Errorf("encode field rich_message: %w", _err)
+		}
+	}
+	if v.Flags.Has(10) {
+		if _err := EncodeTLObject(b, v.AiStyle); _err != nil {
+			return fmt.Errorf("encode field ai_style: %w", _err)
 		}
 	}
 	return nil
@@ -21951,6 +22407,17 @@ func DecodeDraftMessage(r *Reader) (*DraftMessage, error) {
 			return nil, fmt.Errorf("decode: field rich_message: unexpected type %T", _objRichMessage)
 		}
 		v.RichMessage = _cRichMessage
+	}
+	if v.Flags.Has(10) {
+		_objAiStyle, _errAiStyle := ReadTLObject(r)
+		if _errAiStyle != nil {
+			return nil, _errAiStyle
+		}
+		_cAiStyle, _okAiStyle := _objAiStyle.(*InputAiComposeStyle)
+		if !_okAiStyle {
+			return nil, fmt.Errorf("decode: field ai_style: unexpected type %T", _objAiStyle)
+		}
+		v.AiStyle = _cAiStyle
 	}
 	return v, nil
 }
@@ -29656,14 +30123,15 @@ func init() {
 }
 
 // MessagesForumTopicsTypeID is the constructor ID for TL type messages.forumTopics.
-const MessagesForumTopicsTypeID = 0x367617d3
+const MessagesForumTopicsTypeID = 0xa9ce6e95
 
-// MessagesForumTopics represents the TL constructor messages.forumTopics (0x367617d3).
+// MessagesForumTopics represents the TL constructor messages.forumTopics (0xa9ce6e95).
 //
 // See https://core.telegram.org/constructor/messages.forumTopics for reference.
 type MessagesForumTopics struct {
 	Flags             Fields            `json:"-"`
 	OrderByCreateDate bool              `json:"order_by_create_date,omitempty"`
+	TopIcons          []int64           `json:"top_icons,omitempty"`
 	Count             int32             `json:"count,omitempty"`
 	Topics            []ForumTopicClass `json:"topics,omitempty"`
 	Messages          []MessageClass    `json:"messages,omitempty"`
@@ -29677,9 +30145,12 @@ func (v *MessagesForumTopics) SetFlags() {
 	if v.OrderByCreateDate {
 		v.Flags.Set(0)
 	}
+	if v.TopIcons != nil {
+		v.Flags.Set(1)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x367617d3.
+// ConstructorID returns the TL constructor identifier 0xa9ce6e95.
 func (v *MessagesForumTopics) ConstructorID() uint32 {
 	return MessagesForumTopicsTypeID
 }
@@ -29692,6 +30163,9 @@ func (v *MessagesForumTopics) Encode(b *bytes.Buffer) error {
 	WriteInt(b, MessagesForumTopicsTypeID)
 	v.SetFlags()
 	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(1) {
+		WriteVectorLong(b, v.TopIcons)
+	}
 	WriteInt(b, uint32(v.Count))
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.Topics)))
@@ -29734,6 +30208,13 @@ func DecodeMessagesForumTopics(r *Reader) (*MessagesForumTopics, error) {
 	}
 	v.Flags = Fields(_rFlags)
 	v.OrderByCreateDate = v.Flags.Has(0)
+	if v.Flags.Has(1) {
+		_vvTopIcons, _veTopIcons := r.ReadVectorLong()
+		if _veTopIcons != nil {
+			return nil, _veTopIcons
+		}
+		v.TopIcons = _vvTopIcons
+	}
 	_rCount, _eCount := r.ReadInt32()
 	if _eCount != nil {
 		return nil, _eCount

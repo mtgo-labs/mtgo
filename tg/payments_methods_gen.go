@@ -2680,6 +2680,8 @@ type PaymentsGetResaleStarGiftsRequest struct {
 	SortByNum      bool                       `json:"sort_by_num,omitempty"`
 	ForCraft       bool                       `json:"for_craft,omitempty"`
 	StarsOnly      bool                       `json:"stars_only,omitempty"`
+	TonOnly        bool                       `json:"ton_only,omitempty"`
+	FragmentOnly   bool                       `json:"fragment_only,omitempty"`
 	AttributesHash int64                      `json:"attributes_hash,omitempty"`
 	GiftID         int64                      `json:"gift_id,omitempty"`
 	Attributes     []StarGiftAttributeIDClass `json:"attributes,omitempty"`
@@ -2700,6 +2702,12 @@ func (v *PaymentsGetResaleStarGiftsRequest) SetFlags() {
 	}
 	if v.StarsOnly {
 		v.Flags.Set(5)
+	}
+	if v.TonOnly {
+		v.Flags.Set(6)
+	}
+	if v.FragmentOnly {
+		v.Flags.Set(7)
 	}
 	if v.AttributesHash != 0 {
 		v.Flags.Set(0)
@@ -4288,4 +4296,423 @@ func (c *RPCClient) PaymentsDeleteStarGift(ctx context.Context, req *PaymentsDel
 	}
 	_ = result
 	return true, nil
+}
+
+// PaymentsWithdrawStarsRevenueToWalletTypeID is the constructor ID for the RPC function payments.withdrawStarsRevenueToWallet.
+const PaymentsWithdrawStarsRevenueToWalletTypeID = 0x5717e709
+
+// PaymentsWithdrawStarsRevenueToWalletRequest represents TL type `payments.withdrawStarsRevenueToWallet#5717e709`.
+//
+// See https://core.telegram.org/method/payments/withdrawStarsRevenueToWallet for reference.
+type PaymentsWithdrawStarsRevenueToWalletRequest struct {
+	Flags       Fields         `json:"-"`
+	Ton         bool           `json:"ton,omitempty"`
+	Peer        InputPeerClass `json:"peer,omitempty"`
+	Amount      int64          `json:"amount,omitempty"`
+	TmpPassword []byte         `json:"tmp_password,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsWithdrawStarsRevenueToWalletRequest) SetFlags() {
+	if v.Ton {
+		v.Flags.Set(0)
+	}
+	if v.Amount != 0 {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x5717e709.
+func (v *PaymentsWithdrawStarsRevenueToWalletRequest) ConstructorID() uint32 {
+	return PaymentsWithdrawStarsRevenueToWalletTypeID
+}
+
+// Encode serializes PaymentsWithdrawStarsRevenueToWalletRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsWithdrawStarsRevenueToWalletRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsWithdrawStarsRevenueToWalletTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if _err := EncodeTLObject(b, v.Peer); _err != nil {
+		return fmt.Errorf("encode field peer: %w", _err)
+	}
+	if v.Flags.Has(1) {
+		WriteLong(b, v.Amount)
+	}
+	WriteBytes(b, v.TmpPassword)
+	return nil
+}
+
+// PaymentsWithdrawStarsRevenueToWallet invokes the payments.withdrawStarsRevenueToWallet RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsWithdrawStarsRevenueToWallet(ctx context.Context, req *PaymentsWithdrawStarsRevenueToWalletRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}
+
+// PaymentsBuyStarGiftOnchainTypeID is the constructor ID for the RPC function payments.buyStarGiftOnchain.
+const PaymentsBuyStarGiftOnchainTypeID = 0x5c76a369
+
+// PaymentsBuyStarGiftOnchainRequest represents TL type `payments.buyStarGiftOnchain#5c76a369`.
+//
+// See https://core.telegram.org/method/payments/buyStarGiftOnchain for reference.
+type PaymentsBuyStarGiftOnchainRequest struct {
+	Flags          Fields            `json:"-"`
+	ShowName       bool              `json:"show_name,omitempty"`
+	Slug           string            `json:"slug,omitempty"`
+	ExpectedAmount int64             `json:"expected_amount,omitempty"`
+	Peer           InputPeerClass    `json:"peer,omitempty"`
+	Message        *TextWithEntities `json:"message,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsBuyStarGiftOnchainRequest) SetFlags() {
+	if v.ShowName {
+		v.Flags.Set(2)
+	}
+	if v.Peer != nil {
+		v.Flags.Set(0)
+	}
+	if v.Message != nil {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x5c76a369.
+func (v *PaymentsBuyStarGiftOnchainRequest) ConstructorID() uint32 {
+	return PaymentsBuyStarGiftOnchainTypeID
+}
+
+// Encode serializes PaymentsBuyStarGiftOnchainRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsBuyStarGiftOnchainRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsBuyStarGiftOnchainTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.Slug)
+	WriteLong(b, v.ExpectedAmount)
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.Peer); _err != nil {
+			return fmt.Errorf("encode field peer: %w", _err)
+		}
+	}
+	if v.Flags.Has(1) {
+		if _err := EncodeTLObject(b, v.Message); _err != nil {
+			return fmt.Errorf("encode field message: %w", _err)
+		}
+	}
+	return nil
+}
+
+// PaymentsBuyStarGiftOnchain invokes the payments.buyStarGiftOnchain RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsBuyStarGiftOnchain(ctx context.Context, req *PaymentsBuyStarGiftOnchainRequest) (StarGiftOnchainSalePayloadClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(StarGiftOnchainSalePayloadClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// PaymentsUpdateStarGiftOnchainPriceTypeID is the constructor ID for the RPC function payments.updateStarGiftOnchainPrice.
+const PaymentsUpdateStarGiftOnchainPriceTypeID = 0xc240e3cf
+
+// PaymentsUpdateStarGiftOnchainPriceRequest represents TL type `payments.updateStarGiftOnchainPrice#c240e3cf`.
+//
+// See https://core.telegram.org/method/payments/updateStarGiftOnchainPrice for reference.
+type PaymentsUpdateStarGiftOnchainPriceRequest struct {
+	Slug   string `json:"slug,omitempty"`
+	Amount int64  `json:"amount,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xc240e3cf.
+func (v *PaymentsUpdateStarGiftOnchainPriceRequest) ConstructorID() uint32 {
+	return PaymentsUpdateStarGiftOnchainPriceTypeID
+}
+
+// Encode serializes PaymentsUpdateStarGiftOnchainPriceRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsUpdateStarGiftOnchainPriceRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsUpdateStarGiftOnchainPriceTypeID)
+	WriteString(b, v.Slug)
+	WriteLong(b, v.Amount)
+	return nil
+}
+
+// PaymentsUpdateStarGiftOnchainPrice invokes the payments.updateStarGiftOnchainPrice RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsUpdateStarGiftOnchainPrice(ctx context.Context, req *PaymentsUpdateStarGiftOnchainPriceRequest) (StarGiftOnchainSalePayloadClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(StarGiftOnchainSalePayloadClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// PaymentsCancelStarGiftOnchainSaleTypeID is the constructor ID for the RPC function payments.cancelStarGiftOnchainSale.
+const PaymentsCancelStarGiftOnchainSaleTypeID = 0xa24f493a
+
+// PaymentsCancelStarGiftOnchainSaleRequest represents TL type `payments.cancelStarGiftOnchainSale#a24f493a`.
+//
+// See https://core.telegram.org/method/payments/cancelStarGiftOnchainSale for reference.
+type PaymentsCancelStarGiftOnchainSaleRequest struct {
+	Slug string `json:"slug,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xa24f493a.
+func (v *PaymentsCancelStarGiftOnchainSaleRequest) ConstructorID() uint32 {
+	return PaymentsCancelStarGiftOnchainSaleTypeID
+}
+
+// Encode serializes PaymentsCancelStarGiftOnchainSaleRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsCancelStarGiftOnchainSaleRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsCancelStarGiftOnchainSaleTypeID)
+	WriteString(b, v.Slug)
+	return nil
+}
+
+// PaymentsCancelStarGiftOnchainSale invokes the payments.cancelStarGiftOnchainSale RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsCancelStarGiftOnchainSale(ctx context.Context, req *PaymentsCancelStarGiftOnchainSaleRequest) (StarGiftOnchainSalePayloadClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(StarGiftOnchainSalePayloadClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// PaymentsSendStarGiftOnchainOfferTypeID is the constructor ID for the RPC function payments.sendStarGiftOnchainOffer.
+const PaymentsSendStarGiftOnchainOfferTypeID = 0xb57d903e
+
+// PaymentsSendStarGiftOnchainOfferRequest represents TL type `payments.sendStarGiftOnchainOffer#b57d903e`.
+//
+// See https://core.telegram.org/method/payments/sendStarGiftOnchainOffer for reference.
+type PaymentsSendStarGiftOnchainOfferRequest struct {
+	Slug     string `json:"slug,omitempty"`
+	Amount   int64  `json:"amount,omitempty"`
+	Duration int32  `json:"duration,omitempty"`
+	RandomID int64  `json:"random_id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xb57d903e.
+func (v *PaymentsSendStarGiftOnchainOfferRequest) ConstructorID() uint32 {
+	return PaymentsSendStarGiftOnchainOfferTypeID
+}
+
+// Encode serializes PaymentsSendStarGiftOnchainOfferRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsSendStarGiftOnchainOfferRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsSendStarGiftOnchainOfferTypeID)
+	WriteString(b, v.Slug)
+	WriteLong(b, v.Amount)
+	WriteInt(b, uint32(v.Duration))
+	WriteLong(b, v.RandomID)
+	return nil
+}
+
+// PaymentsSendStarGiftOnchainOffer invokes the payments.sendStarGiftOnchainOffer RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsSendStarGiftOnchainOffer(ctx context.Context, req *PaymentsSendStarGiftOnchainOfferRequest) (*PaymentsStarGiftOnchainOfferTx, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*PaymentsStarGiftOnchainOfferTx); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// PaymentsAcceptStarGiftOnchainOfferTypeID is the constructor ID for the RPC function payments.acceptStarGiftOnchainOffer.
+const PaymentsAcceptStarGiftOnchainOfferTypeID = 0xfbba9ede
+
+// PaymentsAcceptStarGiftOnchainOfferRequest represents TL type `payments.acceptStarGiftOnchainOffer#fbba9ede`.
+//
+// See https://core.telegram.org/method/payments/acceptStarGiftOnchainOffer for reference.
+type PaymentsAcceptStarGiftOnchainOfferRequest struct {
+	OfferMsgID int32 `json:"offer_msg_id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xfbba9ede.
+func (v *PaymentsAcceptStarGiftOnchainOfferRequest) ConstructorID() uint32 {
+	return PaymentsAcceptStarGiftOnchainOfferTypeID
+}
+
+// Encode serializes PaymentsAcceptStarGiftOnchainOfferRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsAcceptStarGiftOnchainOfferRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsAcceptStarGiftOnchainOfferTypeID)
+	WriteInt(b, uint32(v.OfferMsgID))
+	return nil
+}
+
+// PaymentsAcceptStarGiftOnchainOffer invokes the payments.acceptStarGiftOnchainOffer RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsAcceptStarGiftOnchainOffer(ctx context.Context, req *PaymentsAcceptStarGiftOnchainOfferRequest) (*PaymentsStarGiftOnchainOfferTx, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*PaymentsStarGiftOnchainOfferTx); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// PaymentsDeclineStarGiftOnchainOfferTypeID is the constructor ID for the RPC function payments.declineStarGiftOnchainOffer.
+const PaymentsDeclineStarGiftOnchainOfferTypeID = 0x5a1186a6
+
+// PaymentsDeclineStarGiftOnchainOfferRequest represents TL type `payments.declineStarGiftOnchainOffer#5a1186a6`.
+//
+// See https://core.telegram.org/method/payments/declineStarGiftOnchainOffer for reference.
+type PaymentsDeclineStarGiftOnchainOfferRequest struct {
+	OfferMsgID int32 `json:"offer_msg_id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x5a1186a6.
+func (v *PaymentsDeclineStarGiftOnchainOfferRequest) ConstructorID() uint32 {
+	return PaymentsDeclineStarGiftOnchainOfferTypeID
+}
+
+// Encode serializes PaymentsDeclineStarGiftOnchainOfferRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsDeclineStarGiftOnchainOfferRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsDeclineStarGiftOnchainOfferTypeID)
+	WriteInt(b, uint32(v.OfferMsgID))
+	return nil
+}
+
+// PaymentsDeclineStarGiftOnchainOffer invokes the payments.declineStarGiftOnchainOffer RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsDeclineStarGiftOnchainOffer(ctx context.Context, req *PaymentsDeclineStarGiftOnchainOfferRequest) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// PaymentsCancelStarGiftOnchainOfferTypeID is the constructor ID for the RPC function payments.cancelStarGiftOnchainOffer.
+const PaymentsCancelStarGiftOnchainOfferTypeID = 0x1c12babc
+
+// PaymentsCancelStarGiftOnchainOfferRequest represents TL type `payments.cancelStarGiftOnchainOffer#1c12babc`.
+//
+// See https://core.telegram.org/method/payments/cancelStarGiftOnchainOffer for reference.
+type PaymentsCancelStarGiftOnchainOfferRequest struct {
+	OfferMsgID int32 `json:"offer_msg_id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x1c12babc.
+func (v *PaymentsCancelStarGiftOnchainOfferRequest) ConstructorID() uint32 {
+	return PaymentsCancelStarGiftOnchainOfferTypeID
+}
+
+// Encode serializes PaymentsCancelStarGiftOnchainOfferRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsCancelStarGiftOnchainOfferRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsCancelStarGiftOnchainOfferTypeID)
+	WriteInt(b, uint32(v.OfferMsgID))
+	return nil
+}
+
+// PaymentsCancelStarGiftOnchainOffer invokes the payments.cancelStarGiftOnchainOffer RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsCancelStarGiftOnchainOffer(ctx context.Context, req *PaymentsCancelStarGiftOnchainOfferRequest) (*PaymentsStarGiftOnchainOfferTx, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*PaymentsStarGiftOnchainOfferTx); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
 }

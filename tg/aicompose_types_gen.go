@@ -647,3 +647,94 @@ func init() {
 		return DecodeAiComposeToneExample(r)
 	}
 }
+
+// InputAiComposeStyleTypeID is the constructor ID for TL type inputAiComposeStyle.
+const InputAiComposeStyleTypeID = 0xa82101f0
+
+// InputAiComposeStyle represents the TL constructor inputAiComposeStyle (0xa82101f0).
+//
+// See https://core.telegram.org/constructor/inputAiComposeStyle for reference.
+type InputAiComposeStyle struct {
+	Flags     Fields                  `json:"-"`
+	Emojify   bool                    `json:"emojify,omitempty"`
+	Proofread bool                    `json:"proofread,omitempty"`
+	Tone      InputAiComposeToneClass `json:"tone,omitempty"`
+	ToLang    string                  `json:"to_lang,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *InputAiComposeStyle) SetFlags() {
+	if v.Emojify {
+		v.Flags.Set(2)
+	}
+	if v.Proofread {
+		v.Flags.Set(3)
+	}
+	if v.Tone != nil {
+		v.Flags.Set(0)
+	}
+	if v.ToLang != "" {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xa82101f0.
+func (v *InputAiComposeStyle) ConstructorID() uint32 {
+	return InputAiComposeStyleTypeID
+}
+
+// Encode serializes InputAiComposeStyle to a bytes.Buffer using the TL binary protocol.
+func (v *InputAiComposeStyle) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputAiComposeStyleTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.Tone); _err != nil {
+			return fmt.Errorf("encode field tone: %w", _err)
+		}
+	}
+	if v.Flags.Has(1) {
+		WriteString(b, v.ToLang)
+	}
+	return nil
+}
+
+// DecodeInputAiComposeStyle deserializes a InputAiComposeStyle from a reader using the TL binary protocol.
+func DecodeInputAiComposeStyle(r *Reader) (*InputAiComposeStyle, error) {
+	v := &InputAiComposeStyle{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Emojify = v.Flags.Has(2)
+	v.Proofread = v.Flags.Has(3)
+	if v.Flags.Has(0) {
+		_objTone, _errTone := ReadTLObject(r)
+		if _errTone != nil {
+			return nil, _errTone
+		}
+		_cTone, _okTone := _objTone.(InputAiComposeToneClass)
+		if !_okTone {
+			return nil, fmt.Errorf("decode: field tone: unexpected type %T", _objTone)
+		}
+		v.Tone = _cTone
+	}
+	if v.Flags.Has(1) {
+		_rToLang, _eToLang := r.ReadString()
+		if _eToLang != nil {
+			return nil, _eToLang
+		}
+		v.ToLang = _rToLang
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[InputAiComposeStyleTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputAiComposeStyle(r)
+	}
+}

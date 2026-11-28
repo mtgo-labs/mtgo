@@ -13646,15 +13646,17 @@ func (c *RPCClient) MessagesToggleSuggestedPostApproval(ctx context.Context, req
 }
 
 // MessagesGetForumTopicsTypeID is the constructor ID for the RPC function messages.getForumTopics.
-const MessagesGetForumTopicsTypeID = 0x3ba47bff
+const MessagesGetForumTopicsTypeID = 0xc68c219a
 
-// MessagesGetForumTopicsRequest represents TL type `messages.getForumTopics#3ba47bff`.
+// MessagesGetForumTopicsRequest represents TL type `messages.getForumTopics#c68c219a`.
 //
 // See https://core.telegram.org/method/messages/getForumTopics for reference.
 type MessagesGetForumTopicsRequest struct {
 	Flags       Fields         `json:"-"`
 	Peer        InputPeerClass `json:"peer,omitempty"`
 	Q           string         `json:"q,omitempty"`
+	IconEmojiID int64          `json:"icon_emoji_id,omitempty"`
+	Closed      bool           `json:"closed,omitempty"`
 	OffsetDate  int32          `json:"offset_date,omitempty"`
 	OffsetID    int32          `json:"offset_id,omitempty"`
 	OffsetTopic int32          `json:"offset_topic,omitempty"`
@@ -13666,9 +13668,15 @@ func (v *MessagesGetForumTopicsRequest) SetFlags() {
 	if v.Q != "" {
 		v.Flags.Set(0)
 	}
+	if v.IconEmojiID != 0 {
+		v.Flags.Set(1)
+	}
+	if v.Closed {
+		v.Flags.Set(2)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0x3ba47bff.
+// ConstructorID returns the TL constructor identifier 0xc68c219a.
 func (v *MessagesGetForumTopicsRequest) ConstructorID() uint32 {
 	return MessagesGetForumTopicsTypeID
 }
@@ -13687,11 +13695,35 @@ func (v *MessagesGetForumTopicsRequest) Encode(b *bytes.Buffer) error {
 	if v.Flags.Has(0) {
 		WriteString(b, v.Q)
 	}
+	if v.Flags.Has(1) {
+		WriteLong(b, v.IconEmojiID)
+	}
+	if v.Flags.Has(2) {
+		WriteBool(b, v.Closed)
+	}
 	WriteInt(b, uint32(v.OffsetDate))
 	WriteInt(b, uint32(v.OffsetID))
 	WriteInt(b, uint32(v.OffsetTopic))
 	WriteInt(b, uint32(v.Limit))
 	return nil
+}
+
+// SetClosed sets value of Closed conditional field.
+func (v *MessagesGetForumTopicsRequest) SetClosed(value bool) {
+	v.Flags.Set(2)
+	v.Closed = value
+}
+
+// GetClosed returns value of Closed conditional field and a boolean
+// that is true if the field was set.
+func (v *MessagesGetForumTopicsRequest) GetClosed() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(2) {
+		return value, false
+	}
+	return v.Closed, true
 }
 
 // MessagesGetForumTopics invokes the messages.getForumTopics RPC method on the server.
@@ -15933,6 +15965,101 @@ func (v *MessagesGetTranscriptionLangsRequest) Encode(b *bytes.Buffer) error {
 //
 // Returns the result of the RPC call, or an error if the invocation fails.
 func (c *RPCClient) MessagesGetTranscriptionLangs(ctx context.Context, req *MessagesGetTranscriptionLangsRequest) (TLObject, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+// MessagesInviteUsersToBotTypeID is the constructor ID for the RPC function messages.inviteUsersToBot.
+const MessagesInviteUsersToBotTypeID = 0x1db7effb
+
+// MessagesInviteUsersToBotRequest represents TL type `messages.inviteUsersToBot#1db7effb`.
+//
+// See https://core.telegram.org/method/messages/inviteUsersToBot for reference.
+type MessagesInviteUsersToBotRequest struct {
+	Bot   InputUserClass   `json:"bot,omitempty"`
+	Users []InputUserClass `json:"users,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x1db7effb.
+func (v *MessagesInviteUsersToBotRequest) ConstructorID() uint32 {
+	return MessagesInviteUsersToBotTypeID
+}
+
+// Encode serializes MessagesInviteUsersToBotRequest to a bytes.Buffer using the TL binary protocol.
+func (v *MessagesInviteUsersToBotRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessagesInviteUsersToBotTypeID)
+	if _err := EncodeTLObject(b, v.Bot); _err != nil {
+		return fmt.Errorf("encode field bot: %w", _err)
+	}
+	WriteInt(b, 0x1cb5c415)
+	WriteInt(b, uint32(len(v.Users)))
+	for _, _item := range v.Users {
+		if _err := EncodeTLObject(b, _item); _err != nil {
+			return fmt.Errorf("encode field users: %w", _err)
+		}
+	}
+	return nil
+}
+
+// MessagesInviteUsersToBot invokes the messages.inviteUsersToBot RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) MessagesInviteUsersToBot(ctx context.Context, req *MessagesInviteUsersToBotRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}
+
+// MessagesGetTranscriptionModelsTypeID is the constructor ID for the RPC function messages.getTranscriptionModels.
+const MessagesGetTranscriptionModelsTypeID = 0x081f6321
+
+// MessagesGetTranscriptionModelsRequest represents TL type `messages.getTranscriptionModels#081f6321`.
+//
+// See https://core.telegram.org/method/messages/getTranscriptionModels for reference.
+type MessagesGetTranscriptionModelsRequest struct {
+	Version int32 `json:"version,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x081f6321.
+func (v *MessagesGetTranscriptionModelsRequest) ConstructorID() uint32 {
+	return MessagesGetTranscriptionModelsTypeID
+}
+
+// Encode serializes MessagesGetTranscriptionModelsRequest to a bytes.Buffer using the TL binary protocol.
+func (v *MessagesGetTranscriptionModelsRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessagesGetTranscriptionModelsTypeID)
+	WriteInt(b, uint32(v.Version))
+	return nil
+}
+
+// MessagesGetTranscriptionModels invokes the messages.getTranscriptionModels RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) MessagesGetTranscriptionModels(ctx context.Context, req *MessagesGetTranscriptionModelsRequest) (TLObject, error) {
 	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
 		return ReadTLObject(r)
 	})
