@@ -189,6 +189,33 @@ var (
 	ErrStoryNotInShort = errors.New("no story found in UpdateShort")
 )
 
+// Checklist, AI-compose, and participant validation errors.
+var (
+	// ErrTextRequired is returned when an AI compose call receives no text.
+	ErrTextRequired = errors.New("text is required")
+	// ErrChecklistRequired is returned when a checklist operation receives no
+	// checklist.
+	ErrChecklistRequired = errors.New("checklist is required")
+	// ErrChecklistTaskEntities is returned for checklist tasks that carry
+	// pre-built entities; format the task text with ParseMode instead.
+	ErrChecklistTaskEntities = errors.New("checklist task entities are not supported; use ParseMode")
+	// ErrParticipantRequired is returned when a participant-reaction deletion
+	// names neither a user nor an actor chat.
+	ErrParticipantRequired = errors.New("delete participant reactions: user ID or actor chat ID is required")
+	// ErrGiftRequired is returned when a gift operation receives no gift.
+	ErrGiftRequired = errors.New("gift is required")
+	// ErrNotEnoughStars is returned when a Stars payment costs more than the
+	// caller agreed to pay.
+	ErrNotEnoughStars = errors.New("not enough Telegram Stars")
+	// ErrBirthdayRequired is returned when a birthday carries no day or month.
+	ErrBirthdayRequired = errors.New("birthday day and month are required")
+	// ErrContactsRequired is returned when a contact import receives no contacts.
+	ErrContactsRequired = errors.New("contacts are required")
+	// ErrMessageIDsRequired is returned when a message operation receives no
+	// message IDs.
+	ErrMessageIDsRequired = errors.New("message ids are required")
+)
+
 // Upload, download, and input validation errors.
 var (
 	// ErrNoUserInResponse is returned when an API call that should return a

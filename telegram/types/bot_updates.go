@@ -142,8 +142,30 @@ func ParseMessageReactionCountUpdated(raw *tg.UpdateBotMessageReactions) *Messag
 	return u
 }
 
-// BotAccessSettings describes the access settings of a bot.
-type BotAccessSettings struct{}
+// BotAccessSettings describes who may use a bot.
+type BotAccessSettings struct {
+	// IsAccessRestricted is true when only selected users may use the bot;
+	// the bot's owner always may.
+	IsAccessRestricted bool
+	// AddedUsers lists the users besides the owner who may use the bot while
+	// access is restricted.
+	AddedUsers []*User
+}
+
+// ParseBotAccessSettings converts a TL bots.accessSettings into a
+// BotAccessSettings. Returns nil if raw is nil.
+func ParseBotAccessSettings(raw *tg.BotsAccessSettings) *BotAccessSettings {
+	if raw == nil {
+		return nil
+	}
+	settings := &BotAccessSettings{IsAccessRestricted: raw.Restricted}
+	for _, user := range raw.AddUsers {
+		if parsed := ParseUser(user); parsed != nil {
+			settings.AddedUsers = append(settings.AddedUsers, parsed)
+		}
+	}
+	return settings
+}
 
 // CallbackGame represents a placeholder for a game callback button.
 type CallbackGame struct{}

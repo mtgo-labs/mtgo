@@ -22,7 +22,7 @@ methods (Reply, Edit, Answer, …) work without holding a client reference — a
 convenience method has a `NameContext` explicit-context form.
 
 Low-level needs are served by `client.Raw()` (typed raw RPC), `InvokeJSON`, and the
-`tg` generated types (TL layer 233). The full generated inventory — including the
+`tg` generated types (TL layer 234). The full generated inventory — including the
 deliberately unwrapped TL-function list — lives in [api-coverage.md](api-coverage.md).
 
 ## Quick start
@@ -57,13 +57,17 @@ account-level settings — `*AccountMethods`
 | Operation | Signature | Purpose |
 |---|---|---|
 | `AcceptTermsOfService` | `AcceptTermsOfService(ctx context.Context, terms *tg.HelpTermsOfService) (error)` | AcceptTermsOfService accepts a pending terms-of-service revision, as returned by GetTermsOfServiceUpdate. |
+| `AddProfileAudio` | `AddProfileAudio(ctx context.Context, file *InputFile, opts ...*params.SendAudio) (error)` | AddProfileAudio adds an audio file to the front of the logged-in user's profile audio. |
 | `GetAccountTTL` | `GetAccountTTL(ctx context.Context) (int32, error)` | GetAccountTTL returns the number of days after which the account will self-destruct if the user does not log in. |
 | `GetGlobalPrivacySettings` | `GetGlobalPrivacySettings(ctx context.Context) (*tg.GlobalPrivacySettings, error)` | GetGlobalPrivacySettings returns the current global privacy settings for the account. |
 | `GetPrivacy` | `GetPrivacy(ctx context.Context, key tg.InputPrivacyKeyClass) ([]tg.PrivacyRuleClass, error)` | GetPrivacy returns the current privacy rules for the given privacy key. |
 | `GetTermsOfServiceUpdate` | `GetTermsOfServiceUpdate(ctx context.Context) (*tg.HelpTermsOfService, error)` | GetTermsOfServiceUpdate returns the pending terms-of-service revision the logged-in user has not accepted yet, or nil when the current terms are already accepted. |
+| `RemoveProfileAudio` | `RemoveProfileAudio(ctx context.Context, document tg.InputDocumentClass) (error)` | RemoveProfileAudio removes an audio file from the logged-in user's profile. |
 | `SetAccountTTL` | `SetAccountTTL(ctx context.Context, days int32) (error)` | SetAccountTTL sets the number of days after which the account will self-destruct if the user does not log in. |
 | `SetGlobalPrivacySettings` | `SetGlobalPrivacySettings(ctx context.Context, settings *tg.GlobalPrivacySettings) (error)` | SetGlobalPrivacySettings applies the given global privacy settings to the account. |
+| `SetInactiveSessionTTL` | `SetInactiveSessionTTL(ctx context.Context, inactiveSessionTTLDays int32) (error)` | SetInactiveSessionTTL sets the number of days of inactivity after which sessions terminate themselves (1 to 366). |
 | `SetPrivacy` | `SetPrivacy(ctx context.Context, key tg.InputPrivacyKeyClass, rules []tg.InputPrivacyRuleClass) (error)` | SetPrivacy sets the privacy rules for the given privacy key. |
+| `SetProfileAudioPosition` | `SetProfileAudioPosition(ctx context.Context, document, after tg.InputDocumentClass) (error)` | SetProfileAudioPosition moves an audio file of the logged-in user's profile after another one; a nil after moves it to the front. |
 
 ### Advanced
 
@@ -90,8 +94,10 @@ authorization — `*AuthMethods`
 | `GetPasswordHint` | `GetPasswordHint(ctx context.Context) (string, error)` | GetPasswordHint retrieves the optional hint string configured for the account's two-factor authentication password. |
 | `GetQRCodeLoginToken` | `GetQRCodeLoginToken(ctx context.Context) (*QRLoginToken, error)` | GetQRCodeLoginToken requests a new QR code login token from Telegram. |
 | `RecoverPassword` | `RecoverPassword(ctx context.Context, code string) (*types.User, error)` | RecoverPassword authenticates the user using a recovery code sent to the account's recovery email address. |
+| `RequestPasswordRecovery` | `RequestPasswordRecovery(ctx context.Context) (string, error)` | RequestPasswordRecovery asks Telegram to email a recovery code for an account whose cloud password is unknown. |
 | `ResendPhoneNumberCode` | `ResendPhoneNumberCode(ctx context.Context, phoneNumber, phoneCodeHash, reason string) (*SendCodeResult, error)` | ResendPhoneNumberCode re-requests the verification code for an ongoing sign-in, typically to deliver it through the next code type (for example from SMS to a phone call). |
 | `ResetSession` | `ResetSession(ctx context.Context, hash int64) (error)` | ResetSession terminates a specific session identified by its hash. |
+| `ResetSessions` | `ResetSessions(ctx context.Context) (error)` | ResetSessions terminates every other active session of the logged-in user. |
 | `SendChangePhoneNumberCode` | `SendChangePhoneNumberCode(ctx context.Context, phoneNumber string) (*SendCodeResult, error)` | SendChangePhoneNumberCode starts a phone-number change by requesting a verification code for the new number. |
 | `SendPhoneNumberCode` | `SendPhoneNumberCode(ctx context.Context, phoneNumber string) (*SendCodeResult, error)` | SendPhoneNumberCode requests Telegram to send a verification code to the given phone number. |
 | `SignIn` | `SignIn(ctx context.Context, phoneNumber, phoneCodeHash, phoneCode string) (*types.User, error)` | SignIn authenticates a user with the phone number, verification code, and the phone code hash returned by SendPhoneNumberCode. |
@@ -106,12 +112,20 @@ bot surface — `*BotsMethods`
 |---|---|---|
 | `AllowBotToMessage` | `AllowBotToMessage(ctx context.Context, botID int64) (error)` | AllowBotToMessage grants the given business bot permission to message the logged-in user. |
 | `AnswerCallbackQuery` | `AnswerCallbackQuery(ctx context.Context, callbackQueryID int64, text string, showAlert bool, url string, cacheTime int) (error)` | AnswerCallbackQuery sends an answer to a callback query originated from an inline button press. |
+| `AnswerChatJoinRequestQuery` | `AnswerChatJoinRequestQuery(ctx context.Context, chatJoinRequestQueryID int64, result ChatJoinRequestQueryResult) (error)` | AnswerChatJoinRequestQuery answers a chat join request the user sent by clicking the bot's request-chat button. |
 | `AnswerGuestQuery` | `AnswerGuestQuery(ctx context.Context, guestQueryID string, result tg.InputBotInlineResultClass) (*types.SentGuestMessage, error)` | AnswerGuestQuery sends an inline result as a reply to a received guest message. |
 | `AnswerInlineQuery` | `AnswerInlineQuery(ctx context.Context, queryID int64, results []tg.InputBotInlineResultClass, opts ...*AnswerInlineQueryOption) (error)` | AnswerInlineQuery sends results for an inline query originated from the @bot search box. |
 | `AnswerWebAppQuery` | `AnswerWebAppQuery(ctx context.Context, queryID string, result tg.InputBotInlineResultClass) (*tg.WebViewMessageSent, error)` | AnswerWebAppQuery sends the result of an interaction with a Web App to the Telegram server. |
 | `AnswerWidgetQuery` | `AnswerWidgetQuery(ctx context.Context, queryID int64, result string) (error)` | AnswerWidgetQuery answers a widget query issued by a widget message of the logged-in bot. |
 | `CanMessageBot` | `CanMessageBot(ctx context.Context, botID int64) (bool, error)` | CanMessageBot reports whether the logged-in user may message the given business bot. |
+| `CheckBotUsername` | `CheckBotUsername(ctx context.Context, username string, additional bool) (bool, error)` | CheckBotUsername reports whether a username is free to be assigned to a bot. |
+| `CreateBot` | `CreateBot(ctx context.Context, managerBotUserID int64, name, username string, viaLink bool) (*types.User, error)` | CreateBot creates a bot managed by the logged-in user's manager bot and returns the new bot. |
 | `DeleteBotCommands` | `DeleteBotCommands(ctx context.Context, scope tg.BotCommandScopeClass, langCode string) (error)` | DeleteBotCommands resets (deletes) all bot commands for the given scope and language code. |
+| `DeleteEphemeralMessage` | `DeleteEphemeralMessage(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32) (bool, error)` | DeleteEphemeralMessage deletes an ephemeral message the logged-in bot sent to a user. |
+| `EditEphemeralMessageCaption` | `EditEphemeralMessageCaption(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, caption string, opts ...*params.EditMessage) (*types.Message, error)` | EditEphemeralMessageCaption edits the caption of an ephemeral media message the logged-in bot sent to a user and returns the edited message. |
+| `EditEphemeralMessageMedia` | `EditEphemeralMessageMedia(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, media tg.InputMediaClass, opts ...*params.EditMessage) (*types.Message, error)` | EditEphemeralMessageMedia replaces the media of an ephemeral message the logged-in bot sent to a user; the caption comes from the options, and the edited message is returned. |
+| `EditEphemeralMessageReplyMarkup` | `EditEphemeralMessageReplyMarkup(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, replyMarkup tg.ReplyMarkupClass) (*types.Message, error)` | EditEphemeralMessageReplyMarkup changes only the reply markup of an ephemeral message the logged-in bot sent to a user and returns the edited message. |
+| `EditEphemeralMessageText` | `EditEphemeralMessageText(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, text string, opts ...*params.EditMessage) (*types.Message, error)` | EditEphemeralMessageText edits the text of an ephemeral message the logged-in bot sent to a user and returns the edited message. |
 | `GetBotCommands` | `GetBotCommands(ctx context.Context, langCode string) ([]*tg.BotCommand, error)` | GetBotCommands retrieves the current list of bot commands for the specified language code. |
 | `GetBotInfoDescription` | `GetBotInfoDescription(ctx context.Context, langCode string) (string, error)` | GetBotInfoDescription retrieves the bot's long description text for the specified language code. |
 | `GetBotInfoShortDescription` | `GetBotInfoShortDescription(ctx context.Context, langCode string) (string, error)` | GetBotInfoShortDescription retrieves the bot's short "about" text for the specified language code. |
@@ -121,11 +135,15 @@ bot surface — `*BotsMethods`
 | `GetChatMenuButton` | `GetChatMenuButton(ctx context.Context, userID int64) (tg.BotMenuButtonClass, error)` | GetChatMenuButton returns the current menu button configured for the specified user. |
 | `GetGameHighScores` | `GetGameHighScores(ctx context.Context, chatID int64, messageID int64, userID int64) ([]*tg.HighScore, error)` | GetGameHighScores returns the high score table for a game message. |
 | `GetInlineBotResults` | `GetInlineBotResults(ctx context.Context, bot int64, chatID int64, query, offset string) (*tg.MessagesBotResults, error)` | GetInlineBotResults requests inline results from a bot for the given query. |
+| `GetManagedBotAccessSettings` | `GetManagedBotAccessSettings(ctx context.Context, botUserID int64) (*types.BotAccessSettings, error)` | GetManagedBotAccessSettings returns who may use a managed bot. |
+| `GetManagedBotToken` | `GetManagedBotToken(ctx context.Context, botUserID int64) (string, error)` | GetManagedBotToken returns the API token of a managed bot. |
 | `GetOwnedBots` | `GetOwnedBots(ctx context.Context) ([]*types.User, error)` | GetOwnedBots lists the bots created by the logged-in user. |
 | `GetPopularAppBots` | `GetPopularAppBots(ctx context.Context, offset string, limit int) ([]*types.User, string, error)` | GetPopularAppBots searches popular mini-app bots by query. |
 | `InvokeWebViewCustomMethod` | `InvokeWebViewCustomMethod(ctx context.Context, botID int64, method, params string) (string, error)` | InvokeWebViewCustomMethod invokes a custom mini-app method on behalf of the logged-in mini app with the given bot. |
 | `ReorderBotUsernames` | `ReorderBotUsernames(ctx context.Context, botID int64, order []string) (error)` | ReorderBotUsernames changes the display order of an owned bot's active usernames. |
+| `ReplaceManagedBotToken` | `ReplaceManagedBotToken(ctx context.Context, botUserID int64) (string, error)` | ReplaceManagedBotToken revokes the API token of a managed bot and returns the new one. |
 | `RequestCallbackAnswer` | `RequestCallbackAnswer(ctx context.Context, chatID int64, messageID int64, data []byte) (*tg.MessagesBotCallbackAnswer, error)` | RequestCallbackAnswer requests the bot's callback answer for a message in a chat. |
+| `SendChatJoinRequestWebApp` | `SendChatJoinRequestWebApp(ctx context.Context, chatJoinRequestQueryID int64, webAppURL string) (error)` | SendChatJoinRequestWebApp answers a chat join request query by sending the user to a Mini App at webAppURL that collects the information the chat needs before joining. |
 | `SendInlineBotResult` | `SendInlineBotResult(ctx context.Context, chatID int64, queryID int64, resultID string, opts ...*SendInlineBotResultOption) (*types.Message, error)` | SendInlineBotResult sends a specific inline bot result to a chat. |
 | `SetBotCommands` | `SetBotCommands(ctx context.Context, scope tg.BotCommandScopeClass, langCode string, commands []*tg.BotCommand) (error)` | SetBotCommands sets the list of bot commands for the given scope and language code. |
 | `SetBotDefaultAdminRights` | `SetBotDefaultAdminRights(ctx context.Context, forChannels bool, rights *tg.ChatAdminRights) (error)` | SetBotDefaultAdminRights sets the default administrator rights the logged-in bot requests when added to channels (forChannels true) or groups. |
@@ -135,7 +153,9 @@ bot surface — `*BotsMethods`
 | `SetBotUserMenuButton` | `SetBotUserMenuButton(ctx context.Context, userID int64, button tg.BotMenuButtonClass) (error)` | SetBotUserMenuButton sets the menu button a specific user sees for the logged-in bot. |
 | `SetChatMenuButton` | `SetChatMenuButton(ctx context.Context, userID int64, button tg.BotMenuButtonClass) (error)` | SetChatMenuButton sets the menu button for the specified user in the bot's chat. |
 | `SetGameScore` | `SetGameScore(ctx context.Context, chatID int64, messageID int64, userID int64, score int, force bool) (*types.Message, error)` | SetGameScore sets the game score for the specified user in a game message. |
+| `SetManagedBotAccessSettings` | `SetManagedBotAccessSettings(ctx context.Context, botUserID int64, isAccessRestricted bool, addedUserIDs []int64) (error)` | SetManagedBotAccessSettings restricts or opens a managed bot. |
 | `ToggleBotUsername` | `ToggleBotUsername(ctx context.Context, botID int64, username string, active bool) (error)` | ToggleBotUsername activates or deactivates one of an owned bot's usernames. |
+| `UpdateStarRefProgram` | `UpdateStarRefProgram(ctx context.Context, botID int64, commissionPermille int32, durationMonths int32) (*tg.StarRefProgram, error)` | UpdateStarRefProgram configures a bot's affiliate program: the commission (in thousandths) affiliates earn and, optionally, how many months the commission keeps accruing. |
 
 ### Business
 
@@ -145,7 +165,10 @@ business profile and links — `*BusinessMethods`
 |---|---|---|
 | `CreateBusinessChatLink` | `CreateBusinessChatLink(ctx context.Context, link *tg.InputBusinessChatLink) (*tg.BusinessChatLink, error)` | CreateBusinessChatLink creates a new chat link for the logged-in business account from the given link definition. |
 | `DeleteBusinessChatLink` | `DeleteBusinessChatLink(ctx context.Context, slug string) (error)` | DeleteBusinessChatLink deletes a business chat link by its slug. |
+| `DeleteBusinessMessages` | `DeleteBusinessMessages(ctx context.Context, connectionID string, messageIDs []int32) (int, error)` | DeleteBusinessMessages deletes messages in the chat of a business connection on the business user's behalf and returns how many were deleted. |
 | `EditBusinessChatLink` | `EditBusinessChatLink(ctx context.Context, slug string, link *tg.InputBusinessChatLink) (*tg.BusinessChatLink, error)` | EditBusinessChatLink replaces the definition of an existing business chat link, identified by its slug. |
+| `GetBusinessAccountGifts` | `GetBusinessAccountGifts(ctx context.Context, connectionID string, opts ...*params.GetGifts) ([]*types.Gift, string, error)` | GetBusinessAccountGifts returns the gifts displayed on the profile of the user behind a business connection, together with the offset of the next page. |
+| `GetBusinessAccountStarBalance` | `GetBusinessAccountStarBalance(ctx context.Context, connectionID string) (int64, error)` | GetBusinessAccountStarBalance returns the Stars balance of the user behind a business connection. |
 | `GetBusinessChatLinks` | `GetBusinessChatLinks(ctx context.Context) ([]*tg.BusinessChatLink, error)` | GetBusinessChatLinks lists the chat links configured for the logged-in business account. |
 | `GetBusinessConnection` | `GetBusinessConnection(ctx context.Context, connectionID string) (*tg.BotBusinessConnection, error)` | GetBusinessConnection retrieves a business connection by its ID. |
 | `ResolveBusinessChatLink` | `ResolveBusinessChatLink(ctx context.Context, slug string) (*tg.AccountResolvedBusinessChatLinks, error)` | ResolveBusinessChatLink resolves a business chat link slug and returns the destination peer and greeting message. |
@@ -154,6 +177,7 @@ business profile and links — `*BusinessMethods`
 | `SetBusinessIntro` | `SetBusinessIntro(ctx context.Context, intro *tg.InputBusinessIntro) (error)` | SetBusinessIntro sets the intro new customers see when opening the business chat. |
 | `SetBusinessLocation` | `SetBusinessLocation(ctx context.Context, address string, lat, lng float64) (error)` | SetBusinessLocation sets the business location shown on the logged-in user's profile. |
 | `SetBusinessWorkHours` | `SetBusinessWorkHours(ctx context.Context, hours *tg.BusinessWorkHours) (error)` | SetBusinessWorkHours sets the logged-in user's business opening hours shown on their profile. |
+| `TransferBusinessAccountStars` | `TransferBusinessAccountStars(ctx context.Context, connectionID string, starCount int64) (error)` | TransferBusinessAccountStars transfers starCount Stars from the user behind a business connection to the logged-in bot. |
 
 ### Chat
 
@@ -162,6 +186,7 @@ chat and channel management — `*ChatMethods`
 | Operation | Signature | Purpose |
 |---|---|---|
 | `AddChatMember` | `AddChatMember(ctx context.Context, chatID int64, userID int64) (error)` | AddChatMember adds a user to a channel or supergroup. |
+| `AddChatMembers` | `AddChatMembers(ctx context.Context, chatID int64, userIDs []int64, forwardLimit int) ([]*types.FailedToAddMember, error)` | AddChatMembers adds users to a group, supergroup, or channel and returns the users who could not be added. |
 | `ArchiveChat` | `ArchiveChat(ctx context.Context, chatID int64) (error)` | ArchiveChat moves the specified chat to the archived chats folder (folder ID 1). |
 | `BanChatMember` | `BanChatMember(ctx context.Context, chatID int64, userID int64) (error)` | BanChatMember bans a user from a channel or supergroup, revoking all standard permissions (view messages, send media, embed links, etc.). |
 | `CloseForumTopic` | `CloseForumTopic(ctx context.Context, chatID int64, topicID int32) (error)` |  |
@@ -169,9 +194,12 @@ chat and channel management — `*ChatMethods`
 | `CreateForumTopic` | `CreateForumTopic(ctx context.Context, chatID int64, title string, iconColor *int32, iconEmojiID *int64) (*types.ForumTopic, error)` |  |
 | `CreateGroup` | `CreateGroup(ctx context.Context, title string, userIDs []int64) (*types.Chat, error)` | CreateGroup creates a new basic group chat with the specified title and initial members. |
 | `CreateSupergroup` | `CreateSupergroup(ctx context.Context, title, about string) (*types.Chat, error)` | CreateSupergroup creates a new supergroup (megagroup) with the given title and description. |
+| `DeleteAllMessageReactions` | `DeleteAllMessageReactions(ctx context.Context, chatID int64, userID int64, actorChatID int64) (error)` | DeleteAllMessageReactions deletes every reaction a participant left on any message of a chat. |
 | `DeleteChat` | `DeleteChat(ctx context.Context, chatID int64) (error)` | DeleteChat deletes the specified chat or channel. |
 | `DeleteChatPhoto` | `DeleteChatPhoto(ctx context.Context, chatID int64) (error)` | DeleteChatPhoto removes the photo from a chat or channel by setting it to empty. |
 | `DeleteForumTopic` | `DeleteForumTopic(ctx context.Context, chatID int64, topicID int32) (error)` |  |
+| `DeleteMessageReaction` | `DeleteMessageReaction(ctx context.Context, chatID int64, messageID int32, userID int64, actorChatID int64) (error)` | DeleteMessageReaction deletes the reaction a participant left on one message of a chat. |
+| `DeleteUserHistory` | `DeleteUserHistory(ctx context.Context, chatID int64, userID int64) (bool, error)` | DeleteUserHistory deletes every message a user has sent in a channel or supergroup. |
 | `EditForumTopic` | `EditForumTopic(ctx context.Context, chatID int64, topicID int32, title *string, iconEmojiID *int64) (error)` |  |
 | `GetChat` | `GetChat(ctx context.Context, chatID int64) (*types.Chat, error)` | GetChat retrieves full information about a chat or channel. |
 | `GetChatEventLog` | `GetChatEventLog(ctx context.Context, chatID int64, query string, limit int) ([]*types.ChatEvent, error)` | GetChatEventLog retrieves administrative events from a channel or supergroup's audit log. |
@@ -180,37 +208,57 @@ chat and channel management — `*ChatMethods`
 | `GetChatMembersCount` | `GetChatMembersCount(ctx context.Context, chatID int64) (int, error)` | GetChatMembersCount returns the total number of participants in a channel or supergroup. |
 | `GetChatNotificationSettings` | `GetChatNotificationSettings(ctx context.Context, chatID int64) (*tg.PeerNotifySettings, error)` | GetChatNotificationSettings returns the current notification settings of a chat. |
 | `GetChatOnlineCount` | `GetChatOnlineCount(ctx context.Context, chatID int64) (int, error)` |  |
+| `GetChatSettings` | `GetChatSettings(ctx context.Context, chatID int64) (*types.ChatSettings, error)` | GetChatSettings returns the settings and metadata of a peer: what the caller may do with it (report, block, add to contacts, invite members) and public profile details such as the registration month. |
+| `GetChatShareThemeBackdrops` | `GetChatShareThemeBackdrops(ctx context.Context) ([]*tg.ShareThemeBackdropOption, error)` | GetChatShareThemeBackdrops lists the backdrop options available for shared chat themes. |
+| `GetDialogsCount` | `GetDialogsCount(ctx context.Context, pinnedOnly bool, fromArchive *bool) (int, error)` | GetDialogsCount returns the number of dialogs of the logged-in user. |
+| `GetDirectMessagesTopics` | `GetDirectMessagesTopics(ctx context.Context, chatID int64, limit int, excludePinned bool) ([]*types.DirectMessagesTopic, error)` | GetDirectMessagesTopics returns the topics of a channel's direct-messages group, newest first. |
+| `GetDirectMessagesTopicsByID` | `GetDirectMessagesTopicsByID(ctx context.Context, chatID int64, topicIDs []int64) ([]*types.DirectMessagesTopic, error)` | GetDirectMessagesTopicsByID returns the topics of a channel's direct-messages group with the given user IDs. |
 | `GetForumTopics` | `GetForumTopics(ctx context.Context, chatID int64, query string, limit int, offsetDate int32, offsetTopic int32) ([]*types.ForumTopic, error)` |  |
+| `GetForumTopicsByID` | `GetForumTopicsByID(ctx context.Context, chatID int64, topicIDs []int32) ([]*types.ForumTopic, error)` | GetForumTopicsByID returns the forum topics with the given topic IDs. |
 | `GetFullChannel` | `GetFullChannel(ctx context.Context, chatID int64) (*types.Chat, error)` |  |
+| `GetPersonalChannels` | `GetPersonalChannels(ctx context.Context) ([]*types.Chat, error)` | GetPersonalChannels lists the channels the logged-in user administrates that can be attached to their profile as a personal channel. |
 | `GetSendAsChats` | `GetSendAsChats(ctx context.Context, chatID int64) ([]*types.Chat, error)` |  |
 | `GetSimilarChannels` | `GetSimilarChannels(ctx context.Context, chatID int64) ([]*types.Chat, error)` | GetSimilarChannels returns channels similar to the given channel. |
 | `GetSuitableDiscussionChats` | `GetSuitableDiscussionChats(ctx context.Context) ([]*types.Chat, error)` |  |
 | `GetTopChats` | `GetTopChats(ctx context.Context, category TopChatCategory, limit int) ([]*types.Chat, error)` | GetTopChats returns the most frequently contacted chats in a category, ordered by interaction frequency. |
+| `HideGeneralForumTopic` | `HideGeneralForumTopic(ctx context.Context, chatID int64) (error)` | HideGeneralForumTopic hides the "General" topic of a forum. |
 | `JoinChat` | `JoinChat(ctx context.Context, link string) (*types.Chat, error)` | JoinChat joins a chat or channel using a username, invite link, or invite hash. |
 | `LeaveChat` | `LeaveChat(ctx context.Context, chatID int64) (error)` | LeaveChat leaves the specified chat or channel. |
 | `MarkChatUnread` | `MarkChatUnread(ctx context.Context, chatID int64, unread bool) (error)` | MarkChatUnread toggles the unread status of a chat in the current user's chat list. |
 | `MuteChat` | `MuteChat(ctx context.Context, chatID int64) (error)` | MuteChat disables all notifications for the specified chat indefinitely. |
+| `PinForumTopic` | `PinForumTopic(ctx context.Context, chatID int64, topicID int32) (error)` | PinForumTopic pins a forum topic so it stays at the top of the topic list. |
+| `ProcessChatHasProtectedContentDisableRequest` | `ProcessChatHasProtectedContentDisableRequest(ctx context.Context, chatID int64, requestMessageID int32, approve bool) (error)` | ProcessChatHasProtectedContentDisableRequest approves or declines a user's request, sent as requestMessageID, to lift the content protection of a chat: approve disables the protection, declining keeps it. |
 | `PromoteChatMember` | `PromoteChatMember(ctx context.Context, chatID int64, userID int64, adminRights *tg.ChatAdminRights) (error)` | PromoteChatMember promotes a user to administrator in a channel with the specified admin rights. |
 | `ReopenForumTopic` | `ReopenForumTopic(ctx context.Context, chatID int64, topicID int32) (error)` |  |
 | `RestrictChatMember` | `RestrictChatMember(ctx context.Context, chatID int64, userID int64, bannedRights *tg.ChatBannedRights) (error)` | RestrictChatMember applies the given banned rights to a user in a channel or supergroup. |
 | `SetAdministratorTitle` | `SetAdministratorTitle(ctx context.Context, chatID int64, userID int64, title string) (error)` | SetAdministratorTitle sets the custom administrator title (rank) displayed next to a user's name in a channel or supergroup. |
 | `SetChatAccentColor` | `SetChatAccentColor(ctx context.Context, chatID int64, color int32, backgroundEmojiID int64, forProfile bool) (error)` | SetChatAccentColor sets the accent color palette index and background emoji of a channel. |
 | `SetChatDescription` | `SetChatDescription(ctx context.Context, chatID int64, about string) (error)` | SetChatDescription sets the description (about text) of a chat or channel. |
+| `SetChatDirectMessagesGroup` | `SetChatDirectMessagesGroup(ctx context.Context, chatID int64, paidMessageStarCount int64, isEnabled *bool) (error)` | SetChatDirectMessagesGroup configures the direct-messages group of a channel: paidMessageStarCount is the number of Stars non-administrators pay per message there (0 for free), and isEnabled opens or closes the group. |
 | `SetChatDiscussionGroup` | `SetChatDiscussionGroup(ctx context.Context, broadcastChatID int64, groupChatID int64) (error)` |  |
 | `SetChatEmojiStatus` | `SetChatEmojiStatus(ctx context.Context, chatID int64, customEmojiID int64) (error)` | SetChatEmojiStatus sets the custom emoji displayed next to a channel's title. |
+| `SetChatMemberTag` | `SetChatMemberTag(ctx context.Context, chatID int64, userID int64, tag string) (error)` | SetChatMemberTag sets the tag shown next to a regular member's name in a group or supergroup; an empty tag removes it. |
 | `SetChatNotificationSettings` | `SetChatNotificationSettings(ctx context.Context, chatID int64, settings *tg.InputPeerNotifySettings) (error)` | SetChatNotificationSettings replaces the notification settings of a chat. |
 | `SetChatPermissions` | `SetChatPermissions(ctx context.Context, chatID int64, permissions *tg.ChatBannedRights) (error)` | SetChatPermissions sets the default banned rights for all members of a chat or channel. |
 | `SetChatPhoto` | `SetChatPhoto(ctx context.Context, chatID int64, photo tg.InputChatPhotoClass) (error)` | SetChatPhoto sets or updates the photo for a chat or channel. |
+| `SetChatProtectedContent` | `SetChatProtectedContent(ctx context.Context, chatID int64, enabled bool) (error)` | SetChatProtectedContent enables or disables content protection (no forwarding and no screenshotting of messages) for any chat, group, or channel. |
 | `SetChatTTL` | `SetChatTTL(ctx context.Context, chatID int64, ttl int) (error)` | SetChatTTL sets the Time-To-Live (auto-delete) period for messages in a chat. |
 | `SetChatTitle` | `SetChatTitle(ctx context.Context, chatID int64, title string) (error)` | SetChatTitle sets the title of a chat or channel. |
 | `SetChatUsername` | `SetChatUsername(ctx context.Context, chatID int64, username string) (error)` | SetChatUsername sets the public username of a channel. |
+| `SetMainProfileTab` | `SetMainProfileTab(ctx context.Context, chatID int64, tab tg.ProfileTabClass) (error)` | SetMainProfileTab selects the tab a profile opens on. |
 | `SetProtectedContent` | `SetProtectedContent(ctx context.Context, chatID int64, enabled bool) (error)` | SetProtectedContent toggles the "protected content" flag on a channel or supergroup. |
 | `SetSendAsChat` | `SetSendAsChat(ctx context.Context, chatID int64, sendAs int64) (error)` |  |
 | `SetSlowMode` | `SetSlowMode(ctx context.Context, chatID int64, seconds int) (error)` | SetSlowMode configures the slow mode delay for a channel or supergroup. |
+| `ToggleForumTopics` | `ToggleForumTopics(ctx context.Context, chatID int64, enabled bool, hasTabs bool, hasSidebar bool) (error)` | ToggleForumTopics enables or disables the forum (topics) layout of a supergroup. |
+| `ToggleJoinToSend` | `ToggleJoinToSend(ctx context.Context, chatID int64, enabled bool) (error)` | ToggleJoinToSend enables or disables guest users' ability to send messages in a supergroup without joining it. |
 | `TransferChatOwnership` | `TransferChatOwnership(ctx context.Context, chatID int64, userID int64, password string) (error)` |  |
 | `UnarchiveChat` | `UnarchiveChat(ctx context.Context, chatID int64) (error)` | UnarchiveChat moves the specified chat from the archived folder back to the main chat list (folder ID 0). |
 | `UnbanChatMember` | `UnbanChatMember(ctx context.Context, chatID int64, userID int64) (error)` | UnbanChatMember removes all previously applied ban restrictions from a user in a channel or supergroup, restoring their default permissions. |
+| `UnhideGeneralForumTopic` | `UnhideGeneralForumTopic(ctx context.Context, chatID int64) (error)` | UnhideGeneralForumTopic shows the "General" topic of a forum again. |
 | `UnmuteChat` | `UnmuteChat(ctx context.Context, chatID int64) (error)` | UnmuteChat re-enables notifications for the specified chat by setting the mute-until value to 0 (no mute). |
+| `UnpinAllForumTopicMessages` | `UnpinAllForumTopicMessages(ctx context.Context, chatID int64, topicID int32) (error)` | UnpinAllForumTopicMessages unpins every pinned message of a forum topic. |
+| `UnpinAllGeneralForumTopicMessages` | `UnpinAllGeneralForumTopicMessages(ctx context.Context, chatID int64) (error)` | UnpinAllGeneralForumTopicMessages unpins every pinned message of the "General" topic of a forum. |
+| `UnpinForumTopic` | `UnpinForumTopic(ctx context.Context, chatID int64, topicID int32) (error)` | UnpinForumTopic unpins a previously pinned forum topic. |
 
 ### Contacts
 
@@ -221,6 +269,8 @@ contact book — `*ContactsMethods`
 | `AddContact` | `AddContact(ctx context.Context, userID int64, firstName, lastName, phone string, share bool) (error)` | AddContact adds a user to the contact list using the provided first name, last name, and phone number. |
 | `DeleteContacts` | `DeleteContacts(ctx context.Context, userIDs []int64) (error)` | DeleteContacts removes the specified users from the contact list. |
 | `GetContacts` | `GetContacts(ctx context.Context, hash int64) (tg.ContactsClass, error)` | GetContacts retrieves the current user's contact list. |
+| `GetContactsCount` | `GetContactsCount(ctx context.Context) (int32, error)` | GetContactsCount returns how many contacts the logged-in user has saved. |
+| `ImportContacts` | `ImportContacts(ctx context.Context, contacts []*tg.InputPhoneContact) (*tg.ContactsImportedContacts, error)` | ImportContacts adds phone contacts to the logged-in user's contact list and returns which of them were imported, which are on Telegram, and which the server asked to retry. |
 | `SearchContacts` | `SearchContacts(ctx context.Context, query string, limit int) (*SearchResult, error)` | SearchContacts searches the user's Telegram contacts and global user database for the given query string. |
 | `SetContactNote` | `SetContactNote(ctx context.Context, userID int64, note string) (error)` | SetContactNote attaches a short private note to a contact, visible only to the logged-in user. |
 
@@ -238,6 +288,7 @@ chat folders — `*FolderMethods`
 | `EditFolder` | `EditFolder(ctx context.Context, filter *tg.DialogFilter) (error)` | EditFolder saves changes to an existing chat folder. |
 | `EditFolderInviteLink` | `EditFolderInviteLink(ctx context.Context, folderID int32, slug, title string, chatIDs []int64) (*types.FolderInviteLink, error)` | EditFolderInviteLink changes the title or shared-chat set of an exported folder invite link, identified by its slug. |
 | `ExcludeChat` | `ExcludeChat(ctx context.Context, folderID int32, chatID int64) (error)` | ExcludeChat adds a chat to a folder's exclusion list, so the folder never shows it even when the folder's rules would match. |
+| `GetChatsForFolderInviteLink` | `GetChatsForFolderInviteLink(ctx context.Context, folderID int32) ([]*types.Chat, error)` | GetChatsForFolderInviteLink returns the chats of a folder that can be shared through a folder invite link: the channels, supergroups, and forums among the folder's pinned and included chats. |
 | `GetFolderInviteLinks` | `GetFolderInviteLinks(ctx context.Context, folderID int32) ([]*types.FolderInviteLink, error)` | GetFolderInviteLinks lists the invite links exported for a shareable folder (chatlist). |
 | `GetFolderUpdates` | `GetFolderUpdates(ctx context.Context, folderID int32) (*tg.ChatlistsChatlistUpdates, error)` | GetFolderUpdates lists chats added to a shareable folder since the last join, so the user can accept or hide them. |
 | `GetFolders` | `GetFolders(ctx context.Context) ([]*types.Folder, error)` | GetFolders returns the user's chat folders. |
@@ -250,6 +301,7 @@ chat folders — `*FolderMethods`
 | `PinChatInFolder` | `PinChatInFolder(ctx context.Context, folderID int32, chatID int64) (error)` | PinChatInFolder pins a chat inside a folder, keeping it at the top of the folder's chat list. |
 | `RemoveChatFromFolder` | `RemoveChatFromFolder(ctx context.Context, folderID int32, chatID int64) (error)` | RemoveChatFromFolder removes every reference to a chat from a folder: pin, include, and exclude entries. |
 | `ReorderFolders` | `ReorderFolders(ctx context.Context, order []int32) (error)` | ReorderFolders changes the order of chat folders. |
+| `ToggleFolderTags` | `ToggleFolderTags(ctx context.Context, areTagsEnabled bool) (error)` | ToggleFolderTags enables or disables the folder tags shown next to chats that belong to a chat folder. |
 | `UpdateFolderColor` | `UpdateFolderColor(ctx context.Context, folderID int32, color int32) (error)` | UpdateFolderColor sets the accent color of a folder. |
 
 ### InviteLink
@@ -258,15 +310,22 @@ invite links and join requests — `*InviteLinkMethods`
 
 | Operation | Signature | Purpose |
 |---|---|---|
+| `ApproveAllChatJoinRequests` | `ApproveAllChatJoinRequests(ctx context.Context, chatID int64, inviteLink string) (error)` | ApproveAllChatJoinRequests approves every pending join request of a chat, or only those sent through inviteLink when it is given. |
 | `ApproveChatJoinRequest` | `ApproveChatJoinRequest(ctx context.Context, chatID int64, userID int64) (error)` | ApproveChatJoinRequest approves a pending join request from a user for a chat that requires admin approval. |
 | `CreateChatInviteLink` | `CreateChatInviteLink(ctx context.Context, chatID int64, opts ...*InviteLinkOption) (*types.ChatInviteLink, error)` | CreateChatInviteLink generates a new invite link for the specified chat. |
+| `DeclineAllChatJoinRequests` | `DeclineAllChatJoinRequests(ctx context.Context, chatID int64, inviteLink string) (error)` | DeclineAllChatJoinRequests declines every pending join request of a chat, or only those sent through inviteLink when it is given. |
 | `DeclineChatJoinRequest` | `DeclineChatJoinRequest(ctx context.Context, chatID int64, userID int64) (error)` | DeclineChatJoinRequest declines (rejects) a pending join request from a user. |
+| `DeleteChatAdminInviteLinks` | `DeleteChatAdminInviteLinks(ctx context.Context, chatID int64, adminID int64) (error)` | DeleteChatAdminInviteLinks deletes every revoked invite link an administrator of the chat ever created. |
 | `DeleteChatInviteLink` | `DeleteChatInviteLink(ctx context.Context, chatID int64, link string) (error)` | DeleteChatInviteLink permanently deletes an invite link. |
 | `EditChatInviteLink` | `EditChatInviteLink(ctx context.Context, chatID int64, link string, opts ...*InviteLinkOption) (*types.ChatInviteLink, error)` | EditChatInviteLink modifies an existing invite link's properties (expiration, usage limit, title). |
 | `ExportChatInviteLink` | `ExportChatInviteLink(ctx context.Context, chatID int64) (string, error)` | ExportChatInviteLink creates a new primary invite link for the specified chat and returns the link string. |
 | `GetChatAdminInviteLinks` | `GetChatAdminInviteLinks(ctx context.Context, chatID int64, adminID int64, limit int) ([]*types.ChatInviteLink, error)` | GetChatAdminInviteLinks retrieves invite links created by a specific admin in the specified chat. |
+| `GetChatAdminInviteLinksCount` | `GetChatAdminInviteLinksCount(ctx context.Context, chatID int64, adminID int64, revoked bool) (int32, error)` | GetChatAdminInviteLinksCount returns how many invite links an administrator of the chat created, counting only revoked ones when revoked is true. |
+| `GetChatAdminsWithInviteLinks` | `GetChatAdminsWithInviteLinks(ctx context.Context, chatID int64) ([]*types.ChatAdminWithInviteLinks, error)` | GetChatAdminsWithInviteLinks returns every administrator of the chat who created invite links, with how many active and revoked links each has. |
 | `GetChatInviteLink` | `GetChatInviteLink(ctx context.Context, chatID int64, link string) (*types.ChatInviteLink, error)` | GetChatInviteLink retrieves an existing exported invite link for the specified chat. |
 | `GetChatInviteLinkJoiners` | `GetChatInviteLinkJoiners(ctx context.Context, chatID int64, link string, limit int) ([]*types.ChatInviteLinkJoiner, error)` | GetChatInviteLinkJoiners retrieves the list of users who joined the chat via the specified invite link. |
+| `GetChatInviteLinkJoinersCount` | `GetChatInviteLinkJoinersCount(ctx context.Context, chatID int64, inviteLink string) (int32, error)` | GetChatInviteLinkJoinersCount returns how many users joined the chat through inviteLink. |
+| `GetChatJoinRequests` | `GetChatJoinRequests(ctx context.Context, chatID int64, limit int, query string) ([]*types.ChatJoinRequest, error)` | GetChatJoinRequests returns the pending join requests of a chat, oldest first. |
 | `RevokeChatInviteLink` | `RevokeChatInviteLink(ctx context.Context, chatID int64, link string) (*types.ChatInviteLink, error)` | RevokeChatInviteLink revokes an existing invite link, preventing new users from joining with it. |
 
 ### Message
@@ -276,10 +335,16 @@ message lifecycle — `*MessageMethods`
 | Operation | Signature | Purpose |
 |---|---|---|
 | `AddChecklistTasks` | `AddChecklistTasks(ctx context.Context, chatID int64, messageID int32, tasks []*tg.TodoItem) (error)` | AddChecklistTasks appends tasks to a checklist (todo-list) message. |
+| `AddPollOption` | `AddPollOption(ctx context.Context, chatID int64, messageID int32, option *types.InputPollOption) (error)` | AddPollOption adds an answer option to a poll or quiz that is open to new options. |
+| `ApproveSuggestedPost` | `ApproveSuggestedPost(ctx context.Context, chatID int64, messageID int32, scheduleDate *int32) (error)` | ApproveSuggestedPost approves a suggested post for publishing, optionally rescheduling it to scheduleDate (Unix time). |
+| `ComposeTextWithAI` | `ComposeTextWithAI(ctx context.Context, text *tg.TextWithEntities, translateToLanguageCode string, styleName string, addEmojis *bool) (*tg.TextWithEntities, error)` | ComposeTextWithAI rewrites a text with Telegram's AI assistant: it translates it to translateToLanguageCode (an ISO 639-1 code, empty for the client's language), restyles it to styleName (for example "poetic"), and optionally adds emojis. |
 | `CopyMediaGroup` | `CopyMediaGroup(ctx context.Context, chatID int64, fromChatID int64, groupedID int64) ([]*types.Message, error)` | CopyMediaGroup copies an entire album (grouped media messages) from one chat to another as a new album without forwarding attribution. |
 | `CopyMessage` | `CopyMessage(ctx context.Context, chatID int64, fromChatID int64, messageID int32, opts ...*params.CopyMessage) (int64, error)` | CopyMessage copies a single message from one chat to another without indicating it was forwarded. |
+| `DeclineSuggestedPost` | `DeclineSuggestedPost(ctx context.Context, chatID int64, messageID int32, comment string) (error)` | DeclineSuggestedPost declines a suggested post, optionally telling the sender why through comment. |
 | `DeleteChatHistory` | `DeleteChatHistory(ctx context.Context, chatID int64, maxID int32, revoke bool) (int, error)` | DeleteChatHistory deletes the entire message history of a chat for the current user. |
+| `DeleteDirectMessagesChatTopicHistory` | `DeleteDirectMessagesChatTopicHistory(ctx context.Context, chatID int64, topicID int64, maxID int32, minDate *time.Time, maxDate *time.Time) (int, error)` | DeleteDirectMessagesChatTopicHistory deletes the history of one topic of a channel's direct-messages group and returns how many messages were removed. |
 | `DeleteMessages` | `DeleteMessages(ctx context.Context, chatID int64, messageIDs []int32, opts ...*params.DeleteMessages) (int, error)` | DeleteMessages removes the specified messages from a chat. |
+| `DeletePollOption` | `DeletePollOption(ctx context.Context, chatID int64, messageID int32, option string) (error)` | DeletePollOption removes the answer option whose bytes are option from a poll; for text options that is the option text itself. |
 | `DownloadMedia` | `DownloadMedia(ctx context.Context, media types.Media, thumbSize string, opts *params.Download) ([]byte, error)` | DownloadMedia resolves the file location from the given Media interface and downloads its contents into memory. |
 | `DownloadMediaToFile` | `DownloadMediaToFile(ctx context.Context, media types.Media, thumbSize string, filePath string, fileSize int64, opts *params.Download) (error)` | DownloadMediaToFile resolves the file location from the given Media interface and downloads it directly to disk. |
 | `DownloadMediaToWriter` | `DownloadMediaToWriter(ctx context.Context, media types.Media, thumbSize string, w io.Writer, opts *params.Download) (int64, error)` | DownloadMediaToWriter resolves the file location from the given Media interface and streams the download into w as chunks arrive, returning the total number of bytes written. |
@@ -290,26 +355,35 @@ message lifecycle — `*MessageMethods`
 | `EditInlineText` | `EditInlineText(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, text string, opts ...*EditInlineOpts) (bool, error)` | EditInlineText edits the text content of an inline message sent via the bot. |
 | `EditLiveLocation` | `EditLiveLocation(ctx context.Context, chatID int64, messageID int32, lat, lng float64) (*types.Message, error)` | EditLiveLocation updates the coordinates of a live-location message. |
 | `EditMessageCaption` | `EditMessageCaption(ctx context.Context, chatID int64, messageID int32, caption string, opts ...*params.EditMessage) (*types.Message, error)` | EditMessageCaption changes the caption of a media message (photo, video, document, etc.). |
+| `EditMessageChecklist` | `EditMessageChecklist(ctx context.Context, chatID int64, messageID int32, checklist *types.InputChecklist, opts ...*params.EditMessage) (*types.Message, error)` | EditMessageChecklist replaces the title and tasks of a checklist message, and optionally its reply markup. |
 | `EditMessageMedia` | `EditMessageMedia(ctx context.Context, chatID int64, messageID int32, media tg.InputMediaClass, opts ...*params.EditMessage) (*types.Message, error)` | EditMessageMedia replaces the media content of an existing message (photo, video, document, etc.) with new media. |
 | `EditMessageReplyMarkup` | `EditMessageReplyMarkup(ctx context.Context, chatID int64, messageID int32, replyMarkup tg.ReplyMarkupClass) (*types.Message, error)` | EditMessageReplyMarkup changes only the inline keyboard (reply markup) of an existing message without modifying its text or media. |
 | `EditMessageText` | `EditMessageText(ctx context.Context, chatID int64, messageID int32, text string, opts ...*params.EditMessage) (*types.Message, error)` | EditMessageText modifies the text content of an existing message. |
 | `EditMessageWidgetData` | `EditMessageWidgetData(ctx context.Context, chatID int64, messageID int32, publicData, chatData string) (*types.Message, error)` | EditMessageWidgetData updates the public or per-chat data of a widget message in place and returns the updated message. |
 | `EditWidgetData` | `EditWidgetData(ctx context.Context, widgetID int64, publicData string, cacheTime int32) (error)` | EditWidgetData updates the public data of a shared widget by its widget ID. |
+| `FixTextWithAI` | `FixTextWithAI(ctx context.Context, text *tg.TextWithEntities) (*tg.TextWithEntities, error)` | FixTextWithAI proofreads a text with Telegram's AI assistant and returns the corrected text. |
 | `ForwardMediaGroup` | `ForwardMediaGroup(ctx context.Context, chatID int64, fromChatID int64, messageIDs []int32, opts ...*params.ForwardMessages) ([]*types.Message, error)` | ForwardMediaGroup forwards a group of media messages (an album) from one chat to another. |
 | `ForwardMessages` | `ForwardMessages(ctx context.Context, chatID int64, fromChatID int64, messageIDs []int32, opts ...*params.ForwardMessages) ([]*types.Message, error)` | ForwardMessages forwards one or more messages from a source chat to a destination chat. |
+| `GetAvailableEffects` | `GetAvailableEffects(ctx context.Context) ([]*types.AvailableEffect, error)` | GetAvailableEffects returns the message effects the account can use. |
 | `GetAvailableReactions` | `GetAvailableReactions(ctx context.Context, hash int32) (*types.ReactionList, error)` |  |
 | `GetChatHistory` | `GetChatHistory(ctx context.Context, chatID int64, limit int, offsetID int32) ([]*types.Message, error)` | GetChatHistory retrieves a slice of message history from the specified chat, paginated by offset ID. |
 | `GetChatHistoryCount` | `GetChatHistoryCount(ctx context.Context, chatID int64) (int, error)` | GetChatHistoryCount returns the total number of messages in the specified chat. |
+| `GetDirectMessagesChatTopicHistory` | `GetDirectMessagesChatTopicHistory(ctx context.Context, chatID int64, topicID int64, limit int, offset int, offsetID int32, offsetDate int32, minID int32, maxID int32, reverse bool) ([]*types.Message, error)` | GetDirectMessagesChatTopicHistory returns the history of one topic of a channel's direct-messages group, newest first unless reverse is set. |
 | `GetDiscussionMessage` | `GetDiscussionMessage(ctx context.Context, chatID int64, messageID int32) (*types.Message, error)` |  |
 | `GetDiscussionReplies` | `GetDiscussionReplies(ctx context.Context, chatID int64, messageID int32, limit int, offsetID int32) ([]*types.Message, error)` |  |
 | `GetDiscussionRepliesCount` | `GetDiscussionRepliesCount(ctx context.Context, chatID int64, messageID int32) (int, error)` |  |
+| `GetMainWebApp` | `GetMainWebApp(ctx context.Context, chatID int64, botUserID int64, opts ...*params.WebView) (string, error)` | GetMainWebApp returns the URL of a bot's Main Mini App, the one opened from the menu button, in the context of a chat. |
 | `GetMediaGroup` | `GetMediaGroup(ctx context.Context, chatID int64, messageID int32) ([]*types.Message, error)` | GetMediaGroup retrieves all messages belonging to the same album (grouped media) as the specified message. |
 | `GetMessageReactionsList` | `GetMessageReactionsList(ctx context.Context, chatID int64, messageID int32, reaction *types.Reaction, offset string, limit int32) (*types.PeerReactionList, error)` |  |
 | `GetMessages` | `GetMessages(ctx context.Context, chatID int64, messageIDs []int32) ([]*types.Message, error)` | GetMessages retrieves one or more messages by their IDs from a specific chat. |
 | `GetRichMessage` | `GetRichMessage(ctx context.Context, chatID int64, messageID int32) (*tg.RichMessage, error)` | GetRichMessage fetches the rendered rich message content of an existing message via messages.getRichMessage. |
 | `GetScheduledMessages` | `GetScheduledMessages(ctx context.Context, chatID int64, messageIDs []int32) ([]*types.Message, error)` | GetScheduledMessages retrieves scheduled messages of a chat. |
+| `GetUserPersonalChatMessages` | `GetUserPersonalChatMessages(ctx context.Context, userID int64, limit int, minID int32, maxID int32) ([]*types.Message, error)` | GetUserPersonalChatMessages returns the latest posts of the personal channel linked to a user's profile, newest first. |
+| `GetWebAppLinkURL` | `GetWebAppLinkURL(ctx context.Context, chatID int64, botUserID int64, webAppShortName string, allowWriteAccess bool, opts ...*params.WebView) (string, error)` | GetWebAppLinkURL returns the URL of a bot's Mini App identified by its short name, in the context of a chat. |
+| `GetWebAppURL` | `GetWebAppURL(ctx context.Context, botUserID int64, url string, opts ...*params.WebView) (string, error)` | GetWebAppURL returns the URL from which a bot's Mini App is opened: from the side menu when url is empty, or from the Mini App itself otherwise. |
 | `GetWidgetPublicData` | `GetWidgetPublicData(ctx context.Context, chatID int64, messageID int32, hash int64) (*WidgetPublicData, error)` | GetWidgetPublicData fetches the public data of a widget message. |
 | `MarkChecklistTasksAsDone` | `MarkChecklistTasksAsDone(ctx context.Context, chatID int64, messageID int32, done, undone []int32) (error)` | MarkChecklistTasksAsDone toggles the completion state of checklist tasks: the tasks in done are marked completed, the tasks in undone are reverted. |
+| `OpenWebApp` | `OpenWebApp(ctx context.Context, chatID int64, botUserID int64, url string, opts ...*params.WebView) (string, error)` | OpenWebApp returns the URL a bot's Mini App is opened at from the bot menu (when url is empty) or from a keyboard button (when url is set), in the context of a chat. |
 | `PinMessage` | `PinMessage(ctx context.Context, chatID int64, messageID int32, opts ...*params.PinMessage) (*types.Message, error)` | PinMessage pins a message to the top of the specified chat. |
 | `ReadChannelHistory` | `ReadChannelHistory(ctx context.Context, chatID int64, maxID int32) (error)` | ReadChannelHistory marks channel/supergroup history as read up to and including maxID. |
 | `ReadChatHistory` | `ReadChatHistory(ctx context.Context, chatID int64, maxID int32) (error)` | ReadChatHistory marks the chat history of the specified chat as read up to and including maxID. |
@@ -325,6 +399,7 @@ message lifecycle — `*MessageMethods`
 | `SendAudio` | `SendAudio(ctx context.Context, chatID int64, file *InputFile, caption string, opts ...*params.SendAudio) (*types.Message, error)` |  |
 | `SendCachedMedia` | `SendCachedMedia(ctx context.Context, chatID int64, fileID string, opts *params.SendMessage) (*types.Message, error)` | SendCachedMedia sends a previously uploaded file referenced by its file ID. |
 | `SendChatAction` | `SendChatAction(ctx context.Context, chatID int64, action tg.SendMessageActionClass) (error)` | SendChatAction sends a chat action indicator to the specified chat, such as "typing" or "uploading photo". |
+| `SendChecklist` | `SendChecklist(ctx context.Context, chatID int64, checklist *types.InputChecklist, opts ...*params.SendChecklist) (*types.Message, error)` | SendChecklist sends a checklist message: a titled list of tasks that members of the chat can append to or tick off when the checklist allows it. |
 | `SendContact` | `SendContact(ctx context.Context, chatID int64, phoneNumber, firstName, lastName string, opts ...*params.SendContact) (*types.Message, error)` | SendContact sends a contact card (vCard) as a message to the specified chat. |
 | `SendDice` | `SendDice(ctx context.Context, chatID int64, opts ...*params.SendDice) (*types.Message, error)` | SendDice sends an animated dice (or other animated emoji) message to the specified chat. |
 | `SendDocument` | `SendDocument(ctx context.Context, chatID int64, file *InputFile, caption string, opts ...*params.SendDocument) (*types.Message, error)` |  |
@@ -335,6 +410,7 @@ message lifecycle — `*MessageMethods`
 | `SendMediaGroup` | `SendMediaGroup(ctx context.Context, chatID int64, items []*tg.InputSingleMedia, opts ...*params.SendMessage) ([]*types.Message, error)` | SendMediaGroup sends an album of media items (multiple photos, videos, or documents) as a single grouped message to the specified chat. |
 | `SendMessage` | `SendMessage(ctx context.Context, chatID int64, text string, opts ...*params.SendMessage) (*types.Message, error)` | SendMessage sends a plain text message to the specified chat. |
 | `SendMessageDraft` | `SendMessageDraft(ctx context.Context, chatID int64, text string, opts ...*params.SendMessage) (*types.Message, error)` |  |
+| `SendPaidMedia` | `SendPaidMedia(ctx context.Context, chatID int64, starsAmount int64, media []PaidMediaItem, caption string, payload string, opts ...*params.SendMessage) (*types.Message, error)` | SendPaidMedia sends photos or videos the recipients must pay starsAmount Stars to unlock, and returns the message that carries them. |
 | `SendPaidReaction` | `SendPaidReaction(ctx context.Context, chatID int64, messageID int32, amount int64, opts ...*params.SendPaidReactionOption) (error)` |  |
 | `SendPhoto` | `SendPhoto(ctx context.Context, chatID int64, file *InputFile, caption string, opts ...*params.SendPhoto) (*types.Message, error)` | SendPhoto uploads a photo and sends it to the specified chat. |
 | `SendPoll` | `SendPoll(ctx context.Context, chatID int64, question string, options []string, opts ...*params.SendPoll) (*types.Message, error)` | SendPoll sends a poll question with the given answer options to the specified chat. |
@@ -349,6 +425,7 @@ message lifecycle — `*MessageMethods`
 | `SendVideoNote` | `SendVideoNote(ctx context.Context, chatID int64, file *InputFile, opts ...*params.SendVideoNote) (*types.Message, error)` |  |
 | `SendVoice` | `SendVoice(ctx context.Context, chatID int64, file *InputFile, caption string, opts ...*params.SendVoice) (*types.Message, error)` |  |
 | `SendWidget` | `SendWidget(ctx context.Context, chatID int64, width, height int32, html string, opts ...*params.SendWidget) (*types.Message, error)` | SendWidget sends an interactive HTML widget message. |
+| `SetDirectMessagesChatTopicIsMarkedAsUnread` | `SetDirectMessagesChatTopicIsMarkedAsUnread(ctx context.Context, chatID int64, topicID int64, unread bool) (error)` | SetDirectMessagesChatTopicIsMarkedAsUnread marks or unmarks one topic of a channel's direct-messages group as unread. |
 | `StartBot` | `StartBot(ctx context.Context, botID int64, chatID int64, startParam string) (error)` | StartBot starts a conversation with a bot in the given chat, delivering the deep-link start parameter. |
 | `StartMessageDraft` | `StartMessageDraft(ctx context.Context, chatID int64, opts ...*DraftOpts) (*MessageDraft, error)` | StartMessageDraft resolves the target chat and returns a streaming plain text draft bound to it. |
 | `StartRichMessageDraft` | `StartRichMessageDraft(ctx context.Context, chatID int64, opts ...*DraftOpts) (*RichMessageDraft, error)` | StartRichMessageDraft resolves the target chat and returns a streaming rich message draft bound to it. |
@@ -392,17 +469,28 @@ payments, stars, gifts — `*PaymentMethods`
 | `CheckCanSendGift` | `CheckCanSendGift(ctx context.Context, giftID int64) (error)` | CheckCanSendGift verifies the logged-in user may send a specific gift (age, privacy, and regional restrictions included) before attempting it. |
 | `CheckGiftCode` | `CheckGiftCode(ctx context.Context, slug string) (*tg.PaymentsCheckedGiftCode, error)` | CheckGiftCode inspects a gift-code slug without redeeming it. |
 | `ClearSavedPaymentInfo` | `ClearSavedPaymentInfo(ctx context.Context, info, credentials bool) (error)` | ClearSavedPaymentInfo deletes the saved shipping info and/or payment credentials. |
+| `ConnectStarRef` | `ConnectStarRef(ctx context.Context, peerID, botID int64) ([]ConnectedStarRef, error)` | ConnectStarRef joins a bot's affiliate program, returning the peer's referral link. |
 | `ConvertGift` | `ConvertGift(ctx context.Context, gift tg.InputSavedStarGiftClass) (error)` |  |
+| `CraftGift` | `CraftGift(ctx context.Context, gifts []tg.InputSavedStarGiftClass) (*types.CraftGiftResult, error)` | CraftGift crafts several upgraded gifts into a new one. |
 | `CreateGiftCollection` | `CreateGiftCollection(ctx context.Context, chatID int64, title string, gifts []tg.InputSavedStarGiftClass) (*tg.StarGiftCollection, error)` | CreateGiftCollection groups owned gifts into a named showcase collection on the giver's profile. |
 | `CreateInvoiceLink` | `CreateInvoiceLink(ctx context.Context, invoice *tg.InputMediaInvoice) (string, error)` |  |
+| `DeleteGift` | `DeleteGift(ctx context.Context, gift tg.InputSavedStarGiftClass) (error)` | DeleteGift deletes a gift from the gifts page of the logged-in user. |
 | `DeleteGiftCollection` | `DeleteGiftCollection(ctx context.Context, chatID int64, collectionID int32) (error)` | DeleteGiftCollection deletes a gift collection. |
+| `DropGiftOriginalDetails` | `DropGiftOriginalDetails(ctx context.Context, gift tg.InputSavedStarGiftClass, starCount int64) (error)` | DropGiftOriginalDetails removes the original sender and recipient from an upgraded gift, paying starCount Stars for it (0 accepts the server's price). |
+| `EditConnectedStarRef` | `EditConnectedStarRef(ctx context.Context, peerID int64, link string, revoked bool) ([]ConnectedStarRef, error)` | EditConnectedStarRef revokes or restores one of the peer's referral links. |
 | `FulfillStarsSubscription` | `FulfillStarsSubscription(ctx context.Context, subscriberID int64, subscriptionID string) (error)` | FulfillStarsSubscription charges the subscriber for the next period of a bot's Stars subscription. |
 | `GetActiveGiftAuctions` | `GetActiveGiftAuctions(ctx context.Context, hash int64) ([]*tg.StarGiftActiveAuctionState, error)` | GetActiveGiftAuctions lists currently running gift auctions. |
+| `GetChatGifts` | `GetChatGifts(ctx context.Context, chatID int64, opts ...*params.GetGifts) ([]*types.Gift, string, error)` | GetChatGifts returns the gifts displayed on a chat's profile, newest first, together with the offset of the next page. |
+| `GetChatGiftsCount` | `GetChatGiftsCount(ctx context.Context, chatID int64) (int32, error)` | GetChatGiftsCount returns how many gifts a chat's profile displays. |
+| `GetConnectedStarRef` | `GetConnectedStarRef(ctx context.Context, peerID, botID int64) ([]ConnectedStarRef, error)` | GetConnectedStarRef returns the peer's affiliate connection with one bot, or an empty slice when the peer has not joined that program. |
+| `GetConnectedStarRefs` | `GetConnectedStarRefs(ctx context.Context, peerID int64, offsetDate int32, offsetLink string, limit int32) ([]ConnectedStarRef, error)` | GetConnectedStarRefs lists the affiliate programs a peer has joined, newest first. |
 | `GetGiftAuctionAcquiredGifts` | `GetGiftAuctionAcquiredGifts(ctx context.Context, giftID int64) (*tg.PaymentsStarGiftAuctionAcquiredGifts, error)` | GetGiftAuctionAcquiredGifts lists the gifts acquired through auctions by a user's resale bot. |
 | `GetGiftAuctionState` | `GetGiftAuctionState(ctx context.Context, auction tg.InputStarGiftAuctionClass, version int32) (tg.StarGiftAuctionStateClass, error)` | GetGiftAuctionState returns the live state of a gift auction; pass the last seen version to receive only changes. |
 | `GetGiftCollections` | `GetGiftCollections(ctx context.Context, chatID int64, hash int64) ([]*tg.StarGiftCollection, error)` | GetGiftCollections lists a profile's gift collections. |
+| `GetGiftUpgradePreview` | `GetGiftUpgradePreview(ctx context.Context, giftID int64) (*types.GiftUpgradePreview, error)` | GetGiftUpgradePreview returns the attributes a gift may receive when upgraded, and the prices of the upgrade tiers. |
 | `GetGiftValue` | `GetGiftValue(ctx context.Context, slug string) (*tg.PaymentsUniqueStarGiftValueInfo, error)` |  |
 | `GetGiftWithdrawalURL` | `GetGiftWithdrawalURL(ctx context.Context, gift tg.InputSavedStarGiftClass, password string) (string, error)` |  |
+| `GetGiftsForCrafting` | `GetGiftsForCrafting(ctx context.Context, giftID int64, offset string, limit int32) ([]*types.Gift, string, error)` | GetGiftsForCrafting lists the upgraded gifts of a model that the logged-in user owns and can craft with, together with the offset of the next page. |
 | `GetGiveawayInfo` | `GetGiveawayInfo(ctx context.Context, chatID int64, messageID int32) (tg.GiveawayInfoClass, error)` | GetGiveawayInfo returns participation or result information about a giveaway message. |
 | `GetPaymentForm` | `GetPaymentForm(ctx context.Context, chatID int64, messageID int32, opts ...*GetPaymentFormOption) (*types.PaymentForm, error)` | GetPaymentForm retrieves the payment form for an invoice message in the specified chat. |
 | `GetPaymentReceipt` | `GetPaymentReceipt(ctx context.Context, chatID int64, messageID int32) (tg.PaymentReceiptClass, error)` | GetPaymentReceipt fetches the receipt for a paid invoice message. |
@@ -422,10 +510,15 @@ payments, stars, gifts — `*PaymentMethods`
 | `GetStarsTopupOptions` | `GetStarsTopupOptions(ctx context.Context) ([]*tg.StarsTopupOption, error)` | GetStarsTopupOptions returns the available Telegram Stars top-up packages. |
 | `GetStarsTransactions` | `GetStarsTransactions(ctx context.Context, chatID int64, inbound, outbound bool, offset string, limit int32, opts ...*params.GetStarsTransactionsOption) (*types.StarsStatus, error)` | GetStarsTransactions retrieves a paginated list of Telegram Stars transactions for the specified peer (user, bot, or channel). |
 | `GetStarsTransactionsByID` | `GetStarsTransactionsByID(ctx context.Context, ids []*tg.InputStarsTransaction) ([]*tg.StarsTransaction, error)` | GetStarsTransactionsByID fetches specific Stars transactions of the logged-in user by identifier. |
+| `GetSuggestedStarRefs` | `GetSuggestedStarRefs(ctx context.Context, peerID int64, orderByRevenue bool, offset string, limit int32) (*SuggestedStarRefBots, error)` | GetSuggestedStarRefs lists affiliate programs worth joining, ordered by revenue or by recency. |
+| `GetTONBalance` | `GetTONBalance(ctx context.Context) (int64, error)` | GetTONBalance returns the logged-in user's TON balance, in whole TON. |
 | `GetUniqueGift` | `GetUniqueGift(ctx context.Context, slug string) (*tg.PaymentsUniqueStarGift, error)` |  |
 | `HideGift` | `HideGift(ctx context.Context, gift tg.InputSavedStarGiftClass) (error)` |  |
+| `IncreaseGiftAuctionBid` | `IncreaseGiftAuctionBid(ctx context.Context, giftID int64, starCount int64) (error)` | IncreaseGiftAuctionBid raises the caller's earlier bid on a gift auction to starCount Stars. |
 | `LaunchPrepaidGiveaway` | `LaunchPrepaidGiveaway(ctx context.Context, chatID int64, giveawayID int64, purpose tg.InputStorePaymentPurposeClass) (error)` | LaunchPrepaidGiveaway launches a previously prepaid giveaway in a chat, using the giveaway identifier from the purchase receipt. |
+| `PayMessage` | `PayMessage(ctx context.Context, chatID int64, messageID int32, opts ...*params.Pay) (*types.Message, error)` | PayMessage runs the interactive checkout for an invoice message: fetch the payment form, validate the caller's order information when supplied, and submit the chosen credential. |
 | `PinGifts` | `PinGifts(ctx context.Context, gifts []tg.InputSavedStarGiftClass, peerID int64) (error)` |  |
+| `PlaceGiftAuctionBid` | `PlaceGiftAuctionBid(ctx context.Context, giftID int64, starCount int64, recipientID int64, message string, isPrivate bool) (error)` | PlaceGiftAuctionBid places a bid of starCount Stars on a gift that is being auctioned. |
 | `PrepayGiftUpgrade` | `PrepayGiftUpgrade(ctx context.Context, peerID int64, hash string) (*types.Message, error)` |  |
 | `RefundStarsCharge` | `RefundStarsCharge(ctx context.Context, userID int64, chargeID string) (error)` | RefundStarsCharge refunds a Telegram Stars charge. |
 | `ReorderGiftCollections` | `ReorderGiftCollections(ctx context.Context, chatID int64, order []int32) (error)` | ReorderGiftCollections changes the display order of a profile's gift collections. |
@@ -452,6 +545,7 @@ calls and live streams — `*PhoneMethods`
 |---|---|---|
 | `CreateCall` | `CreateCall(ctx context.Context, peer int64, rtmp ...bool) (tg.PhoneCallClass, error)` | CreateCall creates a group call in the specified peer chat. |
 | `GetActiveCall` | `GetActiveCall(ctx context.Context, chatID int64) (tg.InputGroupCallClass, error)` | GetActiveCall retrieves the currently active group call for the given chat or channel. |
+| `GetCallMembers` | `GetCallMembers(ctx context.Context, chatID int64, limit int) ([]*types.GroupCallMember, error)` | GetCallMembers returns the participants of the active group call or live stream of a chat. |
 | `NewBroadcastStream` | `NewBroadcastStream(chatID int64, cfg ...*BroadcastConfig) (*BroadcastStream, error)` | NewBroadcastStream creates a new BroadcastStream for the specified chat. |
 | `NewCallReader` | `NewCallReader(ctx context.Context, chatID int64) (*CallReader, error)` | NewCallReader creates a CallReader for the active group call in the specified chat, fetching available stream channels automatically. |
 
@@ -501,8 +595,11 @@ stickers and custom emoji — `*StickerMethods`
 | `DeleteStickerSet` | `DeleteStickerSet(ctx context.Context, set tg.InputStickerSetClass) (error)` | DeleteStickerSet permanently deletes a sticker set owned by the logged-in user. |
 | `FavoriteSticker` | `FavoriteSticker(ctx context.Context, document *tg.InputDocument) (error)` | FavoriteSticker adds a sticker to the logged-in user's favorites. |
 | `GetAllStickerSets` | `GetAllStickerSets(ctx context.Context, hash int64) ([]*tg.StickerSet, error)` | GetAllStickerSets returns every installed sticker set. |
+| `GetAttachedStickers` | `GetAttachedStickers(ctx context.Context, media tg.InputStickeredMediaClass) ([]tg.StickerSetCoveredClass, error)` | GetAttachedStickers returns the sticker sets attached to a photo or a document: the dice sets, animated emoji, animated profile photos, and similar sticker-backed media. |
 | `GetCustomEmojiStickers` | `GetCustomEmojiStickers(ctx context.Context, customEmojiIDs []string) ([]*types.Sticker, error)` | GetCustomEmojiStickers returns sticker metadata for the given custom emoji document identifiers. |
+| `GetFavoriteStickers` | `GetFavoriteStickers(ctx context.Context) ([]*types.Sticker, error)` | GetFavoriteStickers returns the stickers the logged-in user marked as favorites. |
 | `GetFeaturedStickerSets` | `GetFeaturedStickerSets(ctx context.Context, hash int64) ([]tg.StickerSetCoveredClass, error)` | GetFeaturedStickerSets returns the sticker sets featured by Telegram, with cover stickers for previews. |
+| `GetOwnedStickerSets` | `GetOwnedStickerSets(ctx context.Context, offsetStickerSetID int64, limit int32) ([]tg.StickerSetCoveredClass, int32, error)` | GetOwnedStickerSets returns the sticker sets owned by the logged-in user or bot, newest first, together with the total count. |
 | `GetRecentStickers` | `GetRecentStickers(ctx context.Context, attached bool, hash int64) ([]*types.Sticker, error)` | GetRecentStickers returns the stickers recently used by the logged-in user; attached true lists recently used attached stickers instead. |
 | `GetSavedGIFs` | `GetSavedGIFs(ctx context.Context, hash int64) ([]*tg.Document, error)` | GetSavedGIFs returns the GIFs saved by the logged-in user. |
 | `GetStickerSet` | `GetStickerSet(ctx context.Context, set tg.InputStickerSetClass, hash int32) (*tg.MessagesStickerSet, error)` | GetStickerSet fetches one sticker set with all of its stickers and emoji packs. |
@@ -510,11 +607,16 @@ stickers and custom emoji — `*StickerMethods`
 | `RemoveSavedGIF` | `RemoveSavedGIF(ctx context.Context, document *tg.InputDocument) (error)` | RemoveSavedGIF removes a GIF from the logged-in user's saved GIFs. |
 | `RemoveStickerFromSet` | `RemoveStickerFromSet(ctx context.Context, sticker *tg.InputDocument) (*tg.MessagesStickerSet, error)` | RemoveStickerFromSet removes a sticker from the set that contains it and returns the updated set. |
 | `RenameStickerSet` | `RenameStickerSet(ctx context.Context, set tg.InputStickerSetClass, title string) (*tg.MessagesStickerSet, error)` | RenameStickerSet changes a sticker set's title and returns the updated set. |
+| `ReorderInstalledStickerSets` | `ReorderInstalledStickerSets(ctx context.Context, kind StickerSetKind, stickerSetIDs []int64) (error)` | ReorderInstalledStickerSets changes the display order of the installed sticker sets of one kind; stickerSetIDs lists the set IDs in the new order. |
 | `ReplaceSticker` | `ReplaceSticker(ctx context.Context, sticker *tg.InputDocument, newSticker *tg.InputStickerSetItem) (*tg.MessagesStickerSet, error)` | ReplaceSticker replaces a sticker's document in place and returns the updated set. |
 | `SaveGIF` | `SaveGIF(ctx context.Context, document *tg.InputDocument) (error)` | SaveGIF saves a GIF for the logged-in user. |
 | `SaveRecentSticker` | `SaveRecentSticker(ctx context.Context, document *tg.InputDocument, attached, unsave bool) (error)` | SaveRecentSticker adds a sticker to the recent list, or removes it when unsave is true; attached targets the attached-stickers list. |
 | `SearchStickerSets` | `SearchStickerSets(ctx context.Context, query string, excludeFeatured bool, hash int64) ([]tg.StickerSetCoveredClass, error)` | SearchStickerSets searches installed and featured sticker sets by title or short name. |
 | `SearchStickers` | `SearchStickers(ctx context.Context, emoticon string, hash int64) ([]*types.Sticker, error)` | SearchStickers returns stickers matching an emoji, such as "😀". |
+| `SetCustomEmojiStickerSetThumbnail` | `SetCustomEmojiStickerSetThumbnail(ctx context.Context, set tg.InputStickerSetClass, customEmojiDocumentID int64) (*tg.MessagesStickerSet, error)` | SetCustomEmojiStickerSetThumbnail sets the thumbnail of a custom emoji sticker set to the given custom emoji document; 0 removes the thumbnail. |
+| `SetStickerEmojiList` | `SetStickerEmojiList(ctx context.Context, sticker *tg.InputDocument, emojiList []string) (*tg.MessagesStickerSet, error)` | SetStickerEmojiList replaces the emoji a sticker is found by; they are passed as a list and stored as one string. |
+| `SetStickerKeywords` | `SetStickerKeywords(ctx context.Context, sticker *tg.InputDocument, keywords []string) (*tg.MessagesStickerSet, error)` | SetStickerKeywords replaces the search keywords of a sticker with the given comma-separated list. |
+| `SetStickerMaskPosition` | `SetStickerMaskPosition(ctx context.Context, sticker *tg.InputDocument, n int32, x, y, zoom float64) (*tg.MessagesStickerSet, error)` | SetStickerMaskPosition moves a mask sticker on the face: n selects the point (1 eyes, 2 mouth, 3 forehead...), and x, y, zoom position and scale it there. |
 | `SetStickerSetThumbnail` | `SetStickerSetThumbnail(ctx context.Context, set tg.InputStickerSetClass, thumb *tg.InputDocument) (*tg.MessagesStickerSet, error)` | SetStickerSetThumbnail sets the thumbnail document of a sticker set and returns the updated set. |
 | `SuggestStickerSetShortName` | `SuggestStickerSetShortName(ctx context.Context, title string) (string, error)` | SuggestStickerSetShortName suggests an available short name derived from a sticker set title. |
 | `UnfavoriteSticker` | `UnfavoriteSticker(ctx context.Context, document *tg.InputDocument) (error)` | UnfavoriteSticker removes a sticker from the logged-in user's favorites. |
@@ -527,12 +629,15 @@ stories — `*StoryMethods`
 | Operation | Signature | Purpose |
 |---|---|---|
 | `ActivateStealthMode` | `ActivateStealthMode(ctx context.Context, past, future bool) (error)` | ActivateStealthMode hides the logged-in user's story views from others: past hides views made during the last minutes, future hides upcoming views for a window. |
+| `DeleteAlbum` | `DeleteAlbum(ctx context.Context, chatID, albumID int64) (bool, error)` | DeleteAlbum removes an album. |
 | `DeleteStories` | `DeleteStories(ctx context.Context, chatID int64, storyIDs []int32) (error)` | DeleteStories removes one or more stories from the specified chat. |
 | `EditStoryCaption` | `EditStoryCaption(ctx context.Context, chatID int64, storyID int32, caption string) (*types.Story, error)` | EditStoryCaption updates the caption of an existing story identified by storyID owned by chatID. |
 | `EditStoryMedia` | `EditStoryMedia(ctx context.Context, chatID int64, storyID int32, media tg.InputMediaClass) (*types.Story, error)` | EditStoryMedia replaces the media content of an existing story identified by storyID owned by chatID. |
 | `EditStoryPrivacy` | `EditStoryPrivacy(ctx context.Context, peerID int64, storyID int32, opts ...*params.EditPrivacy) (*types.Story, error)` | EditStoryPrivacy replaces the privacy rules of a story and returns the updated story. |
 | `ExportStoryLink` | `ExportStoryLink(ctx context.Context, chatID int64, storyID int32) (string, error)` | ExportStoryLink returns the public t.me link of a story. |
 | `ForwardStory` | `ForwardStory(ctx context.Context, targetChatID int64, sourceChatID int64, storyID int32) (*types.Message, error)` | ForwardStory forwards a story from sourceChatID to targetChatID. |
+| `GetAlbumStories` | `GetAlbumStories(ctx context.Context, chatID, albumID int64, offset, limit int) ([]*types.Story, error)` | GetAlbumStories pages through the stories of one album. |
+| `GetAlbums` | `GetAlbums(ctx context.Context, chatID, hash int64) ([]*tg.StoryAlbum, error)` | GetAlbums lists a peer's story albums; nil means nothing changed since the given hash. |
 | `GetAllStories` | `GetAllStories(ctx context.Context, state string, next, hidden bool) (*StoriesFeed, error)` | GetAllStories returns the all-stories feed of the logged-in user's contacts. |
 | `GetArchivedStories` | `GetArchivedStories(ctx context.Context, chatID int64, offsetID int32, limit int) ([]*types.Story, error)` | GetArchivedStories returns the archived stories of a peer. |
 | `GetChatStories` | `GetChatStories(ctx context.Context, chatID int64) ([]*types.Story, error)` | GetChatStories retrieves all active stories posted by the specified chat or peer. |
@@ -547,10 +652,13 @@ stories — `*StoryMethods`
 | `ReadChatStories` | `ReadChatStories(ctx context.Context, chatID int64, storyIDs []int32) (error)` | ReadChatStories marks the specified stories as read (increments their view count) for the given chat. |
 | `ReadStories` | `ReadStories(ctx context.Context, peerID int64, maxStoryID int32) (error)` | ReadStories marks the stories of a peer as read up to the given story ID. |
 | `ReportStory` | `ReportStory(ctx context.Context, chatID int64, storyIDs []int32, option []byte, message string) (error)` | ReportStory reports stories that violate the terms of service. |
+| `SearchStories` | `SearchStories(ctx context.Context, hashtag string, opts ...*SearchStoriesOption) (*StoriesSearchResult, error)` | SearchStories finds public stories by hashtag, optionally narrowed by a media area and a peer. |
 | `SendStory` | `SendStory(ctx context.Context, chatID int64, media tg.InputMediaClass, opts ...*SendStoryOption) (*types.Story, error)` | SendStory posts a new story to the specified peer's story feed. |
 | `SendStoryReaction` | `SendStoryReaction(ctx context.Context, peerID int64, storyID int32, opts ...*params.React) (error)` | SendStoryReaction reacts to a story with an emoji. |
+| `StartLiveStory` | `StartLiveStory(ctx context.Context, chatID int64, opts ...*StartLiveStoryOption) (*types.Story, error)` | StartLiveStory starts a live story on the peer's feed, returning the created story. |
 | `ToggleAllStoriesHidden` | `ToggleAllStoriesHidden(ctx context.Context, hidden bool) (error)` | ToggleAllStoriesHidden hides (or unhides) every contact's stories from the logged-in user's main feed. |
 | `ToggleStoriesHidden` | `ToggleStoriesHidden(ctx context.Context, chatID int64, hidden bool) (error)` | ToggleStoriesHidden hides (or unhides) a peer's stories from the logged-in user's main feed. |
+| `UpdateAlbum` | `UpdateAlbum(ctx context.Context, chatID, albumID int64, opts ...*UpdateAlbumOption) (*tg.StoryAlbum, error)` | UpdateAlbum renames an album and/or rewrites its story membership (add, delete, full reorder) in one call, returning the updated album. |
 
 ### User
 
@@ -559,19 +667,29 @@ user-profile operations — `*UserMethods`
 | Operation | Signature | Purpose |
 |---|---|---|
 | `BlockUser` | `BlockUser(ctx context.Context, userID int64) (error)` | BlockUser blocks the specified user from interacting with the current account. |
+| `CheckUsername` | `CheckUsername(ctx context.Context, chatID int64, username string) (bool, error)` | CheckUsername reports whether a username is free to be assigned: to the logged-in user when chatID is 0, otherwise to that channel or supergroup. |
 | `DeleteProfilePhoto` | `DeleteProfilePhoto(ctx context.Context, photoID int64) (error)` | DeleteProfilePhoto deletes a profile photo by its ID. |
 | `GetBlocked` | `GetBlocked(ctx context.Context, limit, offset int) (tg.BlockedClass, error)` | GetBlocked retrieves a paginated list of blocked users. |
+| `GetBlockedMessageSenders` | `GetBlockedMessageSenders(ctx context.Context, myStoriesFrom bool, offset int, limit int) ([]*types.Chat, error)` | GetBlockedMessageSenders returns the users the logged-in user blocked from messaging them, or the users blocked from their stories when myStoriesFrom is set. |
 | `GetCommonChats` | `GetCommonChats(ctx context.Context, userID int64, limit int) ([]*types.Chat, error)` | GetCommonChats retrieves the list of chats (groups, channels, supergroups) that the current user shares with the specified user. |
+| `GetDefaultEmojiStatuses` | `GetDefaultEmojiStatuses(ctx context.Context) ([]*types.EmojiStatus, error)` | GetDefaultEmojiStatuses returns the emoji statuses any user may set. |
 | `GetMe` | `GetMe(ctx context.Context) (*types.User, error)` | GetMe retrieves the currently authenticated user's full information. |
 | `GetProfilePhotos` | `GetProfilePhotos(ctx context.Context, userID int64, opts ...*GetProfilePhotosOption) ([]*types.ChatPhoto, error)` | GetProfilePhotos retrieves a paginated list of profile photos for the specified user. |
+| `GetProfilePhotosCount` | `GetProfilePhotosCount(ctx context.Context, userID int64) (int32, error)` | GetProfilePhotosCount returns how many photos a user's or a channel's profile photo gallery contains. |
+| `GetSavedMusic` | `GetSavedMusic(ctx context.Context, userID int64, offset int32, limit int32) ([]tg.DocumentClass, int32, error)` | GetSavedMusic returns the audio files shown on a user's profile, together with the total count. |
+| `GetSavedMusicCount` | `GetSavedMusicCount(ctx context.Context, userID int64) (int32, error)` | GetSavedMusicCount returns how many audio files a user's profile shows. |
 | `GetUser` | `GetUser(ctx context.Context, userID int64) (*types.User, error)` | GetUser retrieves full information about a single user by their ID. |
 | `GetUsers` | `GetUsers(ctx context.Context, userIDs []int64) ([]*types.User, error)` | GetUsers retrieves full user information for each of the provided user IDs. |
 | `ReorderActiveUsernames` | `ReorderActiveUsernames(ctx context.Context, order []string) (error)` | ReorderActiveUsernames changes the display order of the logged-in user's active usernames. |
 | `SetBio` | `SetBio(ctx context.Context, bio string) (error)` | SetBio updates the current user's bio/about text. |
 | `SetBirthday` | `SetBirthday(ctx context.Context, month, day, year int32) (error)` | SetBirthday sets the logged-in user's birthday shown to contacts. |
 | `SetEmojiStatus` | `SetEmojiStatus(ctx context.Context, customEmojiID int64, until int32) (error)` | SetEmojiStatus sets the custom emoji displayed next to the logged-in user's name. |
+| `SetPersonalChannel` | `SetPersonalChannel(ctx context.Context, channelID int64) (error)` | SetPersonalChannel links a channel to the logged-in user's profile as their personal channel; channelID 0 removes the link. |
+| `SetProfileAccentColor` | `SetProfileAccentColor(ctx context.Context, profileAccentColorID int32, backgroundCustomEmojiID int64) (error)` | SetProfileAccentColor sets the accent color palette and background emoji shown next to the logged-in user's name. |
 | `SetProfilePhoto` | `SetProfilePhoto(ctx context.Context, photo tg.InputFileClass) (error)` | SetProfilePhoto uploads and sets a new profile photo for the current user. |
+| `SetUpgradedGiftColors` | `SetUpgradedGiftColors(ctx context.Context, upgradedGiftColorsID int64) (error)` | SetUpgradedGiftColors colors the logged-in user's name with the color scheme of an upgraded gift they own or host. |
 | `SetUsername` | `SetUsername(ctx context.Context, username string) (error)` | SetUsername updates the current user's username. |
+| `SuggestBirthday` | `SuggestBirthday(ctx context.Context, userID int64, birthday types.Birthday) (error)` | SuggestBirthday suggests a birthday to a user. |
 | `ToggleUsername` | `ToggleUsername(ctx context.Context, username string, active bool) (error)` | ToggleUsername activates or deactivates one of the logged-in user's usernames. |
 | `UnblockUser` | `UnblockUser(ctx context.Context, userID int64) (error)` | UnblockUser removes the specified user from the blocked list, allowing them to interact with the current account again. |
 | `UpdateProfile` | `UpdateProfile(ctx context.Context, firstName, lastName, bio string) (*types.User, error)` | UpdateProfile updates the current user's first name, last name, and bio. |
@@ -603,14 +721,31 @@ TON wallet — `*WalletMethods`
 
 | Operation | Signature | Purpose |
 |---|---|---|
+| `DisableBackup` | `DisableBackup(ctx context.Context, password string, newPublicKey []byte, proof *tg.WalletOwnershipProof) (*tg.WalletState, error)` | DisableBackup turns off distributed wallet backup. |
+| `EnableBackup` | `EnableBackup(ctx context.Context, parts [][]byte, newPublicKey []byte, proof *tg.WalletOwnershipProof) (*tg.WalletState, error)` | EnableBackup turns on distributed wallet backup with the caller-encrypted shares; newPublicKey and proof re-bind the backup when rotating keys. |
+| `ExportSecretPhrase` | `ExportSecretPhrase(ctx context.Context, password string) (*tg.WalletSecretPhraseParts, error)` | ExportSecretPhrase begins exporting the wallet's recovery phrase. |
+| `FetchEncryptedSecretPhrasePart` | `FetchEncryptedSecretPhrasePart(ctx context.Context, token string, publicKey []byte) (*tg.WalletEncryptedSecretPhrasePart, error)` | FetchEncryptedSecretPhrasePart fetches one encrypted share of the recovery phrase from its holder DC, sealed to publicKey. |
+| `GetBackupHolderDcs` | `GetBackupHolderDcs(ctx context.Context) ([]*tg.WalletHolderDC, error)` | GetBackupHolderDcs lists the DCs holding encrypted wallet-backup shares. |
 | `GetExistingWalletBalance` | `GetExistingWalletBalance(ctx context.Context) (*tg.WalletExistingBalance, error)` | GetExistingWalletBalance checks whether the logged-in user already owns a TON balance on an external wallet, returning the URL to import it. |
+| `GetGaslessInfo` | `GetGaslessInfo(ctx context.Context) (tg.UpdatesClass, error)` | GetGaslessInfo fetches the current gasless-transfer parameters. |
+| `GetProofChallenge` | `GetProofChallenge(ctx context.Context) (*tg.WalletProofChallenge, error)` | GetProofChallenge fetches the challenge to sign when a wallet operation demands proof of ownership. |
 | `GetWalletNFTs` | `GetWalletNFTs(ctx context.Context, offset string, limit int) (*WalletNFTs, error)` | GetWalletNFTs lists the NFTs held by the wallet. |
 | `GetWalletState` | `GetWalletState(ctx context.Context) (*tg.WalletState, error)` | GetWalletState returns the TON wallet state of the logged-in user: address, balance, and backup capability. |
 | `GetWalletTransactions` | `GetWalletTransactions(ctx context.Context, inbound, outbound bool, offset string, limit int) (*WalletTransactions, error)` | GetWalletTransactions lists the wallet's transaction history. |
 | `GetWalletTransactionsByIDs` | `GetWalletTransactionsByIDs(ctx context.Context, ids []string) ([]*tg.WalletTransaction, error)` | GetWalletTransactionsByIDs fetches specific wallet transactions by their identifiers. |
 | `GetWalletTransactionsByMessageHash` | `GetWalletTransactionsByMessageHash(ctx context.Context, hashes []string) ([]*tg.WalletTransaction, error)` | GetWalletTransactionsByMessageHash fetches wallet transactions referenced by external message hashes. |
 | `GetWalletUserAddresses` | `GetWalletUserAddresses(ctx context.Context, userIDs []int64, addresses []string, force bool) ([]*tg.WalletUserAddress, error)` | GetWalletUserAddresses resolves wallet addresses for users, or users for addresses. |
+| `ReplaceWallet` | `ReplaceWallet(ctx context.Context, wallet tg.InputWalletReplacementClass, password string) (*tg.WalletState, error)` | ReplaceWallet replaces the wallet with a new one (for example when importing an external wallet). |
 | `SendWalletTransfer` | `SendWalletTransfer(ctx context.Context, userID int64, dataNormal, dataGasless []byte) (error)` | SendWalletTransfer submits a signed TON transfer to the wallet. |
+| `TonConnectClaimRequest` | `TonConnectClaimRequest(ctx context.Context, sessionID int64, msgID int32, appRequestID string, challengeAnswer []byte, declined bool) (error)` | TonConnectClaimRequest claims a dApp request for answering; declined rejects it instead. |
+| `TonConnectCloseSession` | `TonConnectCloseSession(ctx context.Context, sessionID int64, body []byte) (error)` | TonConnectCloseSession closes a session, optionally sending a protocol goodbye body. |
+| `TonConnectCreateSession` | `TonConnectCreateSession(ctx context.Context, dappClientID, manifestURL string) (*tg.TonConnectSession, error)` | TonConnectCreateSession opens a Ton Connect session for a dApp, identified by its client id and manifest URL. |
+| `TonConnectGetPending` | `TonConnectGetPending(ctx context.Context, dappClientID string, sessionID int64) (*tg.WalletTonConnectPending, error)` | TonConnectGetPending lists pending dApp requests, optionally filtered by dApp or session. |
+| `TonConnectGetSessions` | `TonConnectGetSessions(ctx context.Context) ([]*tg.TonConnectSession, error)` | TonConnectGetSessions lists the active Ton Connect sessions. |
+| `TonConnectNextEventID` | `TonConnectNextEventID(ctx context.Context, sessionID int64) (*tg.TonConnectNextEventID, error)` | TonConnectNextEventID returns the next event id to observe for a session. |
+| `TonConnectRegisterKey` | `TonConnectRegisterKey(ctx context.Context, sessionID int64, clientID string) (*tg.WalletTonConnectChallenge, error)` | TonConnectRegisterKey registers a signing key with a session; the returned challenge must be signed by that key for the connect result. |
+| `TonConnectSubmitConnectResult` | `TonConnectSubmitConnectResult(ctx context.Context, sessionID int64, challengeAnswer, body []byte, traceID string, submitErr bool) (error)` | TonConnectSubmitConnectResult completes a connect with the signed challenge answer and the protocol body; submitErr reports a dApp-side failure instead. |
+| `TonConnectSubmitResponse` | `TonConnectSubmitResponse(ctx context.Context, sessionID int64, msgID int32, body []byte, traceID string) (error)` | TonConnectSubmitResponse answers a claimed request with the protocol body. |
 
 ## Bound methods by type
 
@@ -636,5 +771,5 @@ Optional parameters live in `telegram/params` structs passed as trailing variadi
 (for example `&params.SendMessage{ReplyToMessageID: 42}`); there are no `With*` helpers.
 
 ```
-AnswerCallback, AnswerInlineQueryOption, AnswerPreCheckout, AnswerShipping, BuyGift, CopyMessage, DeleteMessages, Download, EditCaption, EditInlineOpts, EditMessage, EditPrivacy, Entity, ForwardMessages, GetGifts, GetPaymentFormOption, GetStarsTransactionsOption, GiftPurchaseOffer, GiftSend, InlineQuery, KeyboardButton, PinMessage, ProgressInfo, React, SendAnimation, SendAudio, SendChecklist, SendContact, SendDice, SendDiceOption, SendDocument, SendGame, SendInlineBotResult, SendInlineBotResultOption, SendLocation, SendMediaGroup, SendMessage, SendPaidReactionOption, SendPaymentFormOption, SendPhoto, SendPoll, SendReactionOption, SendSticker, SendVenue, SendVideo, SendVideoNote, SendVoice, SendWidget, StoryCopy, StoryForward
+AnswerCallback, AnswerInlineQueryOption, AnswerPreCheckout, AnswerShipping, BuyGift, CopyMessage, DeleteMessages, Download, EditCaption, EditInlineOpts, EditMessage, EditPrivacy, Entity, ForwardMessages, GetGifts, GetPaymentFormOption, GetStarsTransactionsOption, GiftPurchaseOffer, GiftSend, InlineQuery, KeyboardButton, Pay, PinMessage, ProgressInfo, React, SendAnimation, SendAudio, SendChecklist, SendContact, SendDice, SendDiceOption, SendDocument, SendGame, SendInlineBotResult, SendInlineBotResultOption, SendLocation, SendMediaGroup, SendMessage, SendPaidReactionOption, SendPaymentFormOption, SendPhoto, SendPoll, SendReactionOption, SendSticker, SendVenue, SendVideo, SendVideoNote, SendVoice, SendWidget, StoryCopy, StoryForward, WebView
 ```

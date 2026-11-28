@@ -8,6 +8,7 @@ import (
 	"github.com/mtgo-labs/mtgo/telegram/params"
 	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
+	"time"
 )
 
 func AddChatMember[T PeerInput, C Caller](c C, chat T, userID int64) error {
@@ -17,6 +18,15 @@ func AddChatMember[T PeerInput, C Caller](c C, chat T, userID int64) error {
 		return err
 	}
 	return client.AddChatMember(ctx, chatID, userID)
+}
+
+func AddChatMembers[T PeerInput, C Caller](c C, chat T, userIDs []int64, forwardLimit int) ([]*types.FailedToAddMember, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.AddChatMembers(ctx, chatID, userIDs, forwardLimit)
 }
 
 func AddChecklistTasks[T PeerInput, C Caller](c C, chat T, messageID int32, tasks []*tg.TodoItem) error {
@@ -37,6 +47,15 @@ func AddContact[T PeerInput, C Caller](c C, user T, firstName string, lastName s
 	return client.AddContact(ctx, userID, firstName, lastName, phone, share)
 }
 
+func AddPollOption[T PeerInput, C Caller](c C, chat T, messageID int32, option *types.InputPollOption) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.AddPollOption(ctx, chatID, messageID, option)
+}
+
 func ApplyBoost[T PeerInput, C Caller](c C, chat T, opts ...*telegram.ApplyBoostOption) ([]*tg.MyBoost, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -46,6 +65,15 @@ func ApplyBoost[T PeerInput, C Caller](c C, chat T, opts ...*telegram.ApplyBoost
 	return client.ApplyBoost(ctx, chatID, opts...)
 }
 
+func ApproveAllChatJoinRequests[T PeerInput, C Caller](c C, chat T, inviteLink string) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.ApproveAllChatJoinRequests(ctx, chatID, inviteLink)
+}
+
 func ApproveChatJoinRequest[T PeerInput, C Caller](c C, chat T, userID int64) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -53,6 +81,15 @@ func ApproveChatJoinRequest[T PeerInput, C Caller](c C, chat T, userID int64) er
 		return err
 	}
 	return client.ApproveChatJoinRequest(ctx, chatID, userID)
+}
+
+func ApproveSuggestedPost[T PeerInput, C Caller](c C, chat T, messageID int32, scheduleDate *int32) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.ApproveSuggestedPost(ctx, chatID, messageID, scheduleDate)
 }
 
 func ArchiveChat[T PeerInput, C Caller](c C, chat T) error {
@@ -89,6 +126,15 @@ func CancelStarsSubscriptionByBot[T PeerInput, C Caller](c C, user T, chargeID s
 		return err
 	}
 	return client.CancelStarsSubscriptionByBot(ctx, userID, chargeID, restore)
+}
+
+func CheckUsername[T PeerInput, C Caller](c C, chat T, username string) (bool, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return false, err
+	}
+	return client.CheckUsername(ctx, chatID, username)
 }
 
 func CloseForumTopic[T PeerInput, C Caller](c C, chat T, topicID int32) error {
@@ -154,6 +200,15 @@ func CreateStickerSet[T PeerInput, C Caller](c C, user T, title string, shortNam
 	return client.CreateStickerSet(ctx, userID, title, shortName, stickers, opts...)
 }
 
+func DeclineAllChatJoinRequests[T PeerInput, C Caller](c C, chat T, inviteLink string) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.DeclineAllChatJoinRequests(ctx, chatID, inviteLink)
+}
+
 func DeclineChatJoinRequest[T PeerInput, C Caller](c C, chat T, userID int64) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -163,6 +218,33 @@ func DeclineChatJoinRequest[T PeerInput, C Caller](c C, chat T, userID int64) er
 	return client.DeclineChatJoinRequest(ctx, chatID, userID)
 }
 
+func DeclineSuggestedPost[T PeerInput, C Caller](c C, chat T, messageID int32, comment string) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.DeclineSuggestedPost(ctx, chatID, messageID, comment)
+}
+
+func DeleteAlbum[T PeerInput, C Caller](c C, chat T, albumID int64) (bool, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return false, err
+	}
+	return client.DeleteAlbum(ctx, chatID, albumID)
+}
+
+func DeleteAllMessageReactions[T PeerInput, C Caller](c C, chat T, userID int64, actorChatID int64) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.DeleteAllMessageReactions(ctx, chatID, userID, actorChatID)
+}
+
 func DeleteChat[T PeerInput, C Caller](c C, chat T) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -170,6 +252,15 @@ func DeleteChat[T PeerInput, C Caller](c C, chat T) error {
 		return err
 	}
 	return client.DeleteChat(ctx, chatID)
+}
+
+func DeleteChatAdminInviteLinks[T PeerInput, C Caller](c C, chat T, adminID int64) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.DeleteChatAdminInviteLinks(ctx, chatID, adminID)
 }
 
 func DeleteChatHistory[T PeerInput, C Caller](c C, chat T, maxID int32, revoke bool) (int, error) {
@@ -199,6 +290,24 @@ func DeleteChatPhoto[T PeerInput, C Caller](c C, chat T) error {
 	return client.DeleteChatPhoto(ctx, chatID)
 }
 
+func DeleteDirectMessagesChatTopicHistory[T PeerInput, C Caller](c C, chat T, topicID int64, maxID int32, minDate *time.Time, maxDate *time.Time) (int, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return 0, err
+	}
+	return client.DeleteDirectMessagesChatTopicHistory(ctx, chatID, topicID, maxID, minDate, maxDate)
+}
+
+func DeleteEphemeralMessage[T PeerInput, C Caller](c C, chat T, receiverUserID int64, ephemeralMessageID int32) (bool, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return false, err
+	}
+	return client.DeleteEphemeralMessage(ctx, chatID, receiverUserID, ephemeralMessageID)
+}
+
 func DeleteForumTopic[T PeerInput, C Caller](c C, chat T, topicID int32) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -217,6 +326,15 @@ func DeleteGiftCollection[T PeerInput, C Caller](c C, chat T, collectionID int32
 	return client.DeleteGiftCollection(ctx, chatID, collectionID)
 }
 
+func DeleteMessageReaction[T PeerInput, C Caller](c C, chat T, messageID int32, userID int64, actorChatID int64) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.DeleteMessageReaction(ctx, chatID, messageID, userID, actorChatID)
+}
+
 func DeleteMessages[T PeerInput, C Caller](c C, chat T, messageIDs []int32, opts ...*params.DeleteMessages) (int, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -224,6 +342,15 @@ func DeleteMessages[T PeerInput, C Caller](c C, chat T, messageIDs []int32, opts
 		return 0, err
 	}
 	return client.DeleteMessages(ctx, chatID, messageIDs, opts...)
+}
+
+func DeletePollOption[T PeerInput, C Caller](c C, chat T, messageID int32, option string) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.DeletePollOption(ctx, chatID, messageID, option)
 }
 
 func DeleteStories[T PeerInput, C Caller](c C, chat T, storyIDs []int32) error {
@@ -235,6 +362,15 @@ func DeleteStories[T PeerInput, C Caller](c C, chat T, storyIDs []int32) error {
 	return client.DeleteStories(ctx, chatID, storyIDs)
 }
 
+func DeleteUserHistory[T PeerInput, C Caller](c C, chat T, userID int64) (bool, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return false, err
+	}
+	return client.DeleteUserHistory(ctx, chatID, userID)
+}
+
 func EditChatInviteLink[T PeerInput, C Caller](c C, chat T, link string, opts ...*telegram.InviteLinkOption) (*types.ChatInviteLink, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -242,6 +378,42 @@ func EditChatInviteLink[T PeerInput, C Caller](c C, chat T, link string, opts ..
 		return nil, err
 	}
 	return client.EditChatInviteLink(ctx, chatID, link, opts...)
+}
+
+func EditEphemeralMessageCaption[T PeerInput, C Caller](c C, chat T, receiverUserID int64, ephemeralMessageID int32, caption string, opts ...*params.EditMessage) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.EditEphemeralMessageCaption(ctx, chatID, receiverUserID, ephemeralMessageID, caption, opts...)
+}
+
+func EditEphemeralMessageMedia[T PeerInput, C Caller](c C, chat T, receiverUserID int64, ephemeralMessageID int32, media tg.InputMediaClass, opts ...*params.EditMessage) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.EditEphemeralMessageMedia(ctx, chatID, receiverUserID, ephemeralMessageID, media, opts...)
+}
+
+func EditEphemeralMessageReplyMarkup[T PeerInput, C Caller](c C, chat T, receiverUserID int64, ephemeralMessageID int32, replyMarkup tg.ReplyMarkupClass) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.EditEphemeralMessageReplyMarkup(ctx, chatID, receiverUserID, ephemeralMessageID, replyMarkup)
+}
+
+func EditEphemeralMessageText[T PeerInput, C Caller](c C, chat T, receiverUserID int64, ephemeralMessageID int32, text string, opts ...*params.EditMessage) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.EditEphemeralMessageText(ctx, chatID, receiverUserID, ephemeralMessageID, text, opts...)
 }
 
 func EditForumTopic[T PeerInput, C Caller](c C, chat T, topicID int32, title *string, iconEmojiID *int64) error {
@@ -269,6 +441,15 @@ func EditMessageCaption[T PeerInput, C Caller](c C, chat T, messageID int32, cap
 		return nil, err
 	}
 	return client.EditMessageCaption(ctx, chatID, messageID, caption, opts...)
+}
+
+func EditMessageChecklist[T PeerInput, C Caller](c C, chat T, messageID int32, checklist *types.InputChecklist, opts ...*params.EditMessage) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.EditMessageChecklist(ctx, chatID, messageID, checklist, opts...)
 }
 
 func EditMessageMedia[T PeerInput, C Caller](c C, chat T, messageID int32, media tg.InputMediaClass, opts ...*params.EditMessage) (*types.Message, error) {
@@ -379,6 +560,24 @@ func GetActiveCall[T PeerInput, C Caller](c C, chat T) (tg.InputGroupCallClass, 
 	return client.GetActiveCall(ctx, chatID)
 }
 
+func GetAlbumStories[T PeerInput, C Caller](c C, chat T, albumID int64, offset int, limit int) ([]*types.Story, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetAlbumStories(ctx, chatID, albumID, offset, limit)
+}
+
+func GetAlbums[T PeerInput, C Caller](c C, chat T, hash int64) ([]*tg.StoryAlbum, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetAlbums(ctx, chatID, hash)
+}
+
 func GetArchivedStories[T PeerInput, C Caller](c C, chat T, offsetID int32, limit int) ([]*types.Story, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -406,6 +605,15 @@ func GetBotUserMenuButton[T PeerInput, C Caller](c C, user T) (tg.BotMenuButtonC
 	return client.GetBotUserMenuButton(ctx, userID)
 }
 
+func GetCallMembers[T PeerInput, C Caller](c C, chat T, limit int) ([]*types.GroupCallMember, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetCallMembers(ctx, chatID, limit)
+}
+
 func GetChat[T PeerInput, C Caller](c C, chat T) (*types.Chat, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -424,6 +632,24 @@ func GetChatAdminInviteLinks[T PeerInput, C Caller](c C, chat T, adminID int64, 
 	return client.GetChatAdminInviteLinks(ctx, chatID, adminID, limit)
 }
 
+func GetChatAdminInviteLinksCount[T PeerInput, C Caller](c C, chat T, adminID int64, revoked bool) (int32, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return 0, err
+	}
+	return client.GetChatAdminInviteLinksCount(ctx, chatID, adminID, revoked)
+}
+
+func GetChatAdminsWithInviteLinks[T PeerInput, C Caller](c C, chat T) ([]*types.ChatAdminWithInviteLinks, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetChatAdminsWithInviteLinks(ctx, chatID)
+}
+
 func GetChatBoosts[T PeerInput, C Caller](c C, chat T, offset string, limit int, giftsOnly bool) (*telegram.ChatBoosts, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -440,6 +666,24 @@ func GetChatEventLog[T PeerInput, C Caller](c C, chat T, query string, limit int
 		return nil, err
 	}
 	return client.GetChatEventLog(ctx, chatID, query, limit)
+}
+
+func GetChatGifts[T PeerInput, C Caller](c C, chat T, opts ...*params.GetGifts) ([]*types.Gift, string, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, "", err
+	}
+	return client.GetChatGifts(ctx, chatID, opts...)
+}
+
+func GetChatGiftsCount[T PeerInput, C Caller](c C, chat T) (int32, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return 0, err
+	}
+	return client.GetChatGiftsCount(ctx, chatID)
 }
 
 func GetChatHistory[T PeerInput, C Caller](c C, chat T, limit int, offsetID int32) ([]*types.Message, error) {
@@ -476,6 +720,24 @@ func GetChatInviteLinkJoiners[T PeerInput, C Caller](c C, chat T, link string, l
 		return nil, err
 	}
 	return client.GetChatInviteLinkJoiners(ctx, chatID, link, limit)
+}
+
+func GetChatInviteLinkJoinersCount[T PeerInput, C Caller](c C, chat T, inviteLink string) (int32, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return 0, err
+	}
+	return client.GetChatInviteLinkJoinersCount(ctx, chatID, inviteLink)
+}
+
+func GetChatJoinRequests[T PeerInput, C Caller](c C, chat T, limit int, query string) ([]*types.ChatJoinRequest, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetChatJoinRequests(ctx, chatID, limit, query)
 }
 
 func GetChatMember[T PeerInput, C Caller](c C, chat T, userID int64) (*types.ChatMember, error) {
@@ -532,6 +794,15 @@ func GetChatOnlineCount[T PeerInput, C Caller](c C, chat T) (int, error) {
 	return client.GetChatOnlineCount(ctx, chatID)
 }
 
+func GetChatSettings[T PeerInput, C Caller](c C, chat T) (*types.ChatSettings, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetChatSettings(ctx, chatID)
+}
+
 func GetChatStories[T PeerInput, C Caller](c C, chat T) ([]*types.Story, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -548,6 +819,33 @@ func GetCommonChats[T PeerInput, C Caller](c C, user T, limit int) ([]*types.Cha
 		return nil, err
 	}
 	return client.GetCommonChats(ctx, userID, limit)
+}
+
+func GetDirectMessagesChatTopicHistory[T PeerInput, C Caller](c C, chat T, topicID int64, limit int, offset int, offsetID int32, offsetDate int32, minID int32, maxID int32, reverse bool) ([]*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetDirectMessagesChatTopicHistory(ctx, chatID, topicID, limit, offset, offsetID, offsetDate, minID, maxID, reverse)
+}
+
+func GetDirectMessagesTopics[T PeerInput, C Caller](c C, chat T, limit int, excludePinned bool) ([]*types.DirectMessagesTopic, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetDirectMessagesTopics(ctx, chatID, limit, excludePinned)
+}
+
+func GetDirectMessagesTopicsByID[T PeerInput, C Caller](c C, chat T, topicIDs []int64) ([]*types.DirectMessagesTopic, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetDirectMessagesTopicsByID(ctx, chatID, topicIDs)
 }
 
 func GetDiscussionMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*types.Message, error) {
@@ -584,6 +882,15 @@ func GetForumTopics[T PeerInput, C Caller](c C, chat T, query string, limit int,
 		return nil, err
 	}
 	return client.GetForumTopics(ctx, chatID, query, limit, offsetDate, offsetTopic)
+}
+
+func GetForumTopicsByID[T PeerInput, C Caller](c C, chat T, topicIDs []int32) ([]*types.ForumTopic, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetForumTopicsByID(ctx, chatID, topicIDs)
 }
 
 func GetFullChannel[T PeerInput, C Caller](c C, chat T) (*types.Chat, error) {
@@ -629,6 +936,15 @@ func GetInlineBotResults[T PeerInput, C Caller](c C, bot int64, chat T, query st
 		return nil, err
 	}
 	return client.GetInlineBotResults(ctx, bot, chatID, query, offset)
+}
+
+func GetMainWebApp[T PeerInput, C Caller](c C, chat T, botUserID int64, opts ...*params.WebView) (string, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return "", err
+	}
+	return client.GetMainWebApp(ctx, chatID, botUserID, opts...)
 }
 
 func GetMediaGroup[T PeerInput, C Caller](c C, chat T, messageID int32) ([]*types.Message, error) {
@@ -694,6 +1010,15 @@ func GetProfilePhotos[T PeerInput, C Caller](c C, user T, opts ...*telegram.GetP
 	return client.GetProfilePhotos(ctx, userID, opts...)
 }
 
+func GetProfilePhotosCount[T PeerInput, C Caller](c C, user T) (int32, error) {
+	client, ctx := extractClient(c)
+	userID, err := resolveID[T](ctx, client, user)
+	if err != nil {
+		return 0, err
+	}
+	return client.GetProfilePhotosCount(ctx, userID)
+}
+
 func GetRichMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*tg.RichMessage, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -701,6 +1026,24 @@ func GetRichMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*tg.Ri
 		return nil, err
 	}
 	return client.GetRichMessage(ctx, chatID, messageID)
+}
+
+func GetSavedMusic[T PeerInput, C Caller](c C, user T, offset int32, limit int32) ([]tg.DocumentClass, int32, error) {
+	client, ctx := extractClient(c)
+	userID, err := resolveID[T](ctx, client, user)
+	if err != nil {
+		return nil, 0, err
+	}
+	return client.GetSavedMusic(ctx, userID, offset, limit)
+}
+
+func GetSavedMusicCount[T PeerInput, C Caller](c C, user T) (int32, error) {
+	client, ctx := extractClient(c)
+	userID, err := resolveID[T](ctx, client, user)
+	if err != nil {
+		return 0, err
+	}
+	return client.GetSavedMusicCount(ctx, userID)
 }
 
 func GetScheduledMessages[T PeerInput, C Caller](c C, chat T, messageIDs []int32) ([]*types.Message, error) {
@@ -820,6 +1163,24 @@ func GetUserBoosts[T PeerInput, C Caller](c C, chat T, userID int64) ([]*tg.Boos
 	return client.GetUserBoosts(ctx, chatID, userID)
 }
 
+func GetUserPersonalChatMessages[T PeerInput, C Caller](c C, user T, limit int, minID int32, maxID int32) ([]*types.Message, error) {
+	client, ctx := extractClient(c)
+	userID, err := resolveID[T](ctx, client, user)
+	if err != nil {
+		return nil, err
+	}
+	return client.GetUserPersonalChatMessages(ctx, userID, limit, minID, maxID)
+}
+
+func GetWebAppLinkURL[T PeerInput, C Caller](c C, chat T, botUserID int64, webAppShortName string, allowWriteAccess bool, opts ...*params.WebView) (string, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return "", err
+	}
+	return client.GetWebAppLinkURL(ctx, chatID, botUserID, webAppShortName, allowWriteAccess, opts...)
+}
+
 func GetWidgetPublicData[T PeerInput, C Caller](c C, chat T, messageID int32, hash int64) (*telegram.WidgetPublicData, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -827,6 +1188,15 @@ func GetWidgetPublicData[T PeerInput, C Caller](c C, chat T, messageID int32, ha
 		return nil, err
 	}
 	return client.GetWidgetPublicData(ctx, chatID, messageID, hash)
+}
+
+func HideGeneralForumTopic[T PeerInput, C Caller](c C, chat T) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.HideGeneralForumTopic(ctx, chatID)
 }
 
 func IncludeChat[T PeerInput, C Caller](c C, folderID int32, chat T) error {
@@ -892,6 +1262,24 @@ func NewCallReader[T PeerInput, C Caller](c C, chat T) (*telegram.CallReader, er
 	return client.NewCallReader(ctx, chatID)
 }
 
+func OpenWebApp[T PeerInput, C Caller](c C, chat T, botUserID int64, url string, opts ...*params.WebView) (string, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return "", err
+	}
+	return client.OpenWebApp(ctx, chatID, botUserID, url, opts...)
+}
+
+func PayMessage[T PeerInput, C Caller](c C, chat T, messageID int32, opts ...*params.Pay) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.PayMessage(ctx, chatID, messageID, opts...)
+}
+
 func PinChatInFolder[T PeerInput, C Caller](c C, folderID int32, chat T) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -910,6 +1298,15 @@ func PinChatStories[T PeerInput, C Caller](c C, chat T, storyIDs []int32) error 
 	return client.PinChatStories(ctx, chatID, storyIDs)
 }
 
+func PinForumTopic[T PeerInput, C Caller](c C, chat T, topicID int32) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.PinForumTopic(ctx, chatID, topicID)
+}
+
 func PinMessage[T PeerInput, C Caller](c C, chat T, messageID int32, opts ...*params.PinMessage) (*types.Message, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -917,6 +1314,15 @@ func PinMessage[T PeerInput, C Caller](c C, chat T, messageID int32, opts ...*pa
 		return nil, err
 	}
 	return client.PinMessage(ctx, chatID, messageID, opts...)
+}
+
+func ProcessChatHasProtectedContentDisableRequest[T PeerInput, C Caller](c C, chat T, requestMessageID int32, approve bool) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.ProcessChatHasProtectedContentDisableRequest(ctx, chatID, requestMessageID, approve)
 }
 
 func PromoteChatMember[T PeerInput, C Caller](c C, chat T, userID int64, adminRights *tg.ChatAdminRights) error {
@@ -1108,6 +1514,15 @@ func SendChatAction[T PeerInput, C Caller](c C, chat T, action tg.SendMessageAct
 	return client.SendChatAction(ctx, chatID, action)
 }
 
+func SendChecklist[T PeerInput, C Caller](c C, chat T, checklist *types.InputChecklist, opts ...*params.SendChecklist) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.SendChecklist(ctx, chatID, checklist, opts...)
+}
+
 func SendContact[T PeerInput, C Caller](c C, chat T, phoneNumber string, firstName string, lastName string, opts ...*params.SendContact) (*types.Message, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1223,6 +1638,15 @@ func SendMessageDraft[T PeerInput, C Caller](c C, chat T, text string, opts ...*
 		return nil, err
 	}
 	return client.SendMessageDraft(ctx, chatID, text, opts...)
+}
+
+func SendPaidMedia[T PeerInput, C Caller](c C, chat T, starsAmount int64, media []telegram.PaidMediaItem, caption string, payload string, opts ...*params.SendMessage) (*types.Message, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.SendPaidMedia(ctx, chatID, starsAmount, media, caption, payload, opts...)
 }
 
 func SendPaidReaction[T PeerInput, C Caller](c C, chat T, messageID int32, amount int64, opts ...*params.SendPaidReactionOption) error {
@@ -1414,6 +1838,15 @@ func SetChatDescription[T PeerInput, C Caller](c C, chat T, about string) error 
 	return client.SetChatDescription(ctx, chatID, about)
 }
 
+func SetChatDirectMessagesGroup[T PeerInput, C Caller](c C, chat T, paidMessageStarCount int64, isEnabled *bool) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.SetChatDirectMessagesGroup(ctx, chatID, paidMessageStarCount, isEnabled)
+}
+
 func SetChatEmojiStatus[T PeerInput, C Caller](c C, chat T, customEmojiID int64) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1421,6 +1854,15 @@ func SetChatEmojiStatus[T PeerInput, C Caller](c C, chat T, customEmojiID int64)
 		return err
 	}
 	return client.SetChatEmojiStatus(ctx, chatID, customEmojiID)
+}
+
+func SetChatMemberTag[T PeerInput, C Caller](c C, chat T, userID int64, tag string) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.SetChatMemberTag(ctx, chatID, userID, tag)
 }
 
 func SetChatMenuButton[T PeerInput, C Caller](c C, user T, button tg.BotMenuButtonClass) error {
@@ -1459,6 +1901,15 @@ func SetChatPhoto[T PeerInput, C Caller](c C, chat T, photo tg.InputChatPhotoCla
 	return client.SetChatPhoto(ctx, chatID, photo)
 }
 
+func SetChatProtectedContent[T PeerInput, C Caller](c C, chat T, enabled bool) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.SetChatProtectedContent(ctx, chatID, enabled)
+}
+
 func SetChatTTL[T PeerInput, C Caller](c C, chat T, ttl int) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1495,6 +1946,15 @@ func SetContactNote[T PeerInput, C Caller](c C, user T, note string) error {
 	return client.SetContactNote(ctx, userID, note)
 }
 
+func SetDirectMessagesChatTopicIsMarkedAsUnread[T PeerInput, C Caller](c C, chat T, topicID int64, unread bool) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.SetDirectMessagesChatTopicIsMarkedAsUnread(ctx, chatID, topicID, unread)
+}
+
 func SetGameScore[T PeerInput, C Caller](c C, chat T, messageID int64, userID int64, score int, force bool) (*types.Message, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1511,6 +1971,15 @@ func SetGiftChatNotifications[T PeerInput, C Caller](c C, chat T, enabled bool) 
 		return err
 	}
 	return client.SetGiftChatNotifications(ctx, chatID, enabled)
+}
+
+func SetMainProfileTab[T PeerInput, C Caller](c C, chat T, tab tg.ProfileTabClass) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.SetMainProfileTab(ctx, chatID, tab)
 }
 
 func SetProtectedContent[T PeerInput, C Caller](c C, chat T, enabled bool) error {
@@ -1549,6 +2018,15 @@ func StartBot[T PeerInput, C Caller](c C, botID int64, chat T, startParam string
 	return client.StartBot(ctx, botID, chatID, startParam)
 }
 
+func StartLiveStory[T PeerInput, C Caller](c C, chat T, opts ...*telegram.StartLiveStoryOption) (*types.Story, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.StartLiveStory(ctx, chatID, opts...)
+}
+
 func StartMessageDraft[T PeerInput, C Caller](c C, chat T, opts ...*telegram.DraftOpts) (*telegram.MessageDraft, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1585,6 +2063,15 @@ func StopPoll[T PeerInput, C Caller](c C, chat T, messageID int32) error {
 	return client.StopPoll(ctx, chatID, messageID)
 }
 
+func SuggestBirthday[T PeerInput, C Caller](c C, user T, birthday types.Birthday) error {
+	client, ctx := extractClient(c)
+	userID, err := resolveID[T](ctx, client, user)
+	if err != nil {
+		return err
+	}
+	return client.SuggestBirthday(ctx, userID, birthday)
+}
+
 func SummarizeMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*tg.TextWithEntities, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1592,6 +2079,24 @@ func SummarizeMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*tg.
 		return nil, err
 	}
 	return client.SummarizeMessage(ctx, chatID, messageID)
+}
+
+func ToggleForumTopics[T PeerInput, C Caller](c C, chat T, enabled bool, hasTabs bool, hasSidebar bool) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.ToggleForumTopics(ctx, chatID, enabled, hasTabs, hasSidebar)
+}
+
+func ToggleJoinToSend[T PeerInput, C Caller](c C, chat T, enabled bool) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.ToggleJoinToSend(ctx, chatID, enabled)
 }
 
 func ToggleStoriesHidden[T PeerInput, C Caller](c C, chat T, hidden bool) error {
@@ -1648,6 +2153,15 @@ func UnblockUser[T PeerInput, C Caller](c C, user T) error {
 	return client.UnblockUser(ctx, userID)
 }
 
+func UnhideGeneralForumTopic[T PeerInput, C Caller](c C, chat T) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.UnhideGeneralForumTopic(ctx, chatID)
+}
+
 func UnmuteChat[T PeerInput, C Caller](c C, chat T) error {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1655,6 +2169,24 @@ func UnmuteChat[T PeerInput, C Caller](c C, chat T) error {
 		return err
 	}
 	return client.UnmuteChat(ctx, chatID)
+}
+
+func UnpinAllForumTopicMessages[T PeerInput, C Caller](c C, chat T, topicID int32) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.UnpinAllForumTopicMessages(ctx, chatID, topicID)
+}
+
+func UnpinAllGeneralForumTopicMessages[T PeerInput, C Caller](c C, chat T) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.UnpinAllGeneralForumTopicMessages(ctx, chatID)
 }
 
 func UnpinAllMessages[T PeerInput, C Caller](c C, chat T) (int, error) {
@@ -1666,6 +2198,15 @@ func UnpinAllMessages[T PeerInput, C Caller](c C, chat T) (int, error) {
 	return client.UnpinAllMessages(ctx, chatID)
 }
 
+func UnpinForumTopic[T PeerInput, C Caller](c C, chat T, topicID int32) error {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return err
+	}
+	return client.UnpinForumTopic(ctx, chatID, topicID)
+}
+
 func UnpinMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*types.Message, error) {
 	client, ctx := extractClient(c)
 	chatID, err := resolveID[T](ctx, client, chat)
@@ -1673,6 +2214,15 @@ func UnpinMessage[T PeerInput, C Caller](c C, chat T, messageID int32) (*types.M
 		return nil, err
 	}
 	return client.UnpinMessage(ctx, chatID, messageID)
+}
+
+func UpdateAlbum[T PeerInput, C Caller](c C, chat T, albumID int64, opts ...*telegram.UpdateAlbumOption) (*tg.StoryAlbum, error) {
+	client, ctx := extractClient(c)
+	chatID, err := resolveID[T](ctx, client, chat)
+	if err != nil {
+		return nil, err
+	}
+	return client.UpdateAlbum(ctx, chatID, albumID, opts...)
 }
 
 func UpdateGiftCollection[T PeerInput, C Caller](c C, chat T, collectionID int32, title string, remove []tg.InputSavedStarGiftClass, add []tg.InputSavedStarGiftClass, order []tg.InputSavedStarGiftClass) (*tg.StarGiftCollection, error) {
