@@ -190,6 +190,11 @@ type Config struct {
 	// the account has two-factor authentication enabled. If nil,
 	// TerminalPasswordFunc (stdin prompt) is used.
 	PasswordFunc PasswordFunc
+	// PasswordSecretFunc returns the 2FA password during phone login in
+	// locked memory (LockedBuffer), so it never has to become a Go string.
+	// When set it takes precedence over PasswordFunc; TerminalPasswordSecretFunc
+	// reads it from stdin.
+	PasswordSecretFunc PasswordSecretFunc
 	// RecaptchaSolver automatically handles RECAPTCHA_CHECK challenges raised
 	// by auth.sendCode. If nil, the original Telegram RPC error is returned.
 	RecaptchaSolver RecaptchaSolver

@@ -431,6 +431,9 @@ func (c *Config) mergeConfig(src *Config) {
 	if src.PasswordFunc != nil {
 		c.PasswordFunc = src.PasswordFunc
 	}
+	if src.PasswordSecretFunc != nil {
+		c.PasswordSecretFunc = src.PasswordSecretFunc
+	}
 	if src.RecaptchaSolver != nil {
 		c.RecaptchaSolver = src.RecaptchaSolver
 	}
