@@ -5,17 +5,34 @@ import (
 	"crypto/sha256"
 	"crypto/sha512"
 	"fmt"
+	"io"
 	"math/big"
+	"runtime"
 
 	"golang.org/x/crypto/pbkdf2"
 )
 
-func sha256sum(data ...[]byte) []byte {
+// secretSum is SHA-256 over the concatenated inputs. The digest is reset
+// after summing so the absorbed bytes do not stay in its state.
+func secretSum(data ...[]byte) []byte {
 	h := sha256.New()
 	for _, d := range data {
 		h.Write(d)
 	}
-	return h.Sum(nil)
+	out := h.Sum(nil)
+	h.Reset()
+	return out
+}
+
+// wipe zeroes every slice. Values derived from a password are wiped as soon
+// as they are no longer needed, so a password hash — which for SRP is
+// password-equivalent — does not linger in memory until the garbage collector
+// gets to it. big.Int values cannot be wiped this way.
+func wipe(slices ...[]byte) {
+	for _, s := range slices {
+		clear(s)
+		runtime.KeepAlive(s)
+	}
 }
 
 func xorBytes(a, b []byte) []byte {
@@ -48,13 +65,28 @@ func pad256(n *big.Int) []byte {
 // that may invoke it multiple times with the same password and salts (e.g.
 // retry scenarios) should cache the result rather than recomputing it.
 //
+// A Go string cannot be wiped. Callers who keep the password out of one
+// should use ComputePasswordHashBytes.
+//
 // See https://core.telegram.org/api/srp#checking-the-password-with-srp.
 func ComputePasswordHash(password string, salt1, salt2 []byte) []byte {
+	// The conversion copies; only the copy can be wiped.
 	pw := []byte(password)
-	hash1 := sha256sum(salt1, pw, salt1)
-	hash2 := sha256sum(salt2, hash1, salt2)
+	defer wipe(pw)
+	return ComputePasswordHashBytes(pw, salt1, salt2)
+}
+
+// ComputePasswordHashBytes is ComputePasswordHash for a password held in
+// bytes (see securemem), which never has to become a Go string. password is
+// used in place and left untouched.
+func ComputePasswordHashBytes(password, salt1, salt2 []byte) []byte {
+	hash1 := secretSum(salt1, password, salt1)
+	defer wipe(hash1)
+	hash2 := secretSum(salt2, hash1, salt2)
+	defer wipe(hash2)
 	hash3 := pbkdf2.Key(hash2, salt1, 100000, 64, sha512.New)
-	return sha256sum(salt2, hash3, salt2)
+	defer wipe(hash3)
+	return secretSum(salt2, hash3, salt2)
 }
 
 // SRPResult holds the output of the Secure Remote Password computation for
@@ -100,8 +132,28 @@ func ValidateSRPPrime(p *big.Int) bool {
 // A, and the proof M1. Returns an error if the parameters are invalid or if
 // secure random generation fails.
 //
+// A Go string cannot be wiped; ComputeSRPBytes takes the password as bytes.
+//
 // See https://core.telegram.org/api/srp.
 func ComputeSRP(salt1, salt2 []byte, g *big.Int, p *big.Int, srpB []byte, srpID int64, password string) (*SRPResult, error) {
+	// The conversion copies; only the copy can be wiped.
+	pw := []byte(password)
+	defer wipe(pw)
+	return ComputeSRPBytes(salt1, salt2, g, p, srpB, srpID, pw)
+}
+
+// ComputeSRPBytes is ComputeSRP for a password held in bytes (see
+// securemem). password is used in place and left untouched. Every []byte
+// derived from it is wiped before returning; the big.Int intermediates
+// (x, the private exponent a, the shared secret) remain until garbage
+// collected, as math/big offers no way to clear them.
+func ComputeSRPBytes(salt1, salt2 []byte, g *big.Int, p *big.Int, srpB []byte, srpID int64, password []byte) (*SRPResult, error) {
+	return computeSRP(salt1, salt2, g, p, srpB, srpID, password, rand.Reader)
+}
+
+// computeSRP is ComputeSRPBytes with the private exponent's randomness
+// injected, so tests can compare variants under identical draws.
+func computeSRP(salt1, salt2 []byte, g *big.Int, p *big.Int, srpB []byte, srpID int64, password []byte, random io.Reader) (*SRPResult, error) {
 	// Reject attacker-controlled p/g before touching them. A non-safe or
 	// non-2048-bit p enables small-subgroup / fake-prime attacks that can
 	// recover the password or forge the SRP proof; g outside [2,7] is never
@@ -113,12 +165,13 @@ func ComputeSRP(salt1, salt2 []byte, g *big.Int, p *big.Int, srpB []byte, srpID 
 		return nil, fmt.Errorf("srp: invalid generator")
 	}
 
-	xBytes := ComputePasswordHash(password, salt1, salt2)
+	xBytes := ComputePasswordHashBytes(password, salt1, salt2)
+	defer wipe(xBytes)
 	x := new(big.Int).SetBytes(xBytes)
 
 	gBytes := pad256(g)
 	pBytes := p.Bytes()
-	k := new(big.Int).SetBytes(sha256sum(pBytes, gBytes))
+	k := new(big.Int).SetBytes(secretSum(pBytes, gBytes))
 
 	gX := new(big.Int).Exp(g, x, p)
 	kgX := new(big.Int).Mul(k, gX)
@@ -141,15 +194,18 @@ func ComputeSRP(salt1, salt2 []byte, g *big.Int, p *big.Int, srpB []byte, srpID 
 
 	for {
 		aBytes := make([]byte, 256)
-		if _, err := rand.Read(aBytes); err != nil {
+		if _, err := io.ReadFull(random, aBytes); err != nil {
+			wipe(aBytes)
 			return nil, err
 		}
 		a = new(big.Int).SetBytes(aBytes)
+		wipe(aBytes)
 		A = new(big.Int).Exp(g, a, p)
 		ABytes = pad256(A)
 
-		uBytes := sha256sum(ABytes, pad256(B))
+		uBytes := secretSum(ABytes, pad256(B))
 		u = new(big.Int).SetBytes(uBytes)
+		wipe(uBytes)
 		if u.Sign() > 0 {
 			break
 		}
@@ -162,17 +218,18 @@ func ComputeSRP(salt1, salt2 []byte, g *big.Int, p *big.Int, srpB []byte, srpID 
 	ax := new(big.Int).Add(a, ux)
 	S := new(big.Int).Exp(gB, ax, p)
 	SBytes := pad256(S)
+	K := secretSum(SBytes)
+	wipe(SBytes)
 
-	K := sha256sum(SBytes)
-
-	M1 := sha256sum(
-		xorBytes(sha256sum(pBytes), sha256sum(gBytes)),
-		sha256sum(salt1),
-		sha256sum(salt2),
+	M1 := secretSum(
+		xorBytes(secretSum(pBytes), secretSum(gBytes)),
+		secretSum(salt1),
+		secretSum(salt2),
 		ABytes,
 		srpB,
 		K,
 	)
+	wipe(K)
 
 	return &SRPResult{
 		SrpID: srpID,
