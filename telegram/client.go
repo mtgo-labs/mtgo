@@ -643,6 +643,9 @@ func (c *Config) mergeConfig(src *Config) {
 	if src.Telemetry != nil {
 		c.Telemetry = src.Telemetry
 	}
+	if src.Clock != nil {
+		c.Clock = src.Clock
+	}
 	if src.PFS {
 		c.PFS = true
 	}
@@ -1667,7 +1670,7 @@ func (c *Client) initSession(st storage.Storage, testSession *session.Session) (
 	if dc.Address() == "" {
 		return nil, fmt.Errorf("%w: %d", ErrUnknownDC, dc.ID)
 	}
-	sess, err := session.NewSession(dc, st, c.config().Device.DeviceModel, c.config().Device.AppVersion, c.config().Device.SystemLangCode, c.config().Device.LangCode)
+	sess, err := c.newSession(dc, st)
 	if err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
@@ -2103,6 +2106,7 @@ func (c *Client) performDHExchange(sess *session.Session, st storage.Storage, dc
 		DC:       dc.ID,
 		TestMode: dc.TestMode,
 	}
+	auth.SetClock(c.config().Clock)
 	if c.keySet != nil {
 		auth.SetKeySet(c.keySet)
 	}
@@ -3814,7 +3818,7 @@ func (c *Client) GetSession(ctx context.Context, dcID int, isMedia bool, isCDN b
 		// Never load the main DC's permanent key into an auxiliary session.
 		// Cross-DC authorization must be established independently.
 		st := NewMemoryStorage()
-		sess, err = session.NewSession(dc, st, c.config().Device.DeviceModel, c.config().Device.AppVersion, c.config().Device.SystemLangCode, c.config().Device.LangCode)
+		sess, err = c.newSession(dc, st)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("create session for dc %d: %w", dcID, err)

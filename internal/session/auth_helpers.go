@@ -110,8 +110,10 @@ func computeServerSalt(newNonce, serverNonce []byte) int64 {
 	return int64(binary.LittleEndian.Uint64(xored))
 }
 
-func packUnencrypted(w io.Writer, payload []byte) error {
-	now := time.Now()
+// packUnencrypted frames an unauthenticated payload. The message ID is
+// stamped from now — the caller's protocol clock rather than time.Now() — so
+// a host clock that has been corrected for still yields a valid handshake.
+func packUnencrypted(w io.Writer, payload []byte, now time.Time) error {
 	unixSec := now.Unix()
 	nanoFrac := now.Nanosecond() &^ 3
 	msgID := (unixSec << 32) | int64(nanoFrac)
