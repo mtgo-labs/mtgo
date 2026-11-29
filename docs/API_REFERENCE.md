@@ -92,6 +92,7 @@ authorization — `*AuthMethods`
 |---|---|---|
 | `ChangePhoneNumber` | `ChangePhoneNumber(ctx context.Context, phoneNumber, phoneCodeHash, phoneCode string) (*types.User, error)` | ChangePhoneNumber completes a phone-number change with the code delivered to the new number and returns the updated user. |
 | `CheckPassword` | `CheckPassword(ctx context.Context, password string) (*types.User, error)` | CheckPassword completes authentication for an account that has two-factor authentication (2FA) enabled. |
+| `CheckPasswordBytes` | `CheckPasswordBytes(ctx context.Context, password []byte) (*types.User, error)` | CheckPasswordBytes authenticates the account's two-factor authentication password, held in bytes so it never has to become a Go string — pass LockedBuffer.Bytes(). |
 | `CheckQRCodeLoginToken` | `CheckQRCodeLoginToken(ctx context.Context, token []byte) (*types.User, error)` | CheckQRCodeLoginToken checks whether the given token has been scanned by an authenticated Telegram client. |
 | `GetActiveSessions` | `GetActiveSessions(ctx context.Context) (*ActiveSessions, error)` | GetActiveSessions retrieves all active sessions for the currently authorized account. |
 | `GetPasswordHint` | `GetPasswordHint(ctx context.Context) (string, error)` | GetPasswordHint retrieves the optional hint string configured for the account's two-factor authentication password. |
