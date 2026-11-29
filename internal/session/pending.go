@@ -83,14 +83,17 @@ func (h *CallHandle) GetResendMessage() (uint32, []byte, bool) {
 }
 
 // complete is the shared completion path. fn is called inside the mutex to
-// store the result or error, then done is closed via sync.Once.
+// store the result or error, then the manager's counters are updated and done
+// is closed via sync.Once — in that order, so a caller released by Done never
+// finds its own call still counted as pending.
 // Returns true if this was the first completion.
-func (h *CallHandle) complete(fn func()) bool {
+func (pm *PendingManager) complete(h *CallHandle, fn func()) bool {
 	completed := false
 	h.once.Do(func() {
 		h.mu.Lock()
 		fn()
 		h.mu.Unlock()
+		pm.dec(h)
 		close(h.done)
 		completed = true
 	})
@@ -157,11 +160,7 @@ func (pm *PendingManager) Resolve(msgID int64, obj tg.TLObject) bool {
 	if h == nil {
 		return false
 	}
-	if h.complete(func() { h.result = obj }) {
-		pm.dec(h)
-		return true
-	}
-	return false
+	return pm.complete(h, func() { h.result = obj })
 }
 
 // ResolveRaw stores raw result bytes and completes the handle.
@@ -170,11 +169,7 @@ func (pm *PendingManager) ResolveRaw(msgID int64, data []byte) bool {
 	if h == nil {
 		return false
 	}
-	if h.complete(func() { h.rawResult = data }) {
-		pm.dec(h)
-		return true
-	}
-	return false
+	return pm.complete(h, func() { h.rawResult = data })
 }
 
 // ResolveRPCResult handles an incoming raw RPC result payload for reqMsgID.
@@ -192,10 +187,9 @@ func (pm *PendingManager) ResolveRPCResult(reqMsgID int64, rawPayload []byte) bo
 	if h.isRaw {
 		delete(pm.pending, reqMsgID)
 		pm.mu.Unlock()
-		h.complete(func() {
+		pm.complete(h, func() {
 			h.rawResult = rawPayload[:len(rawPayload):len(rawPayload)]
 		})
-		pm.dec(h)
 		return false
 	}
 
@@ -210,11 +204,7 @@ func (pm *PendingManager) Reject(msgID int64, err error) bool {
 	if h == nil {
 		return false
 	}
-	if h.complete(func() { h.err = err }) {
-		pm.dec(h)
-		return true
-	}
-	return false
+	return pm.complete(h, func() { h.err = err })
 }
 
 // Cancel removes the handle from the map without closing done.
@@ -232,24 +222,14 @@ func (pm *PendingManager) Cancel(msgID int64) bool {
 func (pm *PendingManager) RejectAll(err error) {
 	pm.mu.Lock()
 	handles := make([]*CallHandle, 0, len(pm.pending))
-	var total, raw, decoded int64
 	for msgID, h := range pm.pending {
 		handles = append(handles, h)
 		delete(pm.pending, msgID)
-		total++
-		if h.isRaw {
-			raw++
-		} else {
-			decoded++
-		}
 	}
 	pm.mu.Unlock()
 	for _, h := range handles {
-		h.complete(func() { h.err = err })
+		pm.complete(h, func() { h.err = err })
 	}
-	pm.totalPending.Add(-total)
-	pm.rawPending.Add(-raw)
-	pm.decodedPending.Add(-decoded)
 }
 
 // Has reports whether a specific msgID has a pending handle.
