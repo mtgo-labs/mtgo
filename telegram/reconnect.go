@@ -821,7 +821,7 @@ func (c *Client) reconnectOnce() (retErr error) {
 		return fmt.Errorf("%w: %d", ErrUnknownDC, dcID)
 	}
 
-	sess, err := session.NewSession(dc, st, c.config().Device.DeviceModel, c.config().Device.AppVersion, c.config().Device.SystemLangCode, c.config().Device.LangCode)
+	sess, err := c.newSession(dc, st)
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}

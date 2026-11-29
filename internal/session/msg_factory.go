@@ -44,6 +44,13 @@ func (f *MsgFactory) UpdateServerTime(t time.Time) {
 	f.msgIDGen.UpdateServerTime(t)
 }
 
+// SetClock replaces the time source message IDs are derived from. nil selects
+// the system clock.
+func (f *MsgFactory) SetClock(c Clock) { f.msgIDGen.SetClock(c) }
+
+// now is the factory's current time, before the server-time offset.
+func (f *MsgFactory) now() time.Time { return f.msgIDGen.now() }
+
 // ResetSequence restarts the sequence-number generator. Sequence numbers are
 // scoped to a session identity, so it must be reset whenever the session id
 // rotates (see Session.resetMessageSession).

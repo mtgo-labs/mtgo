@@ -305,12 +305,22 @@ type Config struct {
 	// LinkPreviewOptions sets global defaults for link previews on outgoing
 	// messages. Individual methods can override these per-call.
 	LinkPreviewOptions *types.LinkPreviewOptions
-	// Takeout enables a takeout session for exporting Telegram data. When true,
-	// the client uses account.initTakeoutSession instead of a normal session
-	// and methods like get_chat_history are less prone to FloodWait. Only
-	// available for user accounts; bots ignore this setting. Implies
-	// NoUpdates=true.
+	// Takeout enables a takeout session for exporting Telegram data. After the
+	// client connects and the account is authorized, the session is
+	// initialized with account.initTakeoutSession and every API call, file
+	// downloads included, is wrapped in invokeWithTakeout; history exports are
+	// far less prone to FloodWait this way. Only available for user accounts;
+	// bots ignore this setting. Implies NoUpdates=true.
+	//
+	// The session is never finished implicitly: call FinishTakeoutSession when
+	// the export ends. When Telegram defers the session
+	// (TAKEOUT_INIT_DELAY), waits up to SleepThreshold are slept through and
+	// longer ones fail the API call with a *TakeoutInitDelayError. Use
+	// StartTakeoutSession instead to control the session's lifetime yourself.
 	Takeout bool
+	// TakeoutOptions selects the data a takeout session may export. The zero
+	// value exports everything (DefaultTakeoutOptions).
+	TakeoutOptions TakeoutOptions
 	// FetchReplies resolves reply-to references so that quoted messages are
 	// included in the incoming Message object.
 	FetchReplies bool
@@ -380,6 +390,12 @@ type Config struct {
 	// SavePeers persists encountered peer identifiers to the configured
 	// storage backend (Config.Storage) so that they survive restarts without
 	// re-fetching.
+	//
+	// It defaults to true, but only when NewClient receives a nil Config.
+	// Whenever a Config is passed the field is taken as given — false is
+	// honored rather than replaced by the default — so leave it unset to keep
+	// the session file auth-only with the peer cache in memory, and set it
+	// explicitly to keep persisting.
 	SavePeers bool
 	// Storage is an optional storage backend for persisting session data.
 	// When set, it takes precedence over InMemory and file-based session
@@ -581,6 +597,15 @@ type Config struct {
 	// Telemetry receives structured RPC and connection observations. Nil keeps
 	// the hot path free of telemetry work and dependencies.
 	Telemetry Telemetry
+	// Clock supplies the time used for MTProto timestamps: message IDs, the
+	// authorization handshake, server-salt validity, and inbound message
+	// validation. Nil uses the system clock.
+	//
+	// Set it when the host clock may be wrong — telegram/ntp provides an
+	// NTP-calibrated clock — so Telegram sees correct timestamps from the
+	// first handshake on. Timeouts, backoff and keep-alives always run on the
+	// system clock.
+	Clock Clock
 }
 
 // DeviceTDesktopWindows returns a DeviceConfig that mimics Telegram Desktop

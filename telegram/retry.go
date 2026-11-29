@@ -154,18 +154,24 @@ func invokeWithFloodPolicy(ctx context.Context, threshold time.Duration, method 
 }
 
 // constructorOf returns the TL constructor ID of a query for registry keys.
-// Init-connection wrappers are unwrapped so first-call floods are recorded
-// under the real method the caller will use next time.
+// Init-connection and takeout wrappers are unwrapped so first-call floods are
+// recorded under the real method the caller will use next time — and so one
+// takeout method's wait does not gate every other.
 func constructorOf(query tg.TLObject) uint32 {
 	if query == nil {
 		return 0
 	}
 	for {
-		if wrapped, ok := query.(*tg.InvokeWithLayerRequest); ok && wrapped.Query != nil {
+		switch wrapped := query.(type) {
+		case *tg.InvokeWithLayerRequest:
 			query = wrapped.Query
-			continue
+		case *tg.InitConnectionRequest:
+			query = wrapped.Query
+		case *tg.InvokeWithTakeoutRequest:
+			query = wrapped.Query
+		default:
+			return query.ConstructorID()
 		}
-		return query.ConstructorID()
 	}
 }
 

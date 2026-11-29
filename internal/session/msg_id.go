@@ -21,12 +21,15 @@ import (
 // at 0b00, the client-side parity required by MTProto.
 type MsgIDGenerator struct {
 	// timeOffset is server_time - local_time, in seconds. server_time is
-	// reconstructed as time.Now().Unix() + timeOffset on every allocation.
+	// reconstructed as now().Unix() + timeOffset on every allocation.
 	timeOffset atomic.Int64
 	// lastID is a strict monotonicity floor, guaranteeing uniqueness when several
 	// IDs are allocated within the same wall-clock second or across a backward
 	// clock jump (NTP step, offset update).
 	lastID atomic.Int64
+	// clock is the time source; nil means the system clock. Set once, before
+	// the first allocation.
+	clock Clock
 }
 
 // NewMsgIDGenerator returns a generator seeded with the given server time,
@@ -34,8 +37,19 @@ type MsgIDGenerator struct {
 // offset, which is correct when the local clock is in sync.
 func NewMsgIDGenerator(serverTime time.Time) *MsgIDGenerator {
 	g := &MsgIDGenerator{}
-	g.timeOffset.Store(serverTime.Unix() - time.Now().Unix())
+	g.timeOffset.Store(serverTime.Unix() - g.now().Unix())
 	return g
+}
+
+// SetClock replaces the time source message IDs are derived from. nil
+// selects the system clock.
+func (g *MsgIDGenerator) SetClock(c Clock) { g.clock = c }
+
+func (g *MsgIDGenerator) now() time.Time {
+	if g.clock != nil {
+		return g.clock.Now()
+	}
+	return time.Now()
 }
 
 // UpdateServerTime records the server's current time as an offset from the
@@ -45,7 +59,7 @@ func NewMsgIDGenerator(serverTime time.Time) *MsgIDGenerator {
 // code-17) offset is not pinned to stale, too-high IDs; this mirrors mtcute,
 // which zeroes _lastMessageId on every time-offset update.
 func (g *MsgIDGenerator) UpdateServerTime(serverT time.Time) {
-	g.timeOffset.Store(serverT.Unix() - time.Now().Unix())
+	g.timeOffset.Store(serverT.Unix() - g.now().Unix())
 	g.lastID.Store(0)
 }
 
@@ -60,7 +74,7 @@ func (g *MsgIDGenerator) UpdateServerTime(serverT time.Time) {
 // It does not reset the monotonicity floor: because the offset only ever
 // increases, subsequent IDs can only move forward, so lastID stays consistent.
 func (g *MsgIDGenerator) AdvanceOffset(serverT time.Time) {
-	newOffset := serverT.Unix() - time.Now().Unix()
+	newOffset := serverT.Unix() - g.now().Unix()
 	for {
 		cur := g.timeOffset.Load()
 		if newOffset <= cur {
@@ -73,9 +87,9 @@ func (g *MsgIDGenerator) AdvanceOffset(serverT time.Time) {
 }
 
 // Next returns the next unique, monotonically increasing message ID. The
-// timestamp portion is recomputed from the live wall clock on every call.
+// timestamp portion is recomputed from the live clock on every call.
 func (g *MsgIDGenerator) Next() int64 {
-	serverSecond := time.Now().Unix() + g.timeOffset.Load()
+	serverSecond := g.now().Unix() + g.timeOffset.Load()
 	candidate := serverSecond << 32
 	for {
 		last := g.lastID.Load()
