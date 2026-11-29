@@ -371,6 +371,7 @@ func (c *AuthMethods) SignOut(ctx context.Context) (bool, error) {
 	loss, _ := c.latchMainAuthLoss(errExplicitSignOut)
 	c.finishMainAuthInvalidation(loss)
 	c.cleanupSessionsLocked(false)
+	c.resetTakeout()
 	result := c.authLossResult(loss)
 	c.closeStorageLocked()
 	c.authDecisionMu.Unlock()

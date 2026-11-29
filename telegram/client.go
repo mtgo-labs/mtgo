@@ -248,6 +248,10 @@ type Client struct {
 	rng   *rand.Rand
 	rngMu sync.Mutex
 
+	// takeout is the account.takeout session that API queries are wrapped in
+	// while one is active (Config.Takeout or StartTakeoutSession).
+	takeout takeoutManager
+
 	// lastUpdateAt (unix nano) records the last received update batch; it
 	// drives the update-silence watchdog (update_subscription.go).
 	lastUpdateAt atomic.Int64
@@ -300,6 +304,11 @@ func NewClient(apiID int32, apiHash string, cfg *Config) (*Client, error) {
 	c.APIHash = apiHash
 	if cfg != nil {
 		c.mergeConfig(cfg)
+	}
+	// A takeout export receives no updates, so the client must not expect
+	// them (Config.Takeout documents this implication).
+	if c.Takeout {
+		c.NoUpdates = true
 	}
 	if _, err := newTCPTransport(c.TransportMode, nil); err != nil {
 		return nil, err
@@ -499,6 +508,9 @@ func (c *Config) mergeConfig(src *Config) {
 	}
 	if src.Takeout {
 		c.Takeout = true
+	}
+	if src.TakeoutOptions != (TakeoutOptions{}) {
+		c.TakeoutOptions = src.TakeoutOptions
 	}
 	if src.LinkPreviewOptions != nil {
 		c.LinkPreviewOptions = src.LinkPreviewOptions
@@ -2533,6 +2545,12 @@ func (c *Client) postConnect(sess *session.Session) error {
 		return err
 	}
 
+	// Takeout sessions are initialized once the connection is authorized and
+	// the DC options are fresh; help.getConfig itself never runs in takeout.
+	if c.config().Takeout {
+		c.armTakeout()
+	}
+
 	if !c.config().NoUpdates {
 		c.Log.Debug("fetching updates state")
 		c.updateRec.loadPersisted()
@@ -3123,7 +3141,15 @@ func (c *Client) prepareRPC(ctx context.Context, input tg.TLObject) (*rpcPrep, e
 		return nil, err
 	}
 
-	query, initializes := prepareAPIQuery(c.config(), c.apiInit.Load(), input)
+	takeoutID, err := c.takeoutQueryID(ctx, c.config(), input)
+	if err != nil {
+		if release != nil {
+			release()
+		}
+		return nil, err
+	}
+
+	query, initializes := prepareAPIQuery(c.config(), c.apiInit.Load(), input, takeoutID)
 	return &rpcPrep{query: query, initializes: initializes, release: release}, nil
 }
 

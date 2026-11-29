@@ -44,7 +44,11 @@ type clientInvoker struct {
 
 func (ci *clientInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, decode func(*tg.Reader) (tg.TLObject, error)) (tg.TLObject, error) {
 	cfg := ci.client.config()
-	query, initializesAPI := prepareAPIQuery(cfg, ci.client.apiInit.Load(), input)
+	takeoutID, err := ci.client.takeoutQueryID(ctx, cfg, input)
+	if err != nil {
+		return nil, err
+	}
+	query, initializesAPI := prepareAPIQuery(cfg, ci.client.apiInit.Load(), input, takeoutID)
 
 	ci.client.Log.Debugf("RPC invoke method=%T", input)
 
@@ -60,7 +64,7 @@ func (ci *clientInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, decod
 		}
 		return nil
 	}
-	err := ci.client.invokeFlood(ctx, query, attempt)
+	err = ci.client.invokeFlood(ctx, query, attempt)
 	if err != nil {
 		if rpcErr, ok := tgerr.As(err); ok && rpcErr.Code == 303 {
 			if shouldReturnMigrationToCaller(input, rpcErr) {
@@ -90,7 +94,11 @@ func floodThresholdFor(ctx context.Context, cfg Config) time.Duration {
 
 func (ci *clientInvoker) RPCInvokeRaw(ctx context.Context, input tg.TLObject) ([]byte, error) {
 	cfg := ci.client.config()
-	query, initializesAPI := prepareAPIQuery(cfg, ci.client.apiInit.Load(), input)
+	takeoutID, err := ci.client.takeoutQueryID(ctx, cfg, input)
+	if err != nil {
+		return nil, err
+	}
+	query, initializesAPI := prepareAPIQuery(cfg, ci.client.apiInit.Load(), input, takeoutID)
 
 	var data []byte
 	attempt := func() error {
@@ -98,7 +106,7 @@ func (ci *clientInvoker) RPCInvokeRaw(ctx context.Context, input tg.TLObject) ([
 		data, invokeErr = ci.client.InvokeWithRawResult(ctx, query)
 		return invokeErr
 	}
-	err := ci.client.invokeFlood(ctx, query, attempt)
+	err = ci.client.invokeFlood(ctx, query, attempt)
 	if err != nil {
 		if rpcErr, ok := tgerr.As(err); ok && rpcErr.Code == 303 {
 			if shouldReturnMigrationToCaller(input, rpcErr) {
@@ -139,7 +147,13 @@ func needsInitConnection(input tg.TLObject) bool {
 	}
 }
 
-func prepareAPIQuery(cfg Config, initialized bool, input tg.TLObject) (tg.TLObject, bool) {
+// prepareAPIQuery wraps input for the wire. A non-zero takeoutID nests it in
+// invokeWithTakeout, under the initConnection envelope the first query on a
+// connection still needs — the nesting Telegram requires.
+func prepareAPIQuery(cfg Config, initialized bool, input tg.TLObject, takeoutID int64) (tg.TLObject, bool) {
+	if takeoutID != 0 {
+		input = &tg.InvokeWithTakeoutRequest{TakeoutID: takeoutID, Query: input}
+	}
 	if initialized || !needsInitConnection(input) {
 		return input, false
 	}
