@@ -576,6 +576,15 @@ type Config struct {
 	// Telemetry receives structured RPC and connection observations. Nil keeps
 	// the hot path free of telemetry work and dependencies.
 	Telemetry Telemetry
+	// Clock supplies the time used for MTProto timestamps: message IDs, the
+	// authorization handshake, server-salt validity, and inbound message
+	// validation. Nil uses the system clock.
+	//
+	// Set it when the host clock may be wrong — telegram/ntp provides an
+	// NTP-calibrated clock — so Telegram sees correct timestamps from the
+	// first handshake on. Timeouts, backoff and keep-alives always run on the
+	// system clock.
+	Clock Clock
 }
 
 // DeviceTDesktopWindows returns a DeviceConfig that mimics Telegram Desktop

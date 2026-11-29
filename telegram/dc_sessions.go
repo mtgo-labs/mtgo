@@ -788,8 +788,7 @@ func (c *Client) createShiftedDCSession(
 		sessionTp.Close()
 		return nil, fmt.Errorf("dc session: set auth key DC %d: %w", dcID, err)
 	}
-	sess, err := session.NewSession(dc, dcStorage, cfg.Device.DeviceModel, cfg.Device.AppVersion,
-		cfg.Device.SystemLangCode, cfg.Device.LangCode)
+	sess, err := c.newSession(dc, dcStorage)
 	if err != nil {
 		sessionTp.Close()
 		return nil, fmt.Errorf("dc session: create session DC %d: %w", dcID, err)
@@ -798,7 +797,7 @@ func (c *Client) createShiftedDCSession(
 	configureSessionHealth(sess, cfg, c.connMetrics)
 	sess.SetUpdateHandler(func(obj tg.TLObject) {})
 	sess.SetServerSalt(info.salt)
-	sess.SetServerTime(time.Now())
+	sess.SetServerTime(c.now())
 
 	if err := sess.Connect(sessionTp, 15*time.Second); err != nil {
 		sessionTp.Close()
@@ -948,7 +947,7 @@ func (c *Client) createDCSessionEndpoint(
 
 	dcStorage := NewMemoryStorage()
 
-	sess, err := session.NewSession(dc, dcStorage, cfg.Device.DeviceModel, cfg.Device.AppVersion, cfg.Device.SystemLangCode, cfg.Device.LangCode)
+	sess, err := c.newSession(dc, dcStorage)
 	if err != nil {
 		sessionTp.Close()
 		return nil, fmt.Errorf("download: create session DC %d: %w", dcID, err)
@@ -961,6 +960,7 @@ func (c *Client) createDCSessionEndpoint(
 		DC:       dcID,
 		TestMode: dc.TestMode,
 	}
+	auth.SetClock(c.config().Clock)
 	if c.keySet != nil {
 		auth.SetKeySet(c.keySet)
 	}
