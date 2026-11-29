@@ -300,12 +300,22 @@ type Config struct {
 	// LinkPreviewOptions sets global defaults for link previews on outgoing
 	// messages. Individual methods can override these per-call.
 	LinkPreviewOptions *types.LinkPreviewOptions
-	// Takeout enables a takeout session for exporting Telegram data. When true,
-	// the client uses account.initTakeoutSession instead of a normal session
-	// and methods like get_chat_history are less prone to FloodWait. Only
-	// available for user accounts; bots ignore this setting. Implies
-	// NoUpdates=true.
+	// Takeout enables a takeout session for exporting Telegram data. After the
+	// client connects and the account is authorized, the session is
+	// initialized with account.initTakeoutSession and every API call, file
+	// downloads included, is wrapped in invokeWithTakeout; history exports are
+	// far less prone to FloodWait this way. Only available for user accounts;
+	// bots ignore this setting. Implies NoUpdates=true.
+	//
+	// The session is never finished implicitly: call FinishTakeoutSession when
+	// the export ends. When Telegram defers the session
+	// (TAKEOUT_INIT_DELAY), waits up to SleepThreshold are slept through and
+	// longer ones fail the API call with a *TakeoutInitDelayError. Use
+	// StartTakeoutSession instead to control the session's lifetime yourself.
 	Takeout bool
+	// TakeoutOptions selects the data a takeout session may export. The zero
+	// value exports everything (DefaultTakeoutOptions).
+	TakeoutOptions TakeoutOptions
 	// FetchReplies resolves reply-to references so that quoted messages are
 	// included in the incoming Message object.
 	FetchReplies bool

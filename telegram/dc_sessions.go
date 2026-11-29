@@ -1240,7 +1240,14 @@ func (d *dcSessionInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, dec
 	timeout := d.client.invokeTimeout(ctx)
 	retries := d.client.invokeRetries()
 
-	query, initializesAPI := prepareAPIQuery(d.client.config(), d.apiInit.Load(), input)
+	// File reads run in the takeout session like every other request, so the
+	// wrap goes on here before the per-connection init envelope.
+	cfg := d.client.config()
+	takeoutID, err := d.client.takeoutQueryID(ctx, cfg, input)
+	if err != nil {
+		return nil, err
+	}
+	query, initializesAPI := prepareAPIQuery(cfg, d.apiInit.Load(), input, takeoutID)
 
 	err = d.client.invokeFlood(ctx, query, func() error {
 		var invokeErr error
@@ -1290,7 +1297,12 @@ func (d *dcSessionInvoker) RPCInvokeRaw(ctx context.Context, input tg.TLObject) 
 		defer func() { d.entry.endRequest(started, err, d.client.config().EndpointCoolDown) }()
 	}
 
-	query, initializesAPI := prepareAPIQuery(d.client.config(), d.apiInit.Load(), input)
+	cfg := d.client.config()
+	takeoutID, err := d.client.takeoutQueryID(ctx, cfg, input)
+	if err != nil {
+		return nil, err
+	}
+	query, initializesAPI := prepareAPIQuery(cfg, d.apiInit.Load(), input, takeoutID)
 
 	err = d.client.invokeFlood(ctx, query, func() error {
 		var invokeErr error

@@ -76,7 +76,7 @@ func TestPrepareAPIQuery(t *testing.T) {
 	cfg := Config{APIID: 12345}
 	query := &tg.PingRequest{PingID: 42}
 
-	prepared, initializesAPI := prepareAPIQuery(cfg, false, query)
+	prepared, initializesAPI := prepareAPIQuery(cfg, false, query, 0)
 	if !initializesAPI {
 		t.Fatal("first API query should initialize the connection")
 	}
@@ -89,7 +89,7 @@ func TestPrepareAPIQuery(t *testing.T) {
 		t.Fatalf("first API query payload = %T, want initConnection containing original query", wrapped.Query)
 	}
 
-	prepared, initializesAPI = prepareAPIQuery(cfg, true, query)
+	prepared, initializesAPI = prepareAPIQuery(cfg, true, query, 0)
 	if initializesAPI {
 		t.Fatal("initialized connection should not be initialized again")
 	}
@@ -98,7 +98,7 @@ func TestPrepareAPIQuery(t *testing.T) {
 	}
 
 	explicit := &tg.InvokeWithLayerRequest{Layer: tg.Layer, Query: query}
-	prepared, initializesAPI = prepareAPIQuery(cfg, false, explicit)
+	prepared, initializesAPI = prepareAPIQuery(cfg, false, explicit, 0)
 	if initializesAPI || prepared != explicit {
 		t.Fatal("explicit layer wrapper should pass through unchanged")
 	}
