@@ -584,9 +584,10 @@ func (c *Config) mergeConfig(src *Config) {
 	if src.HTTPTransport != nil {
 		c.HTTPTransport = src.HTTPTransport
 	}
-	if src.SavePeers {
-		c.SavePeers = true
-	}
+	// Copied as given, unlike every other field here: the default is true and
+	// a plain bool cannot tell "unset" apart from an explicit false, so a
+	// one-way copy made peer persistence impossible to disable (issue #111).
+	c.SavePeers = src.SavePeers
 	if src.WebSocket {
 		c.WebSocket = true
 	}
@@ -3574,14 +3575,18 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 	case *tg.UpdateUserName:
 		if len(v.Usernames) > 0 {
 			c.cacheUsername(v.Usernames[0].Username, v.UserID)
-			if ps := c.peerStore(); ps != nil {
-				_ = ps.SavePeer(&storage.Peer{
-					ID:        v.UserID,
-					Type:      storage.PeerTypeUser,
-					Username:  v.Usernames[0].Username,
-					FirstName: v.FirstName,
-					LastName:  v.LastName,
-				})
+			// The in-memory index is always kept; the store write follows the
+			// same SavePeers gate as every other persistence path (issue #111).
+			if c.config().SavePeers {
+				if ps := c.peerStore(); ps != nil {
+					_ = ps.SavePeer(&storage.Peer{
+						ID:        v.UserID,
+						Type:      storage.PeerTypeUser,
+						Username:  v.Usernames[0].Username,
+						FirstName: v.FirstName,
+						LastName:  v.LastName,
+					})
+				}
 			}
 		}
 	case *tg.UpdateChatParticipant:

@@ -375,6 +375,12 @@ type Config struct {
 	// SavePeers persists encountered peer identifiers to the configured
 	// storage backend (Config.Storage) so that they survive restarts without
 	// re-fetching.
+	//
+	// It defaults to true, but only when NewClient receives a nil Config.
+	// Whenever a Config is passed the field is taken as given — false is
+	// honored rather than replaced by the default — so leave it unset to keep
+	// the session file auth-only with the peer cache in memory, and set it
+	// explicitly to keep persisting.
 	SavePeers bool
 	// Storage is an optional storage backend for persisting session data.
 	// When set, it takes precedence over InMemory and file-based session
