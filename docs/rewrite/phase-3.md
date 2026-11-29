@@ -66,6 +66,27 @@ tree, is not detectable under `-race` (8 clean runs), and 10 verbose reruns
 plus every gated `make all` run passed. Tracked as a flake to investigate
 independently; no phase-3 test was ever implicated.
 
+Resolved (issue #98). The failure was `TestReconnectManagerConcurrentStartStop`
+in `telegram/connection_lifecycle_test.go`: a timing-sensitive assertion, not a
+product bug. The test raced a `Stop` against a second `Start` and then asserted
+the manager was not running, which only holds when `Start` loses the race. When
+`Stop` completes first — which needs goroutine wake-up latency, hence only
+under CPU contention — `Start` legitimately begins a fresh generation. That is
+also why it never showed under `-race` and why uncontended runs were clean: 60
+uncached full-module runs and 24,000 runs of the test alone passed, while
+stressing the test alongside a full-suite run failed 6 of 6 attempts. The test
+now asserts only the liveness of the racing pair and stops the manager
+uncontended before checking it is stopped.
+
+A second, unrelated flake surfaced while verifying that fix under `-race` with
+the module's packages running in parallel: `TestHighConcurrency` in
+`internal/session/pending_test.go` ("expected 0 pending, got 1"). This one was
+a product bug. `PendingManager` closed a handle's `done` channel before
+decrementing its pending counters, on every completion path, so a caller
+released by `Done` could briefly see its own call as still pending. The
+counters are now updated before the waiter is released, and
+`TestPendingWaiterNeverSeesItsOwnCallAsPending` guards the invariant.
+
 ## Remaining gaps
 
 - Schema-gated: `account.getBirthday` (own-birthday read) is absent from the

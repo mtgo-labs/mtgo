@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"math/big"
 	"testing"
+	"time"
 )
 
 func TestAuthSHA1(t *testing.T) {
@@ -227,7 +228,7 @@ func TestAuthPackUnpackUnencrypted(t *testing.T) {
 	payload := []byte{0xde, 0xad, 0xbe, 0xef}
 	var buf bytes.Buffer
 
-	if err := packUnencrypted(&buf, payload); err != nil {
+	if err := packUnencrypted(&buf, payload, time.Now()); err != nil {
 		t.Fatalf("packUnencrypted error: %v", err)
 	}
 

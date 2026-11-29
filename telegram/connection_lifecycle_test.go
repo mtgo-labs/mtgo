@@ -487,17 +487,26 @@ func TestReconnectManagerConcurrentStartStop(t *testing.T) {
 	rm := newReconnectManager(client, backoffConfig{BaseDelay: time.Hour, MaxDelay: time.Hour, Multiplier: 1})
 	for range 100 {
 		rm.Start(t.Context())
+		if !rm.IsRunning() {
+			t.Fatal("reconnect manager did not start")
+		}
 		done := make(chan struct{})
 		go func() {
 			rm.Stop()
 			close(done)
 		}()
+		// The racing Start lands on either side of Stop: before it, the
+		// stoppers guard rejects the Start; after it, a fresh generation is
+		// legitimately running. Either ordering is correct, so only the
+		// liveness of the pair is asserted here.
 		rm.Start(t.Context())
 		select {
 		case <-done:
 		case <-time.After(time.Second):
 			t.Fatal("reconnect manager Stop blocked")
 		}
+		// Only an uncontended Stop must always leave the manager not running.
+		rm.Stop()
 		if rm.IsRunning() {
 			t.Fatal("reconnect manager remained running after Stop")
 		}

@@ -58,6 +58,7 @@ account-level settings — `*AccountMethods`
 |---|---|---|
 | `AcceptTermsOfService` | `AcceptTermsOfService(ctx context.Context, terms *tg.HelpTermsOfService) (error)` | AcceptTermsOfService accepts a pending terms-of-service revision, as returned by GetTermsOfServiceUpdate. |
 | `AddProfileAudio` | `AddProfileAudio(ctx context.Context, file *InputFile, opts ...*params.SendAudio) (error)` | AddProfileAudio adds an audio file to the front of the logged-in user's profile audio. |
+| `FinishTakeoutSession` | `FinishTakeoutSession(ctx context.Context, success bool) (error)` | FinishTakeoutSession terminates the active takeout session with account.finishTakeoutSession, wrapped in invokeWithTakeout as the API requires. |
 | `GetAccountTTL` | `GetAccountTTL(ctx context.Context) (int32, error)` | GetAccountTTL returns the number of days after which the account will self-destruct if the user does not log in. |
 | `GetGlobalPrivacySettings` | `GetGlobalPrivacySettings(ctx context.Context) (*tg.GlobalPrivacySettings, error)` | GetGlobalPrivacySettings returns the current global privacy settings for the account. |
 | `GetPrivacy` | `GetPrivacy(ctx context.Context, key tg.InputPrivacyKeyClass) ([]tg.PrivacyRuleClass, error)` | GetPrivacy returns the current privacy rules for the given privacy key. |
@@ -68,6 +69,8 @@ account-level settings — `*AccountMethods`
 | `SetInactiveSessionTTL` | `SetInactiveSessionTTL(ctx context.Context, inactiveSessionTTLDays int32) (error)` | SetInactiveSessionTTL sets the number of days of inactivity after which sessions terminate themselves (1 to 366). |
 | `SetPrivacy` | `SetPrivacy(ctx context.Context, key tg.InputPrivacyKeyClass, rules []tg.InputPrivacyRuleClass) (error)` | SetPrivacy sets the privacy rules for the given privacy key. |
 | `SetProfileAudioPosition` | `SetProfileAudioPosition(ctx context.Context, document, after tg.InputDocumentClass) (error)` | SetProfileAudioPosition moves an audio file of the logged-in user's profile after another one; a nil after moves it to the front. |
+| `StartTakeoutSession` | `StartTakeoutSession(ctx context.Context, opts TakeoutOptions) (*tg.AccountTakeout, error)` | StartTakeoutSession initializes a takeout session for data export and activates it on this client: every subsequent API call, file downloads included, is wrapped in invokeWithTakeout. |
+| `TakeoutSessionID` | `TakeoutSessionID() (int64)` | TakeoutSessionID returns the id of the active takeout session, or 0 when no session is active. |
 
 ### Advanced
 
@@ -89,6 +92,7 @@ authorization — `*AuthMethods`
 |---|---|---|
 | `ChangePhoneNumber` | `ChangePhoneNumber(ctx context.Context, phoneNumber, phoneCodeHash, phoneCode string) (*types.User, error)` | ChangePhoneNumber completes a phone-number change with the code delivered to the new number and returns the updated user. |
 | `CheckPassword` | `CheckPassword(ctx context.Context, password string) (*types.User, error)` | CheckPassword completes authentication for an account that has two-factor authentication (2FA) enabled. |
+| `CheckPasswordBytes` | `CheckPasswordBytes(ctx context.Context, password []byte) (*types.User, error)` | CheckPasswordBytes authenticates the account's two-factor authentication password, held in bytes so it never has to become a Go string — pass LockedBuffer.Bytes(). |
 | `CheckQRCodeLoginToken` | `CheckQRCodeLoginToken(ctx context.Context, token []byte) (*types.User, error)` | CheckQRCodeLoginToken checks whether the given token has been scanned by an authenticated Telegram client. |
 | `GetActiveSessions` | `GetActiveSessions(ctx context.Context) (*ActiveSessions, error)` | GetActiveSessions retrieves all active sessions for the currently authorized account. |
 | `GetPasswordHint` | `GetPasswordHint(ctx context.Context) (string, error)` | GetPasswordHint retrieves the optional hint string configured for the account's two-factor authentication password. |

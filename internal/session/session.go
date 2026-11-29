@@ -596,23 +596,14 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 	s.writeBreakerThreshold.Store(10)
 
 	// Server salt validity windows (validSince/validUntil) are server
-	// timestamps. Compare them against server-adjusted time, not wall
-	// clock, so clock skew doesn't cause premature or delayed salt
-	// rotation.
-	s.saltMgr.SetNowFunc(func() time.Time {
-		offset := time.Duration(s.msgFactory.ServerTimeOffset()) * time.Second
-		return time.Now().Add(offset)
-	})
-
-	// Inbound msg_ids are stamped in SERVER time; the validator must compare
-	// them against the server-time-corrected clock, not the raw local clock.
+	// timestamps, and inbound msg_ids are stamped in server time, so both are
+	// compared against server-adjusted time rather than the raw local clock.
 	// A local clock more than ~30s behind (or ~5min ahead of) Telegram time
-	// made every inbound frame fail validation and get silently dropped —
-	// the client went deaf with healthy connections and no diagnostics
-	// (field report: update dispatch wedge after callback answers).
-	s.msgIDValidator.serverTS = func() int64 {
-		return time.Now().Unix() + s.msgFactory.ServerTimeOffset()
-	}
+	// made every inbound frame fail validation and get silently dropped — the
+	// client went deaf with healthy connections and no diagnostics (field
+	// report: update dispatch wedge after callback answers). SetClock wires
+	// all three protocol-time readers to one source.
+	s.SetClock(nil)
 
 	if len(authKey) > 0 {
 		s.authKeyID = computeAuthKeyID(authKey)
@@ -748,6 +739,29 @@ func (s *Session) ServerSalt() int64 {
 // reported time to keep message IDs monotonically increasing.
 func (s *Session) SetServerTime(t time.Time) {
 	s.msgFactory.UpdateServerTime(t)
+}
+
+// SetClock sets the time source for every protocol timestamp: outbound
+// message IDs, server-salt validity windows, and validation of inbound
+// message IDs. nil selects the system clock. Call it before Connect: the
+// server-time offset is measured against the clock in place when it is
+// learned.
+func (s *Session) SetClock(c Clock) {
+	if c == nil {
+		c = systemClock{}
+	}
+	s.msgFactory.SetClock(c)
+	s.saltMgr.SetNowFunc(c.Now)
+	s.msgIDValidator.serverTS = func() int64 {
+		return c.Now().Unix() + s.msgFactory.ServerTimeOffset()
+	}
+}
+
+// Now returns the current time on the session's clock, shifted by the
+// server-time offset learned so far. Inbound message IDs and salt windows are
+// validated against this reference.
+func (s *Session) Now() time.Time {
+	return s.msgFactory.now().Add(time.Duration(s.msgFactory.ServerTimeOffset()) * time.Second)
 }
 
 // DC returns the data center this session is associated with.

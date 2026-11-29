@@ -788,8 +788,7 @@ func (c *Client) createShiftedDCSession(
 		sessionTp.Close()
 		return nil, fmt.Errorf("dc session: set auth key DC %d: %w", dcID, err)
 	}
-	sess, err := session.NewSession(dc, dcStorage, cfg.Device.DeviceModel, cfg.Device.AppVersion,
-		cfg.Device.SystemLangCode, cfg.Device.LangCode)
+	sess, err := c.newSession(dc, dcStorage)
 	if err != nil {
 		sessionTp.Close()
 		return nil, fmt.Errorf("dc session: create session DC %d: %w", dcID, err)
@@ -798,7 +797,7 @@ func (c *Client) createShiftedDCSession(
 	configureSessionHealth(sess, cfg, c.connMetrics)
 	sess.SetUpdateHandler(func(obj tg.TLObject) {})
 	sess.SetServerSalt(info.salt)
-	sess.SetServerTime(time.Now())
+	sess.SetServerTime(c.now())
 
 	if err := sess.Connect(sessionTp, 15*time.Second); err != nil {
 		sessionTp.Close()
@@ -948,7 +947,7 @@ func (c *Client) createDCSessionEndpoint(
 
 	dcStorage := NewMemoryStorage()
 
-	sess, err := session.NewSession(dc, dcStorage, cfg.Device.DeviceModel, cfg.Device.AppVersion, cfg.Device.SystemLangCode, cfg.Device.LangCode)
+	sess, err := c.newSession(dc, dcStorage)
 	if err != nil {
 		sessionTp.Close()
 		return nil, fmt.Errorf("download: create session DC %d: %w", dcID, err)
@@ -961,6 +960,7 @@ func (c *Client) createDCSessionEndpoint(
 		DC:       dcID,
 		TestMode: dc.TestMode,
 	}
+	auth.SetClock(c.config().Clock)
 	if c.keySet != nil {
 		auth.SetKeySet(c.keySet)
 	}
@@ -1240,7 +1240,14 @@ func (d *dcSessionInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, dec
 	timeout := d.client.invokeTimeout(ctx)
 	retries := d.client.invokeRetries()
 
-	query, initializesAPI := prepareAPIQuery(d.client.config(), d.apiInit.Load(), input)
+	// File reads run in the takeout session like every other request, so the
+	// wrap goes on here before the per-connection init envelope.
+	cfg := d.client.config()
+	takeoutID, err := d.client.takeoutQueryID(ctx, cfg, input)
+	if err != nil {
+		return nil, err
+	}
+	query, initializesAPI := prepareAPIQuery(cfg, d.apiInit.Load(), input, takeoutID)
 
 	err = d.client.invokeFlood(ctx, query, func() error {
 		var invokeErr error
@@ -1290,7 +1297,12 @@ func (d *dcSessionInvoker) RPCInvokeRaw(ctx context.Context, input tg.TLObject) 
 		defer func() { d.entry.endRequest(started, err, d.client.config().EndpointCoolDown) }()
 	}
 
-	query, initializesAPI := prepareAPIQuery(d.client.config(), d.apiInit.Load(), input)
+	cfg := d.client.config()
+	takeoutID, err := d.client.takeoutQueryID(ctx, cfg, input)
+	if err != nil {
+		return nil, err
+	}
+	query, initializesAPI := prepareAPIQuery(cfg, d.apiInit.Load(), input, takeoutID)
 
 	err = d.client.invokeFlood(ctx, query, func() error {
 		var invokeErr error

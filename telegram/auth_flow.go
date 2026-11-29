@@ -2,6 +2,7 @@ package telegram
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,6 +25,13 @@ type CodeFunc func(ctx context.Context, phone string) (string, error)
 // hint is the optional hint the user configured for their 2FA.
 // Return an empty string or error to abort the login.
 type PasswordFunc func(ctx context.Context, hint string) (string, error)
+
+// PasswordSecretFunc returns the two-factor authentication password in
+// locked memory, so it never has to become a Go string (which cannot be
+// wiped). hint is the optional hint the user configured for their 2FA.
+// Return an empty buffer or error to abort the login. The login flow
+// destroys the buffer once it has used the password.
+type PasswordSecretFunc func(ctx context.Context, hint string) (*LockedBuffer, error)
 
 // TerminalCodeFunc reads a verification code from stdin.
 func TerminalCodeFunc() CodeFunc {
@@ -51,6 +59,35 @@ func TerminalPasswordFunc() PasswordFunc {
 			return "", fmt.Errorf("read password: %w", err)
 		}
 		return strings.TrimSpace(string(pw)), nil
+	}
+}
+
+// TerminalPasswordSecretFunc reads a 2FA password from stdin (hidden input)
+// straight into locked memory. It trims surrounding whitespace like
+// TerminalPasswordFunc and leaves nothing behind in the read buffer.
+func TerminalPasswordSecretFunc() PasswordSecretFunc {
+	return func(_ context.Context, hint string) (*LockedBuffer, error) {
+		if hint != "" {
+			fmt.Printf("Enter 2FA password (hint: %s): ", hint)
+		} else {
+			fmt.Print("Enter 2FA password: ")
+		}
+		pw, err := readPassword()
+		fmt.Println()
+		if err != nil {
+			return nil, fmt.Errorf("read password: %w", err)
+		}
+		// LockedBufferFromBytes wipes pw; trimming moves what is left into a
+		// buffer of its own so the discarded bytes are wiped too.
+		buf := LockedBufferFromBytes(pw)
+		trimmed := bytes.TrimSpace(buf.Bytes())
+		if len(trimmed) == buf.Len() {
+			return buf, nil
+		}
+		defer buf.Destroy()
+		out := NewLockedBuffer(len(trimmed))
+		copy(out.Bytes(), trimmed)
+		return out, nil
 	}
 }
 
@@ -114,6 +151,9 @@ func (c *Client) loginUser(ctx context.Context) error {
 		}
 
 		if errors.Is(err, Err2FARequired) {
+			if secretFn := c.cfg.PasswordSecretFunc; secretFn != nil {
+				return c.loginPasswordSecret(ctx, secretFn)
+			}
 			return c.loginPassword(ctx, pwFn)
 		}
 		if errors.Is(err, ErrSignUpRequired) {
@@ -129,16 +169,51 @@ func (c *Client) loginUser(ctx context.Context) error {
 }
 
 func (c *Client) loginPassword(ctx context.Context, pwFn PasswordFunc) error {
+	return c.loginPasswordFrom(ctx, func(ctx context.Context, hint string) ([]byte, func(), error) {
+		pw, err := pwFn(ctx, hint)
+		if err != nil {
+			return nil, nil, err
+		}
+		// The string is the caller's to keep; only this copy is wiped.
+		pwBytes := []byte(pw)
+		return pwBytes, func() { clear(pwBytes) }, nil
+	})
+}
+
+// loginPasswordSecret is loginPassword for a PasswordSecretFunc: the password
+// goes from the caller's LockedBuffer to the SRP computation without ever
+// being a Go string, and the buffer is destroyed once used.
+func (c *Client) loginPasswordSecret(ctx context.Context, secretFn PasswordSecretFunc) error {
+	return c.loginPasswordFrom(ctx, func(ctx context.Context, hint string) ([]byte, func(), error) {
+		buf, err := secretFn(ctx, hint)
+		if err != nil {
+			return nil, nil, err
+		}
+		if buf == nil || buf.Len() == 0 {
+			if buf != nil {
+				buf.Destroy()
+			}
+			return nil, nil, errors.New("no password given")
+		}
+		return buf.Bytes(), buf.Destroy, nil
+	})
+}
+
+// loginPasswordFrom drives the 2FA step of the login flow. next yields the
+// password for one attempt together with a release func that wipes it
+// afterwards; the bytes are never turned into a Go string.
+func (c *Client) loginPasswordFrom(ctx context.Context, next func(ctx context.Context, hint string) ([]byte, func(), error)) error {
 	fmt.Fprintln(os.Stderr, "login: 2FA required")
 	hint, _ := c.GetPasswordHint(ctx)
 
 	for attempt := 0; attempt < maxAuthRetries; attempt++ {
-		pw, err := pwFn(ctx, hint)
+		pw, release, err := next(ctx, hint)
 		if err != nil {
 			return fmt.Errorf("password input: %w", err)
 		}
 
-		_, err = c.CheckPassword(ctx, pw)
+		_, err = c.CheckPasswordBytes(ctx, pw)
+		release()
 		if err == nil {
 			fmt.Fprintln(os.Stderr, "login: 2FA authenticated")
 			return nil

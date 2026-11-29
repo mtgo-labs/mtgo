@@ -371,6 +371,7 @@ func (c *AuthMethods) SignOut(ctx context.Context) (bool, error) {
 	loss, _ := c.latchMainAuthLoss(errExplicitSignOut)
 	c.finishMainAuthInvalidation(loss)
 	c.cleanupSessionsLocked(false)
+	c.resetTakeout()
 	result := c.authLossResult(loss)
 	c.closeStorageLocked()
 	c.authDecisionMu.Unlock()
@@ -426,12 +427,35 @@ func (c *AuthMethods) GetPasswordHint(ctx context.Context) (string, error) {
 //	}
 //	fmt.Println("authenticated as:", user.FirstName)
 func (c *AuthMethods) CheckPassword(ctx context.Context, password string) (*types.User, error) {
+	// A Go string cannot be wiped; CheckPasswordBytes lets callers keep the
+	// password out of one.
+	return c.CheckPasswordBytes(ctx, []byte(password))
+}
+
+// CheckPasswordBytes authenticates the account's two-factor authentication
+// password, held in bytes so it never has to become a Go string — pass
+// LockedBuffer.Bytes(). password is used in place and left untouched for the
+// caller to wipe.
+//
+// Returns the authorized user on success, or an error if the client is not
+// connected, the password is wrong (PASSWORD_HASH_INVALID), or the RPC fails.
+//
+// Example:
+//
+//	buf := telegram.LockedBufferFromBytes([]byte(password))
+//	defer buf.Destroy()
+//	user, err := client.CheckPasswordBytes(ctx, buf.Bytes())
+//	if err != nil {
+//	    log.Fatal(err)
+//	}
+//	fmt.Println("authenticated as:", user.FirstName)
+func (c *AuthMethods) CheckPasswordBytes(ctx context.Context, password []byte) (*types.User, error) {
 	if err := c.ensureConnectedContext(ctx); err != nil {
 		return nil, err
 	}
 	ctx, authAttempt := c.withAuthAttempt(ctx)
 	c.Log.Debug("auth: CheckPassword")
-	srp, err := c.computeSRP(ctx, password)
+	srp, err := c.computeSRPBytes(ctx, password)
 	if err != nil {
 		return nil, fmt.Errorf("compute SRP: %w", err)
 	}
@@ -542,16 +566,25 @@ func (c *Client) commitAuthorizedUser(user *types.User, authGeneration uint64) e
 }
 
 func (c *Client) computeSRP(ctx context.Context, password string) (tg.InputCheckPasswordSRPClass, error) {
+	// The conversion copies; crypto.ComputeSRP wipes the copy.
+	return c.computeSRPBytes(ctx, []byte(password))
+}
+
+func (c *Client) computeSRPBytes(ctx context.Context, password []byte) (tg.InputCheckPasswordSRPClass, error) {
 	rpc := c.Raw()
 	pwd, err := rpc.AccountGetPassword(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get password: %w", err)
 	}
 
-	return computeCheckPasswordSRP(pwd, password)
+	return computeCheckPasswordSRPBytes(pwd, password)
 }
 
 func computeCheckPasswordSRP(pwd *tg.AccountPassword, password string) (tg.InputCheckPasswordSRPClass, error) {
+	return computeCheckPasswordSRPBytes(pwd, []byte(password))
+}
+
+func computeCheckPasswordSRPBytes(pwd *tg.AccountPassword, password []byte) (tg.InputCheckPasswordSRPClass, error) {
 	algo, ok := pwd.CurrentAlgo.(*tg.PasswordKdfAlgoSha256sha256pbkdf2hmacsha512iter100000sha256modPow)
 	if !ok {
 		return nil, fmt.Errorf("unsupported password KDF algorithm: %T", pwd.CurrentAlgo)
@@ -563,7 +596,7 @@ func computeCheckPasswordSRP(pwd *tg.AccountPassword, password string) (tg.Input
 	salt1 := algo.Salt1
 	salt2 := algo.Salt2
 
-	result, err := crypto.ComputeSRP(salt1, salt2, g, p, pwd.SRPB, pwd.SRPID, password)
+	result, err := crypto.ComputeSRPBytes(salt1, salt2, g, p, pwd.SRPB, pwd.SRPID, password)
 	if err != nil {
 		return nil, fmt.Errorf("compute SRP: %w", err)
 	}

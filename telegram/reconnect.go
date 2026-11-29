@@ -821,7 +821,7 @@ func (c *Client) reconnectOnce() (retErr error) {
 		return fmt.Errorf("%w: %d", ErrUnknownDC, dcID)
 	}
 
-	sess, err := session.NewSession(dc, st, c.config().Device.DeviceModel, c.config().Device.AppVersion, c.config().Device.SystemLangCode, c.config().Device.LangCode)
+	sess, err := c.newSession(dc, st)
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
@@ -1073,9 +1073,11 @@ func (rm *reconnectManager) loop(ctx context.Context, immediate bool, done chan 
 		if refreshOK {
 			// DC option refresh is best-effort. A terminal auth error latches
 			// authLoss and fails ownership; transient refresh failures must not
-			// suppress reconnect hooks or update-gap recovery.
+			// suppress update-gap recovery. The resubscribe re-establishes the
+			// update subscription on the new session (identification + state +
+			// reconnect hooks) and fires the hooks itself.
 			if rm.client.authLossError() == nil && rm.client.ownsMainSession(postSession) {
-				rm.client.fireReconnect()
+				rm.client.resubscribeUpdates("reconnect")
 			}
 		}
 	}()

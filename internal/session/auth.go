@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math/big"
+	"time"
 
 	"github.com/mtgo-labs/mtgo/internal/crypto"
 	"github.com/mtgo-labs/mtgo/internal/transport"
@@ -61,11 +62,26 @@ type Auth struct {
 	// keySet is the trusted-key set used for fingerprint verification. When
 	// nil, the static crypto.ServerKeyFingerprints are used (backward compat).
 	keySet *crypto.RSAKeySet
+	// clock stamps the unauthenticated frames' message IDs. It runs before a
+	// Session exists to learn the server time, so a skewed host clock can only
+	// be corrected here. nil means the system clock.
+	clock Clock
 }
 
 // SetKeySet injects a custom trusted-key set for DH fingerprint verification
 // and RSA key rotation. When not called, the bundled static keys are used.
 func (a *Auth) SetKeySet(ks *crypto.RSAKeySet) { a.keySet = ks }
+
+// SetClock sets the time source for the handshake's message IDs. Call it
+// before Create; nil selects the system clock.
+func (a *Auth) SetClock(c Clock) { a.clock = c }
+
+func (a *Auth) now() time.Time {
+	if a.clock != nil {
+		return a.clock.Now()
+	}
+	return time.Now()
+}
 
 func (a *Auth) innerDataDC() int32 {
 	dc := a.DC
@@ -102,7 +118,7 @@ func (a *Auth) sendUnencrypted(conn authTransport, obj tg.TLObject) error {
 		return err
 	}
 	var buf bytes.Buffer
-	if err := packUnencrypted(&buf, payload); err != nil {
+	if err := packUnencrypted(&buf, payload, a.now()); err != nil {
 		return err
 	}
 	return conn.Send(buf.Bytes())

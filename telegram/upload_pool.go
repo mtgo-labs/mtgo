@@ -316,9 +316,7 @@ func (c *Client) createUploadSession(ctx context.Context) (*dcSessionEntry, erro
 		return nil, fmt.Errorf("upload pool: set auth key: %w", err)
 	}
 
-	cfg := c.config()
-	sess, err := session.NewSession(dc, dcStorage, cfg.Device.DeviceModel,
-		cfg.Device.AppVersion, cfg.Device.SystemLangCode, cfg.Device.LangCode)
+	sess, err := c.newSession(dc, dcStorage)
 	if err != nil {
 		sessionTp.Close()
 		return nil, fmt.Errorf("upload pool: create session: %w", err)
@@ -331,7 +329,7 @@ func (c *Client) createUploadSession(ctx context.Context) (*dcSessionEntry, erro
 	}
 	sess.SetUpdateHandler(func(obj tg.TLObject) {})
 	sess.SetServerSalt(serverSalt)
-	sess.SetServerTime(time.Now())
+	sess.SetServerTime(c.now())
 
 	if err := sess.Connect(sessionTp, 15*time.Second); err != nil {
 		sessionTp.Close()
