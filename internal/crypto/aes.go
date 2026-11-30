@@ -3,6 +3,7 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"encoding/binary"
 	"fmt"
 	"sync"
 )
@@ -56,6 +57,23 @@ func xorInPlace(dst, a, b []byte) {
 	}
 }
 
+// [REVIEW PROTOTYPE C] xor16 sets the first 16 bytes of dst to a XOR b.
+// dst, a and b must be at least 16 bytes long.
+//
+// IGE chains two XORs around every AES block. With AES-NI a block encrypts in
+// ~7-11 ns, so the byte-at-a-time loop of xorInPlace (16 iterations, 3 memory
+// accesses each) cost about as much as the AES itself: 23-27% of PackRaw and
+// 25% of UnpackEnvelope at >= 16 KiB. Two 64-bit lanes do the same work in
+// 8 memory operations. The three index hints below are each one bounds check
+// that proves the length for the whole slice.
+func xor16(dst, a, b []byte) {
+	_ = b[15]
+	_ = a[15]
+	_ = dst[15]
+	binary.LittleEndian.PutUint64(dst[0:8], binary.LittleEndian.Uint64(a[0:8])^binary.LittleEndian.Uint64(b[0:8]))
+	binary.LittleEndian.PutUint64(dst[8:16], binary.LittleEndian.Uint64(a[8:16])^binary.LittleEndian.Uint64(b[8:16]))
+}
+
 // IGEEncrypt encrypts data using AES-256 in Infinite Garble Extension (IGE)
 // mode. The data length must be a multiple of 16. The key must be 32 bytes and
 // iv must be 32 bytes (split into two 16-byte halves for IGE chaining).
@@ -74,23 +92,55 @@ func IGEEncrypt(data, key, iv []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	result := getAESBuf(len(data))
+	igeEncryptBlocks(block, result, data, iv)
+	return result, nil
+}
+
+// [REVIEW PROTOTYPE B] igeEncryptInto is IGEEncrypt writing the ciphertext into
+// dst instead of into a pooled buffer, so a caller that owns the destination
+// (the packet being sealed) needs no intermediate ciphertext buffer, no copy
+// and no wipe. len(dst) must be >= len(data); dst and data must be entirely
+// disjoint (the chaining keeps a reference to each plaintext block).
+func igeEncryptInto(dst, data, key, iv []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	if len(data)%16 != 0 {
+		return fmt.Errorf("crypto/aes: IGE data length %d is not a multiple of 16", len(data))
+	}
+	if len(dst) < len(data) {
+		return fmt.Errorf("crypto/aes: IGE destination is %d bytes, shorter than the %d bytes of data", len(dst), len(data))
+	}
+	block, err := GetAESBlock(key)
+	if err != nil {
+		return err
+	}
+	igeEncryptBlocks(block, dst, data, iv)
+	return nil
+}
+
+// igeEncryptBlocks requires dst and data to be entirely disjoint. The output
+// block doubles as the AES scratch: cipher.Block permits src and dst to be the
+// same slice, which also keeps the two 16-byte temporaries on the stack (a
+// slice handed to an interface method escapes, and the previous version paid
+// two 16-byte heap allocations per call for them).
+func igeEncryptBlocks(block cipher.Block, dst, data, iv []byte) {
 	var iv1Buf, iv2Buf [16]byte
-	iv1 := iv1Buf[:]
-	iv2 := iv2Buf[:]
+	iv1 := iv1Buf[:] // c_(i-1)
+	iv2 := iv2Buf[:] // p_(i-1)
 	copy(iv1, iv[:16])
 	copy(iv2, iv[16:])
 
-	result := getAESBuf(len(data))
-	var xored, encrypted [16]byte
 	for i := 0; i < len(data); i += 16 {
-		chunk := data[i : i+16]
-		xorInPlace(xored[:], chunk, iv1)
-		block.Encrypt(encrypted[:], xored[:])
-		xorInPlace(result[i:i+16], encrypted[:], iv2)
-		iv1 = result[i : i+16]
-		iv2 = chunk
+		p := data[i : i+16]
+		c := dst[i : i+16]
+		xor16(c, p, iv1) // p_i ^ c_(i-1)
+		block.Encrypt(c, c)
+		xor16(c, c, iv2) // E(.) ^ p_(i-1) = c_i
+		iv1 = c
+		iv2 = p
 	}
-	return result, nil
 }
 
 // IGEDecrypt decrypts data using AES-256 in Infinite Garble Extension (IGE)
@@ -111,23 +161,29 @@ func IGEDecrypt(data, key, iv []byte) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	result := getAESBuf(len(data))
+	igeDecryptBlocks(block, result, data, iv)
+	return result, nil
+}
+
+// igeDecryptBlocks requires dst and data to be entirely disjoint; see
+// igeEncryptBlocks for the scratch-in-output trick.
+func igeDecryptBlocks(block cipher.Block, dst, data, iv []byte) {
 	var iv1Buf, iv2Buf [16]byte
-	iv1 := iv1Buf[:]
-	iv2 := iv2Buf[:]
+	iv1 := iv1Buf[:] // c_(i-1)
+	iv2 := iv2Buf[:] // p_(i-1)
 	copy(iv1, iv[:16])
 	copy(iv2, iv[16:])
 
-	result := getAESBuf(len(data))
-	var xored, decrypted [16]byte
 	for i := 0; i < len(data); i += 16 {
-		chunk := data[i : i+16]
-		xorInPlace(xored[:], chunk, iv2)
-		block.Decrypt(decrypted[:], xored[:])
-		xorInPlace(result[i:i+16], decrypted[:], iv1)
-		iv1 = chunk
-		iv2 = result[i : i+16]
+		c := data[i : i+16]
+		p := dst[i : i+16]
+		xor16(p, c, iv2) // c_i ^ p_(i-1)
+		block.Decrypt(p, p)
+		xor16(p, p, iv1) // D(.) ^ c_(i-1) = p_i
+		iv1 = c
+		iv2 = p
 	}
-	return result, nil
 }
 
 func incrementIV(iv []byte) {
@@ -187,11 +243,13 @@ func ctrCrypt(data, key, iv []byte) ([]byte, error) {
 // CTRCipher implements a stateful AES-256 CTR-mode stream cipher that can
 // process data incrementally across multiple calls while maintaining the
 // keystream position and IV counter.
+//
+// [REVIEW PROTOTYPE C] The keystream is produced by cipher.NewCTR. For an
+// *aes.Block that is the standard library's assembly multi-block CTR (the same
+// path TLS uses). The previous hand-written loop XORed one byte at a time and
+// re-checked the block position for every byte.
 type CTRCipher struct {
-	block     cipher.Block
-	iv        []byte
-	keystream [16]byte
-	pos       int
+	stream cipher.Stream
 }
 
 // NewCTRCipher creates a new CTRCipher initialized with the given 32-byte key
@@ -201,14 +259,11 @@ func NewCTRCipher(key, iv []byte) (*CTRCipher, error) {
 	if err != nil {
 		return nil, err
 	}
+	// ivCopy keeps the previous zero-padding behaviour for short IVs and
+	// ignores anything beyond 16 bytes, as before.
 	ivCopy := make([]byte, 16)
 	copy(ivCopy, iv)
-	c := &CTRCipher{
-		block: block,
-		iv:    ivCopy,
-	}
-	block.Encrypt(c.keystream[:], c.iv)
-	return c, nil
+	return &CTRCipher{stream: cipher.NewCTR(block, ivCopy)}, nil
 }
 
 // Process XORs data with the CTR keystream, advancing the IV counter and
@@ -226,14 +281,9 @@ func (c *CTRCipher) Process(data []byte) []byte {
 
 // ProcessTo XORs data with the CTR keystream and writes the result into out.
 // out must have length >= len(data). The cipher state is preserved between calls.
-func (c *CTRCipher) ProcessTo(data []byte, out []byte) {
-	for i := 0; i < len(data); i++ {
-		out[i] = data[i] ^ c.keystream[c.pos]
-		c.pos++
-		if c.pos >= 16 {
-			c.pos = 0
-			incrementIV(c.iv)
-			c.block.Encrypt(c.keystream[:], c.iv)
-		}
+func (c *CTRCipher) ProcessTo(data, out []byte) {
+	if len(data) == 0 {
+		return
 	}
+	c.stream.XORKeyStream(out, data)
 }
