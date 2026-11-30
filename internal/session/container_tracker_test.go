@@ -8,10 +8,13 @@ import (
 )
 
 type testSessionLogger struct {
-	warns []string
+	warns  []string
+	debugs []string
 }
 
-func (l *testSessionLogger) Debugf(string, ...any) {}
+func (l *testSessionLogger) Debugf(format string, v ...any) {
+	l.debugs = append(l.debugs, sprintf(format, v...))
+}
 
 func (l *testSessionLogger) Warnf(format string, v ...any) {
 	l.warns = append(l.warns, sprintf(format, v...))
@@ -64,14 +67,21 @@ func TestContainerTrackerLogsEvents(t *testing.T) {
 	tracker.AckChild(2001)
 	tracker.NackContainer(1001)
 
-	joined := strings.Join(logger.warns, "\n")
+	// Tracking and acknowledging happen for every healthy batch: debug. A
+	// rejection is an anomaly: warn.
+	joined := strings.Join(logger.debugs, "\n")
 	for _, want := range []string{
 		"container tracked container_msg_id=1001 children=2",
 		"container child acked child_msg_id=2001 container_msg_id=1001 remaining=1",
-		"container nacked container_msg_id=1001 children=2",
 	} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("logs = %q, want %q", joined, want)
+			t.Fatalf("debug logs = %q, want %q", joined, want)
 		}
+	}
+	if warns := strings.Join(logger.warns, "\n"); !strings.Contains(warns, "container nacked container_msg_id=1001 children=2") {
+		t.Fatalf("warn logs = %q, want the nack", warns)
+	}
+	if len(logger.warns) != 1 {
+		t.Errorf("healthy container events were logged as warnings: %q", logger.warns)
 	}
 }
