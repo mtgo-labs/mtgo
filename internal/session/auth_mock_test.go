@@ -44,6 +44,7 @@ type mockAuthServer struct {
 	wrongHash   bool                        // send a wrong new_nonce_hash1
 
 	// What the server observed.
+	clientMsgIDs []int64     // msg_id of every client frame, oldest first
 	innerData    tg.TLObject // decoded p_q_inner_data
 	newNonce     [32]byte
 	clientInner  []*tg.ClientDHInnerData
@@ -110,18 +111,26 @@ func newMockAuthServer(t testing.TB, configure func(*mockAuthServer)) *mockAuthS
 	return server
 }
 
-// clientAuth returns an Auth that trusts the mock's key and seals
-// p_q_inner_data with it.
-func (m *mockAuthServer) clientAuth(dc int, testMode bool) *Auth {
+// trust returns what a client needs to talk to this server: the key set that
+// trusts the mock's public key, and the function that seals p_q_inner_data
+// with it.
+func (m *mockAuthServer) trust() (*crypto.RSAKeySet, func(data []byte, fingerprint int64) ([]byte, error)) {
 	key := &crypto.ServerKey{N: m.priv.N, E: big.NewInt(int64(m.priv.E))}
 	keySet := crypto.NewRSAKeySet()
 	if err := keySet.VerifyAndAccept(crypto.ComputeFingerprint(key), key); err != nil {
 		m.tb.Fatalf("trust the mock key: %v", err)
 	}
+	pub := &m.priv.PublicKey
+	return keySet, func(data []byte, _ int64) ([]byte, error) { return rsaPadSeal(pub, data) }
+}
+
+// clientAuth returns an Auth that trusts the mock's key and seals
+// p_q_inner_data with it.
+func (m *mockAuthServer) clientAuth(dc int, testMode bool) *Auth {
+	keySet, seal := m.trust()
 	a := &Auth{DC: dc, TestMode: testMode}
 	a.SetKeySet(keySet)
-	pub := &m.priv.PublicKey
-	a.rsaEncrypt = func(data []byte, _ int64) ([]byte, error) { return rsaPadSeal(pub, data) }
+	a.rsaEncrypt = seal
 	return a
 }
 
@@ -155,6 +164,7 @@ func (m *mockAuthServer) Send(data []byte) error {
 	if n > len(data)-20 {
 		return m.errf("declared length %d exceeds %d-byte frame", n, len(data))
 	}
+	m.clientMsgIDs = append(m.clientMsgIDs, int64(binary.LittleEndian.Uint64(data[8:16])))
 	obj, err := decodeHandshakeRequest(data[20 : 20+n])
 	if err != nil {
 		return m.errf("decode client frame: %v", err)
@@ -178,6 +188,14 @@ func (m *mockAuthServer) Send(data []byte) error {
 	}
 	return nil
 }
+
+// The temp-key handshake takes the wider session Transport; these keep the
+// mock usable there as well.
+
+func (m *mockAuthServer) Close() error                     { return nil }
+func (m *mockAuthServer) IsConnected() bool                { return true }
+func (m *mockAuthServer) SetWriteDeadline(time.Time) error { return nil }
+func (m *mockAuthServer) SetReadDeadline(time.Time) error  { return nil }
 
 func (m *mockAuthServer) Recv() ([]byte, error) {
 	if len(m.replies) == 0 {

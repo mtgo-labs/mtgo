@@ -21,3 +21,13 @@ func NewLockedBuffer(size int) *LockedBuffer { return securemem.New(size) }
 // LockedBufferFromBytes moves b into a LockedBuffer and wipes b, so the
 // secret ends up in one place only.
 func LockedBufferFromBytes(b []byte) *LockedBuffer { return securemem.FromBytes(b) }
+
+// warnIfUnlocked reports a secret buffer the OS would not lock. Destroy
+// still wipes it, but it is ordinary memory meanwhile and may have reached
+// swap, which is worth a log line rather than silence.
+func (c *Client) warnIfUnlocked(buf *LockedBuffer) {
+	if buf == nil || buf.Locked() || c.Log == nil {
+		return
+	}
+	c.Log.Warnf("telegram: 2FA password buffer is not locked (the OS refused mlock); it may be swapped to disk")
+}

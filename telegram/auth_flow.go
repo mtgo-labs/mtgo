@@ -195,6 +195,7 @@ func (c *Client) loginPasswordSecret(ctx context.Context, secretFn PasswordSecre
 			}
 			return nil, nil, errors.New("no password given")
 		}
+		c.warnIfUnlocked(buf)
 		return buf.Bytes(), buf.Destroy, nil
 	})
 }
