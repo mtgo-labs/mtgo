@@ -188,6 +188,9 @@ type Session struct {
 	pfsRecoveryMu sync.Mutex
 	pfsWriteMu    sync.RWMutex
 	pfsInit       func(context.Context) error
+	// pfsRotate, when set, rotates the temporary key in place when it
+	// approaches expiry. Without it an expiring key ends the session.
+	pfsRotate func(context.Context) error
 	// writeMux serializes writes to the transport. Every outbound message
 	// (RPC, service, ack, ping) acquires this mutex, writes directly, and
 	// releases it. No goroutine hop, no channel, no silent drops.
@@ -729,6 +732,15 @@ func (s *Session) SetPFS(mgr *TempKeyManager) {
 func (s *Session) SetPFSInitConnection(fn func(context.Context) error) {
 	s.mu.Lock()
 	s.pfsInit = fn
+	s.mu.Unlock()
+}
+
+// SetPFSRotation sets the callback used to rotate the temporary key in place
+// when it approaches expiry: the session runs it from pfsRenewalLoop instead
+// of ending the session so the client can reconnect with a fresh key.
+func (s *Session) SetPFSRotation(fn func(context.Context) error) {
+	s.mu.Lock()
+	s.pfsRotate = fn
 	s.mu.Unlock()
 }
 
@@ -1922,7 +1934,7 @@ func (s *Session) ensureFreshSalt(ctx context.Context) int64 {
 	if s.log != nil {
 		s.log.Warnf("salt pre-fetch: salt expired before send, triggering immediate refresh")
 	}
-	s.sendServiceMessage(&tg.GetFutureSaltsRequest{Num: numFutureSalts})
+	s.sendServiceMessage(ctx, &tg.GetFutureSaltsRequest{Num: numFutureSalts})
 
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -1937,7 +1949,10 @@ func (s *Session) storeFutureSalts(fs *tg.FutureSalts) {
 	s.saltMgr.StoreFromFutureSalts(saltEntriesFromFuture(fs.Salts))
 }
 
-func (s *Session) sendServiceMessage(body tg.TLObject) error {
+// sendServiceMessage packs and writes a service message. ctx is only
+// consulted for the PFS recovery marker (see writeEncryptedDirect); a nil ctx
+// is an ordinary service write and honors the recovery pause.
+func (s *Session) sendServiceMessage(ctx context.Context, body tg.TLObject) error {
 	select {
 	case <-s.done:
 		return ErrSessionClosed
@@ -1950,7 +1965,7 @@ func (s *Session) sendServiceMessage(body tg.TLObject) error {
 		}
 		return fmt.Errorf("session: pack service message: %w", err)
 	}
-	if err := s.writeEncryptedDirect(encrypted, 10*time.Second); err != nil {
+	if err := s.writeEncryptedDirect(ctx, encrypted, 10*time.Second); err != nil {
 		if s.log != nil {
 			s.log.Warnf("session: service message write failed (%T): %v", body, err)
 		}
@@ -2047,10 +2062,16 @@ func (s *Session) writeEncrypted(ctx context.Context, encrypted []byte, timeout 
 	return s.writeEncryptedImpl(deadline, encrypted)
 }
 
-// writeEncryptedDirect is the context-less variant used by service messages.
-func (s *Session) writeEncryptedDirect(encrypted []byte, timeout time.Duration) error {
-	s.pfsWriteMu.RLock()
-	defer s.pfsWriteMu.RUnlock()
+// writeEncryptedDirect is the service-message variant of writeEncrypted. A
+// ctx carrying the PFS recovery marker skips the pause lock: the recovery
+// holds it exclusively while it rebinds the key, and its own frames (salt
+// refresh, the bind query) have to travel, or the rebind waits for itself
+// forever. ctx may be nil.
+func (s *Session) writeEncryptedDirect(ctx context.Context, encrypted []byte, timeout time.Duration) error {
+	if ctx == nil || ctx.Value(pfsRecoveryContextKey{}) == nil {
+		s.pfsWriteMu.RLock()
+		defer s.pfsWriteMu.RUnlock()
+	}
 	return s.writeEncryptedImpl(time.Now().Add(timeout), encrypted)
 }
 
@@ -2276,7 +2297,7 @@ func (s *Session) pingLoop(ctx context.Context) error {
 		s.curPongCh = pongCh
 		s.pingMux.Unlock()
 
-		if err := s.writeEncryptedDirect(encrypted, 10*time.Second); err != nil {
+		if err := s.writeEncryptedDirect(ctx, encrypted, 10*time.Second); err != nil {
 			s.removePingCallback(pingID)
 			return fmt.Errorf("session: ping write failed: %w", err)
 		}
@@ -2471,7 +2492,7 @@ func (s *Session) ackLoop(ctx context.Context) error {
 		batch := make([]int64, len(buf))
 		copy(batch, buf)
 		start := time.Now()
-		if err := s.sendServiceMessage(&tg.MsgsAck{MsgIds: batch}); err != nil {
+		if err := s.sendServiceMessage(ctx, &tg.MsgsAck{MsgIds: batch}); err != nil {
 			return fmt.Errorf("session: flush acknowledgements: %w", err)
 		}
 		buf = buf[:0]
@@ -2543,24 +2564,46 @@ func (s *Session) saltLoop(ctx context.Context) error {
 //
 // Ported from tdesktop's create_gen_auth_key_actor renewal timer and
 // gotd/td's session.rekey logic. See https://core.telegram.org/api/pfs.
+// pfsRenewalLoop rotates the temporary key before it expires. With a
+// rotation callback set (SetPFSRotation) the key is rotated in place and the
+// session stays up; the loop then waits out the successor key's lifetime.
+// Without a callback the loop errors when the key is due, which ends the
+// session so the client reconnects with a fresh key — the pre-existing
+// behavior.
 func (s *Session) pfsRenewalLoop(ctx context.Context) error {
 	pfs := s.PFS()
 	if pfs == nil || !pfs.IsEnabled() {
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	for {
+		s.mu.RLock()
+		rotate := s.pfsRotate
+		s.mu.RUnlock()
 
-	wait := pfs.rotationDueIn()
-	if wait <= 0 {
-		return fmt.Errorf("session: pfs temp key needs rotation")
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return fmt.Errorf("session: pfs temp key needs rotation")
+		wait := pfs.rotationDueIn()
+		if wait <= 0 && rotate == nil {
+			return fmt.Errorf("session: pfs temp key needs rotation")
+		}
+		if wait < 0 {
+			wait = 0
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if rotate == nil {
+			return fmt.Errorf("session: pfs temp key needs rotation")
+		}
+		if err := rotate(ctx); err != nil {
+			return fmt.Errorf("session: pfs temp key rotation: %w", err)
+		}
+		if s.log != nil {
+			s.log.Debugf("session: pfs temp key rotated in place")
+		}
 	}
 }
 
@@ -2576,7 +2619,7 @@ func (s *Session) fetchSaltsWithRetry(ctx context.Context) {
 			return
 		}
 
-		s.sendServiceMessage(&tg.GetFutureSaltsRequest{Num: numFutureSalts})
+		s.sendServiceMessage(ctx, &tg.GetFutureSaltsRequest{Num: numFutureSalts})
 
 		select {
 		case <-ctx.Done():
@@ -2996,7 +3039,7 @@ func (s *Session) handleRawMsgsStateReq(msgID int64, body []byte) {
 			info[i] = 0x01
 		}
 	}
-	s.sendServiceMessage(&tg.MsgsStateInfo{
+	s.sendServiceMessage(context.TODO(), &tg.MsgsStateInfo{
 		ReqMsgID: msgID,
 		Info:     string(info),
 	})
@@ -3020,7 +3063,7 @@ func (s *Session) handleRawMsgResendReq(reqMsgID int64, body []byte) {
 	for _, id := range msgIDs {
 		// Try to re-send the original encrypted payload.
 		if payload := s.pending.GetPayload(id); payload != nil {
-			_ = s.writeEncryptedDirect(payload, 10*time.Second)
+			_ = s.writeEncryptedDirect(context.TODO(), payload, 10*time.Second)
 			continue
 		}
 		if seqNo, bodyRaw, ok := s.pending.GetResendMessage(id); ok {
@@ -3030,7 +3073,7 @@ func (s *Session) handleRawMsgResendReq(reqMsgID int64, body []byte) {
 			s.mu.RUnlock()
 			payload, err := crypto.PackRaw(id, seqNo, bodyRaw, s.saltMgr.Load(), s.sessionIDBytes(), authKey, authKeyID)
 			if err == nil {
-				err = s.writeEncryptedDirect(payload, 10*time.Second)
+				err = s.writeEncryptedDirect(context.TODO(), payload, 10*time.Second)
 			}
 			if err == nil {
 				continue
@@ -3057,7 +3100,7 @@ func (s *Session) handleRawMsgResendReq(reqMsgID int64, body []byte) {
 			info[i] = 0x01
 		}
 	}
-	s.sendServiceMessage(&tg.MsgsStateInfo{
+	s.sendServiceMessage(context.TODO(), &tg.MsgsStateInfo{
 		ReqMsgID: reqMsgID,
 		Info:     string(info),
 	})

@@ -101,7 +101,7 @@ func (s *Session) sendStateReq(msgIDs []int64) int64 {
 	if err != nil {
 		return 0
 	}
-	if err := s.writeEncryptedDirect(encrypted, 10*time.Second); err != nil {
+	if err := s.writeEncryptedDirect(context.TODO(), encrypted, 10*time.Second); err != nil {
 		if s.log != nil {
 			s.log.Warnf("state-check: failed to send msgs_state_req: %v", err)
 		}
