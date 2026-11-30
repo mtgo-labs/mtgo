@@ -116,6 +116,11 @@ func (e *DeliveryError) Error() string {
 
 func (e *DeliveryError) Unwrap() error { return e.Err }
 
+// ErrAuthKeyMismatch reports an inbound frame addressed to a different auth
+// key: the session's key state and the server's have diverged, and the
+// session was ended so the owner can re-authenticate.
+var ErrAuthKeyMismatch = errors.New("session: inbound frame is for another auth key")
+
 // ErrorClass classifies a transport or session error for reconnect decisions.
 type ErrorClass int
 

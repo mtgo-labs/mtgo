@@ -150,6 +150,11 @@ type Session struct {
 	// from every pack path, and the session id can rotate at runtime
 	// (resetMessageSession).
 	sidMux sync.RWMutex
+	// prevSid is the id before the last rotation. Queries sent under it are
+	// still in flight and their responses are tagged with it, so it keeps
+	// decrypting for previousSessionIDGrace. Guarded by sidMux.
+	prevSid      []byte
+	prevSidUntil time.Time
 
 	// msgFactory generates unique message IDs and sequence numbers.
 	msgFactory *MsgFactory
@@ -255,6 +260,11 @@ type Session struct {
 	writeBreakerOpen      atomic.Bool
 	// noWorkersStreak counts consecutive "No workers running" RPC errors;
 	// the session recycles itself when it reaches noWorkersRecycleThreshold.
+	// droppedFrames counts inbound frames dropped for failing an integrity,
+	// shape or msg_id check. The log line is rate-limited; the count is exact.
+	droppedFrames atomic.Uint64
+	dropLogAt     atomic.Int64 // unix nanos of the last drop log line
+
 	noWorkersStreak   atomic.Int32
 	noWorkersRecycled atomic.Bool
 	// connectedAt is set when the session reaches StateActive and cleared on
@@ -400,6 +410,11 @@ func (s *Session) HealthSnapshot() SessionHealthSnapshot {
 	}
 	return snapshot
 }
+
+// DroppedFrames returns how many inbound frames the session has dropped for
+// failing an integrity, shape or msg_id check. A rising count on a healthy
+// connection means the key state or the clock reference is wrong.
+func (s *Session) DroppedFrames() uint64 { return s.droppedFrames.Load() }
 
 func (s *Session) SetLogger(l sessionLogger) {
 	s.mu.Lock()
@@ -622,6 +637,25 @@ func (s *Session) addAck(msgID int64) {
 	case <-s.done:
 	}
 }
+
+// dropLogInterval spaces the log lines for dropped frames.
+const dropLogInterval = 10 * time.Second
+
+// logDropf logs a dropped frame at most once per dropLogInterval. Every drop
+// is counted in DroppedFrames regardless.
+func (s *Session) logDropf(format string, args ...any) {
+	nanos := time.Now().UnixNano()
+	if nanos-s.dropLogAt.Load() < int64(dropLogInterval) {
+		return
+	}
+	s.dropLogAt.Store(nanos)
+	if s.log != nil {
+		s.log.Warnf(format, args...)
+	}
+}
+
+// serverTimeOf returns the server time encoded in a server-originated msg_id.
+func serverTimeOf(msgID int64) time.Time { return time.Unix(msgID>>32, 0) }
 
 func requiresAck(seqNo uint32) bool {
 	return seqNo&1 != 0
@@ -858,9 +892,26 @@ func (s *Session) rotateSessionID() bool {
 	s.sessionID = int64(binary.LittleEndian.Uint64(sid[:]))
 	s.mu.Unlock()
 	s.sidMux.Lock()
+	s.prevSid = append(s.prevSid[:0], s.sidBytes[:]...)
+	s.prevSidUntil = time.Now().Add(previousSessionIDGrace)
 	s.sidBytes = sid
 	s.sidMux.Unlock()
 	return true
+}
+
+// previousSessionIDGrace is how long the id before a rotation keeps
+// decrypting: long enough for responses to queries sent under it to arrive.
+const previousSessionIDGrace = time.Minute
+
+// previousSessionIDBytes returns the session id before the last rotation
+// while its grace period lasts, else nil.
+func (s *Session) previousSessionIDBytes() []byte {
+	s.sidMux.RLock()
+	defer s.sidMux.RUnlock()
+	if s.prevSid == nil || !time.Now().Before(s.prevSidUntil) {
+		return nil
+	}
+	return s.prevSid
 }
 
 // packAndWrite registers a pending handle for msgID, stores the encrypted
@@ -1973,10 +2024,6 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 	var handlers sync.WaitGroup
 	defer handlers.Wait()
 
-	// Drop-diagnostics for the msg_id validator (rate-limited logging).
-	var droppedFrames int
-	lastDropLog := time.Now()
-
 	for {
 		select {
 		case <-ctx.Done():
@@ -2038,33 +2085,46 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 			continue
 		}
 
+		// A frame for another auth key means this session's key state and the
+		// server's have diverged: nothing else arriving here can be trusted
+		// to be for us. End the session so the owner re-authenticates.
+		if len(data) >= 24 && !bytes.Equal(data[:8], authKeyID) {
+			s.pending.RejectAll(ErrAuthKeyMismatch)
+			return ErrAuthKeyMismatch
+		}
+
 		raw, decrypted, err := unpackIncomingMessageEnvelope(data, s.sessionIDBytes(), authKey, authKeyID)
 		if err != nil {
-			if _, ok := err.(*tgerr.SecurityCheckMismatch); ok {
-				return err
+			// A response to a query sent before the session id was rotated
+			// is still tagged with the previous id.
+			if prev := s.previousSessionIDBytes(); prev != nil {
+				raw, decrypted, err = unpackIncomingMessageEnvelope(data, prev, authKey, authKeyID)
 			}
-			// Undecryptable or malformed frame: drop it, but log loudly —
-			// silent drops here surface later as hung RPCs and reconnect
-			// churn (e.g. the 1 MiB message-body cap incident).
-			if s.log != nil {
-				s.log.Warnf("session: dropped incoming frame (%d bytes): %v", len(data), err)
-			}
+		}
+		if err != nil {
+			// Failed its integrity or shape check: drop the frame and keep
+			// the connection; its callers fail on their own timeouts. A
+			// flood of bad frames must not flood the log, so the line is
+			// rate-limited while the count stays exact.
+			s.droppedFrames.Add(1)
+			s.logDropf("session: dropped an incoming frame (%d bytes): %v", len(data), err)
 			continue
 		}
 
-		// Rate-limited logging for validation drops: a wedged validator
-		// (clock reference drift) rejects EVERY frame silently — observable
-		// only as "updates stopped" with healthy connections.
-		if ok, reason := s.msgIDValidator.CheckWithReason(raw.MsgID); !ok {
+		// MTProto requires the messages that carry the server's time (a salt
+		// change, an invalid-time notice, a new session) to be processed
+		// before the msg_id time check: they are how a client whose clock is
+		// off learns the correct time. Checked against the skewed clock
+		// first, every correction was rejected and a client with a persisted
+		// key could never connect.
+		valid, reason := s.msgIDValidator.CheckWithReason(raw.MsgID)
+		if !valid {
+			valid = s.correctServerTime(raw)
+		}
+		if !valid {
 			crypto.ReleaseAESBuf(decrypted)
-			droppedFrames++
-			if time.Since(lastDropLog) >= 10*time.Second {
-				if s.log != nil {
-					s.log.Warnf("session: dropped %d inbound frames to msg_id validation; last rejection: %s", droppedFrames, reason)
-				}
-				droppedFrames = 0
-				lastDropLog = time.Now()
-			}
+			s.droppedFrames.Add(1)
+			s.logDropf("session: dropped inbound frames that failed msg_id validation; last rejection: %s", reason)
 			continue
 		}
 
@@ -2074,7 +2134,7 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 		// accurate for the session lifetime without waiting for a 16/17
 		// correction (tdlib's check_packet pattern). Cheap lock-free CAS; only
 		// ever moves the offset forward, so it cannot perturb msg_id ordering.
-		s.msgFactory.AdvanceServerTime(time.Unix(raw.MsgID>>32, 0))
+		s.msgFactory.AdvanceServerTime(serverTimeOf(raw.MsgID))
 		s.lastActivityTime.Store(time.Now().UnixNano())
 
 		if requiresAck(raw.SeqNo) {

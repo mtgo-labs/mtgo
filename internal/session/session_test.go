@@ -432,9 +432,15 @@ func frameMsgKey(authKeyPart, plaintext []byte) []byte {
 // Inbound frames must come from here: one encrypted with crypto.Pack is a
 // client frame and is rejected by the session's decrypt path.
 func packServerFrame(s *Session, msgID int64, seqNo uint32, body []byte) []byte {
+	return packServerFrameFor(s, s.sessionIDBytes(), msgID, seqNo, body)
+}
+
+// packServerFrameFor is packServerFrame for an explicit session id, the way
+// the server tags a response with the id the query was sent under.
+func packServerFrameFor(s *Session, sessionID []byte, msgID int64, seqNo uint32, body []byte) []byte {
 	plaintext := make([]byte, 0, 48+len(body))
 	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(s.saltMgr.Load()))
-	plaintext = append(plaintext, s.sessionIDBytes()...)
+	plaintext = append(plaintext, sessionID...)
 	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(msgID))
 	plaintext = binary.LittleEndian.AppendUint32(plaintext, seqNo)
 	plaintext = binary.LittleEndian.AppendUint32(plaintext, uint32(len(body)))

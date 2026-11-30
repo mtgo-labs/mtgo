@@ -38,17 +38,31 @@ func (v *msgIDValidator) Check(msgID int64) bool {
 // reference drifted from server time) makes a client go deaf with healthy
 // connections and no diagnostics — the reason must be observable.
 func (v *msgIDValidator) CheckWithReason(msgID int64) (bool, string) {
+	return v.check(msgID, false)
+}
+
+// CheckIgnoringWindow is CheckWithReason without the time-window test.
+// Parity and the replay check still apply. It is for the messages that carry
+// the server's time: they have to be processed before that test, because
+// they are how a client whose clock is off learns the correct time.
+func (v *msgIDValidator) CheckIgnoringWindow(msgID int64) (bool, string) {
+	return v.check(msgID, true)
+}
+
+func (v *msgIDValidator) check(msgID int64, ignoreWindow bool) (bool, string) {
 	if msgID%2 != 1 {
 		return false, "even msg_id (not server-originated)"
 	}
 
-	now := v.serverTS()
-	msgTime := msgID >> 32
-	if msgTime > now+int64(msgIDFutureWindow/time.Second) {
-		return false, fmt.Sprintf("msg_id timestamp %d is in the future vs reference %d (reference not synced to server time?)", msgTime, now)
-	}
-	if msgTime < now-int64(msgIDPastWindow/time.Second) {
-		return false, fmt.Sprintf("msg_id timestamp %d is older than the %s replay window vs reference %d (reference ahead of server time?)", msgTime, msgIDPastWindow, now)
+	if !ignoreWindow {
+		now := v.serverTS()
+		msgTime := msgID >> 32
+		if msgTime > now+int64(msgIDFutureWindow/time.Second) {
+			return false, fmt.Sprintf("msg_id timestamp %d is in the future vs reference %d (reference not synced to server time?)", msgTime, now)
+		}
+		if msgTime < now-int64(msgIDPastWindow/time.Second) {
+			return false, fmt.Sprintf("msg_id timestamp %d is older than the %s replay window vs reference %d (reference ahead of server time?)", msgTime, msgIDPastWindow, now)
+		}
 	}
 
 	v.mu.Lock()
