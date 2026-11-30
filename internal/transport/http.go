@@ -44,6 +44,25 @@ type httpResult struct {
 	err  error
 }
 
+// HTTPStatusError is a non-200 reply from an HTTP transport endpoint. The
+// session and the reconnect logic classify it with errors.As: 429 and 5xx
+// are Retryable — another try or another endpoint may succeed — other codes
+// are permanent for that request.
+type HTTPStatusError struct {
+	Code   int
+	Status string
+}
+
+func (e *HTTPStatusError) Error() string {
+	return fmt.Sprintf("http transport: unexpected status %s", e.Status)
+}
+
+// Retryable reports whether retrying — this endpoint later, or another
+// endpoint — can plausibly succeed.
+func (e *HTTPStatusError) Retryable() bool {
+	return e.Code == http.StatusTooManyRequests || e.Code >= 500
+}
+
 // HTTP implements the MTProto HTTP transport. Send submits bounded
 // asynchronous POSTs while Recv returns non-empty response bodies.
 type HTTP struct {
@@ -186,9 +205,22 @@ func (h *HTTP) Send(buf *bytes.Buffer) error {
 	return nil
 }
 
-// Recv blocks until an HTTP response contains an MTProto payload.
+// Recv blocks until an HTTP response contains an MTProto payload. The
+// configured read deadline is honored exactly — it used to be capped at the
+// per-request timeout, so a session idle deadline longer than one http_wait
+// expired early and spun the read loop. With no deadline Recv blocks until
+// Close, like the stream transports: the poll goroutine already bounds each
+// request.
 func (h *HTTP) Recv() ([]byte, error) {
-	ctx, cancel := h.requestContext(h.readDeadline.Load())
+	var (
+		ctx    context.Context
+		cancel context.CancelFunc
+	)
+	if nanos := h.readDeadline.Load(); nanos != 0 {
+		ctx, cancel = context.WithDeadline(h.ctx, time.Unix(0, nanos))
+	} else {
+		ctx, cancel = context.WithCancel(h.ctx)
+	}
 	defer cancel()
 	select {
 	case result := <-h.inbox:
@@ -278,7 +310,9 @@ func (h *HTTP) poll(frame func(context.Context) ([]byte, error)) {
 			if h.ctx.Err() != nil {
 				return
 			}
-			if IsTransportError(err) || errors.Is(err, ErrPayloadTooLarge) {
+			var statusErr *HTTPStatusError
+			if IsTransportError(err) || errors.Is(err, ErrPayloadTooLarge) ||
+				(errors.As(err, &statusErr) && !statusErr.Retryable()) {
 				h.deliver(httpResult{err: err})
 				return
 			}
@@ -317,7 +351,7 @@ func (h *HTTP) post(ctx context.Context, payload []byte) (data []byte, err error
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 4096))
-		return nil, fmt.Errorf("http transport: unexpected status %s", response.Status)
+		return nil, &HTTPStatusError{Code: response.StatusCode, Status: response.Status}
 	}
 	data, err = io.ReadAll(io.LimitReader(response.Body, h.maxResponseBytes+1))
 	if err != nil {
