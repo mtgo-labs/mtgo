@@ -751,17 +751,28 @@ func (s *Session) SetClock(c Clock) {
 		c = systemClock{}
 	}
 	s.msgFactory.SetClock(c)
-	s.saltMgr.SetNowFunc(c.Now)
+	// Salt validity windows are stamped in server time, so the salt manager
+	// reads the corrected time, not the raw clock. With only the raw clock a
+	// skewed host made every salt look expired and each send stall on a
+	// refresh that could never succeed.
+	s.saltMgr.SetNowFunc(s.serverNow)
 	s.msgIDValidator.serverTS = func() int64 {
 		return c.Now().Unix() + s.msgFactory.ServerTimeOffset()
 	}
+}
+
+// serverNow is the session clock shifted by the server-time offset learned
+// so far. It is the reference for everything the server stamps in its own
+// time: salt validity windows and inbound message IDs.
+func (s *Session) serverNow() time.Time {
+	return s.msgFactory.now().Add(time.Duration(s.msgFactory.ServerTimeOffset()) * time.Second)
 }
 
 // Now returns the current time on the session's clock, shifted by the
 // server-time offset learned so far. Inbound message IDs and salt windows are
 // validated against this reference.
 func (s *Session) Now() time.Time {
-	return s.msgFactory.now().Add(time.Duration(s.msgFactory.ServerTimeOffset()) * time.Second)
+	return s.serverNow()
 }
 
 // DC returns the data center this session is associated with.

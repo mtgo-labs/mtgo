@@ -8,6 +8,7 @@ import (
 	"math/big"
 
 	"github.com/mtgo-labs/mtgo/internal/crypto"
+	"github.com/mtgo-labs/mtgo/internal/securemem"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
@@ -35,7 +36,12 @@ func computeNewPasswordHash(algo *tg.PasswordKdfAlgoSha256sha256pbkdf2hmacsha512
 	newAlgo := *algo
 	newAlgo.Salt1 = extendedSalt1
 
-	x := new(big.Int).SetBytes(crypto.ComputePasswordHash(password, newAlgo.Salt1, newAlgo.Salt2))
+	// The hash is password-equivalent. Keep it in locked memory for the few
+	// lines it is needed and wipe it after; the slice ComputePasswordHash
+	// returns would otherwise linger until the garbage collector got to it.
+	xHash := securemem.FromBytes(crypto.ComputePasswordHash(password, newAlgo.Salt1, newAlgo.Salt2))
+	defer xHash.Destroy()
+	x := new(big.Int).SetBytes(xHash.Bytes())
 	p := new(big.Int).SetBytes(newAlgo.P)
 	g := big.NewInt(int64(newAlgo.G))
 	hash := new(big.Int).Exp(g, x, p).Bytes()

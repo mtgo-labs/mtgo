@@ -2214,6 +2214,12 @@ func (c *Client) prepareSessionPFS(sess *session.Session, st storage.Storage, dc
 		}
 	}
 	mgr := session.NewTempKeyManager(dc.ID, dc.TestMode, permKey, true, st, permKeyCreatedAt)
+	// The temporary-key handshake gets the same clock and trust root as the
+	// permanent-key one.
+	mgr.SetClock(c.config().Clock)
+	if c.keySet != nil {
+		mgr.SetKeySet(c.keySet)
+	}
 	if err := mgr.Generate(sessionTp); err != nil {
 		return fmt.Errorf("PFS: generate temporary auth key for DC %d: %w", dc.ID, err)
 	}
