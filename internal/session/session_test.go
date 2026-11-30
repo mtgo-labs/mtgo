@@ -432,9 +432,15 @@ func frameMsgKey(authKeyPart, plaintext []byte) []byte {
 // Inbound frames must come from here: one encrypted with crypto.Pack is a
 // client frame and is rejected by the session's decrypt path.
 func packServerFrame(s *Session, msgID int64, seqNo uint32, body []byte) []byte {
+	return packServerFrameFor(s, s.sessionIDBytes(), msgID, seqNo, body)
+}
+
+// packServerFrameFor is packServerFrame for an explicit session id, the way
+// the server tags a response with the id the query was sent under.
+func packServerFrameFor(s *Session, sessionID []byte, msgID int64, seqNo uint32, body []byte) []byte {
 	plaintext := make([]byte, 0, 48+len(body))
 	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(s.saltMgr.Load()))
-	plaintext = append(plaintext, s.sessionIDBytes()...)
+	plaintext = append(plaintext, sessionID...)
 	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(msgID))
 	plaintext = binary.LittleEndian.AppendUint32(plaintext, seqNo)
 	plaintext = binary.LittleEndian.AppendUint32(plaintext, uint32(len(body)))
@@ -545,8 +551,9 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 	s.ackCh = make(chan int64, 1024)
 	s.pingCbs = make(map[int64]chan struct{})
 	s.done = make(chan struct{})
+	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.sm.forceSetState(StateActive)
-	started := make(chan struct{}, 2)
+	started := make(chan struct{}, 3)
 	go func() {
 		started <- struct{}{}
 		_ = s.readLoop(ctx)
@@ -555,6 +562,11 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 		started <- struct{}{}
 		_ = s.ackLoop(ctx)
 	}()
+	go func() {
+		started <- struct{}{}
+		_ = s.updateLoop(ctx)
+	}()
+	<-started
 	<-started
 	<-started
 	return func() {
@@ -1713,36 +1725,34 @@ func TestStopCancelsStartupPing(t *testing.T) {
 	}
 }
 
-func TestDispatchUpdateBackpressuresAtCapacity(t *testing.T) {
+// dispatchUpdate only ever enqueues: even with every handler slot taken it
+// returns at once, so the receive loop is never parked behind user code.
+func TestDispatchUpdateReturnsWhenHandlersAreAtCapacity(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	for range cap(s.updateSem) {
 		s.updateSem <- struct{}{}
 	}
 
-	called := make(chan struct{})
-	s.SetUpdateHandler(func(tg.TLObject) { close(called) })
-	dispatched := make(chan struct{})
+	called := make(chan tg.TLObject, 1)
+	s.SetUpdateHandler(func(obj tg.TLObject) { called <- obj })
+
+	done := make(chan struct{})
 	go func() {
 		s.dispatchUpdate(&tg.PingRequest{PingID: 1})
-		close(dispatched)
+		close(done)
 	}()
-
 	select {
-	case <-dispatched:
-		t.Fatal("dispatchUpdate returned while the semaphore was full")
-	case <-time.After(20 * time.Millisecond):
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("dispatchUpdate did not return while handlers were at capacity")
 	}
-
-	<-s.updateSem
 	select {
 	case <-called:
-	case <-time.After(time.Second):
-		t.Fatal("update was dropped after capacity became available")
+		t.Fatal("the update was delivered although no handler slot was free")
+	case <-time.After(20 * time.Millisecond):
 	}
-	select {
-	case <-dispatched:
-	case <-time.After(time.Second):
-		t.Fatal("dispatchUpdate did not return after capacity became available")
+	if s.DroppedUpdates() != 0 {
+		t.Fatalf("%d updates dropped although the queue still had room", s.DroppedUpdates())
 	}
 }
 
@@ -2708,12 +2718,14 @@ func TestUpdateQueuesSingleAck(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.ackCh = make(chan int64, 1024)
 	s.done = make(chan struct{})
+	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.sm.forceSetState(StateActive)
 	readDone := make(chan struct{})
 	go func() {
 		_ = s.readLoop(ctx)
 		close(readDone)
 	}()
+	go func() { _ = s.updateLoop(ctx) }()
 	defer func() {
 		cancel()
 		close(s.done)
