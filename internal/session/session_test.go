@@ -252,7 +252,7 @@ func TestRawContainerAcknowledgesOnlyContentMessages(t *testing.T) {
 
 func TestSessionRawMsgsAckCleansTrackedContainer(t *testing.T) {
 	s := newSessionWithAuthKey(t)
-	s.TrackContainer(1001, []int64{2001, 2002})
+	s.containerTracker.TrackContainer(1001, []int64{2001, 2002})
 
 	var body bytes.Buffer
 	tg.WriteVectorLong(&body, []int64{1001})
@@ -266,7 +266,7 @@ func TestSessionRawMsgsAckCleansTrackedContainer(t *testing.T) {
 func TestSessionRawMsgResendReqNacksTrackedContainer(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	s.ackCh = make(chan int64, 1024)
-	s.TrackContainer(1001, []int64{2001, 2002})
+	s.containerTracker.TrackContainer(1001, []int64{2001, 2002})
 
 	var body bytes.Buffer
 	tg.WriteVectorLong(&body, []int64{1001})
@@ -574,14 +574,6 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 		close(s.done)
 		mt.Close() // safe via closeOnce; unblocks readLoop's Recv()
 	}
-}
-
-func TestSessionSetDispatchConfigNoOp(t *testing.T) {
-	s := newSessionWithAuthKey(t)
-	// Should not panic or modify any state.
-	s.SetDispatchConfig(7, 33)
-	s.SetDispatchConfig(0, 0)
-	s.SetDispatchConfig(-1, -1)
 }
 
 func TestSetOnNewSession(t *testing.T) {
@@ -2779,8 +2771,8 @@ func TestBatchAckSentOnNonUpdates(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		select {
 		case data := <-mt.sendCh:
-			msg, _, err := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-			if err != nil {
+			msg := unpackIncoming(data, s)
+			if msg == nil {
 				continue
 			}
 			if msg == nil || msg.Body == nil {
@@ -2800,49 +2792,6 @@ func TestBatchAckSentOnNonUpdates(t *testing.T) {
 	}
 }
 
-func TestDCOptionPoolFindBest(t *testing.T) {
-	pool := NewDCOptionPool(2, 16*time.Second)
-
-	// Add 2 endpoints.
-	dc1 := DataCenter{ID: 2}
-	dc2 := DataCenter{ID: 2, IPv6: true}
-	pool.AddOption(dc1)
-	pool.AddOption(dc2)
-
-	// Both are untested — should return one of them.
-	best, err := pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest: %v", err)
-	}
-	if best != dc1 && best != dc2 {
-		t.Fatalf("FindBest returned unexpected endpoint: %v", best)
-	}
-
-	// Record success on dc1.
-	pool.RecordSuccess(dc1)
-
-	// Now dc1 is Ok, dc2 is Untested — should prefer dc1.
-	best, err = pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest after success: %v", err)
-	}
-	if best != dc1 {
-		t.Fatalf("FindBest should prefer dc1 (Ok), got %v", best)
-	}
-
-	// Record failure on dc1.
-	pool.RecordFailure(dc1)
-
-	// Now dc1 is Error, dc2 is Untested — should prefer dc2.
-	best, err = pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest after failure: %v", err)
-	}
-	if best != dc2 {
-		t.Fatalf("FindBest should prefer dc2 (Untested), got %v", best)
-	}
-}
-
 func TestDCOptionPoolCandidates(t *testing.T) {
 	pool := NewDCOptionPool(2, 100*time.Millisecond)
 	dc1 := DataCenter{ID: 2}
@@ -2855,7 +2804,7 @@ func TestDCOptionPoolCandidates(t *testing.T) {
 	pool.RecordSuccess(dc2)
 	pool.RecordFailure(dc1)
 
-	candidates, err := pool.Candidates(0)
+	candidates, err := pool.CandidatesForDC(2, 0)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}
@@ -2875,7 +2824,7 @@ func TestDCOptionPoolCandidates(t *testing.T) {
 	}
 
 	time.Sleep(150 * time.Millisecond)
-	candidates, err = pool.Candidates(0)
+	candidates, err = pool.CandidatesForDC(2, 0)
 	if err != nil {
 		t.Fatalf("Candidates after cool-down: %v", err)
 	}
@@ -2910,21 +2859,21 @@ func TestDCOptionPoolCoolDown(t *testing.T) {
 	pool.RecordFailure(dc)
 
 	// Should fail — all endpoints in cool-down.
-	_, err := pool.FindBest()
+	_, err := pool.CandidatesForDC(2, 1)
 	if err == nil {
-		t.Fatal("FindBest should fail when all endpoints in cool-down")
+		t.Fatal("CandidatesForDC should fail when all endpoints in cool-down")
 	}
 
 	// Wait for cool-down to expire.
 	time.Sleep(150 * time.Millisecond)
 
 	// Should succeed now.
-	best, err := pool.FindBest()
+	candidates, err := pool.CandidatesForDC(2, 1)
 	if err != nil {
-		t.Fatalf("FindBest after cool-down: %v", err)
+		t.Fatalf("CandidatesForDC after cool-down: %v", err)
 	}
-	if best != dc {
-		t.Fatalf("FindBest returned unexpected endpoint: %v", best)
+	if len(candidates) != 1 || candidates[0] != dc {
+		t.Fatalf("CandidatesForDC = %v, want [%v]", candidates, dc)
 	}
 }
 
@@ -2981,57 +2930,6 @@ func TestConnectionPoolExpiry(t *testing.T) {
 	}
 	if pool.Count() != 0 {
 		t.Fatalf("Count after automatic expiry = %d, want 0", pool.Count())
-	}
-}
-
-func TestConnectionPoolEvict(t *testing.T) {
-	pool := NewConnectionPool(10 * time.Second)
-	defer pool.Close()
-
-	dc := DataCenter{ID: 2}
-	conn := newMockTransport()
-
-	pool.Put(2, dc, conn)
-	pool.Evict(2, dc)
-	if conn.IsConnected() {
-		t.Fatal("Evict should close the cached connection")
-	}
-
-	_, ok := pool.Get(2, dc)
-	if ok {
-		t.Fatal("Get should return false after Evict")
-	}
-}
-
-func TestConnectionPoolPurge(t *testing.T) {
-	pool := NewConnectionPool(10 * time.Second)
-	defer pool.Close()
-
-	dc := DataCenter{ID: 2}
-	conn1 := newMockTransport()
-	conn2 := newMockTransport()
-	pool.Put(2, dc, conn1)
-	pool.Put(2, DataCenter{ID: 2, IPv6: true}, conn2)
-
-	if pool.Count() != 2 {
-		t.Fatalf("Count before purge: %d, want 2", pool.Count())
-	}
-
-	pool.mu.Lock()
-	for i := range pool.entries {
-		pool.entries[i].CreatedAt = time.Now().Add(-time.Minute)
-	}
-	pool.mu.Unlock()
-
-	purged := pool.Purge()
-	if purged != 2 {
-		t.Fatalf("Purge: %d, want 2", purged)
-	}
-	if pool.Count() != 0 {
-		t.Fatalf("Count after purge: %d, want 0", pool.Count())
-	}
-	if conn1.IsConnected() || conn2.IsConnected() {
-		t.Fatal("Purge should close expired cached connections")
 	}
 }
 

@@ -401,26 +401,6 @@ func (s *Session) SetOnRTT(fn func(rtt, variation time.Duration)) {
 	s.mu.Unlock()
 }
 
-// SessionHealthSnapshot is a lock-free view of keepalive health.
-type SessionHealthSnapshot struct {
-	RTT       time.Duration
-	Variation time.Duration
-	LastPong  time.Time
-}
-
-// HealthSnapshot returns the current smoothed ping RTT and last pong time.
-func (s *Session) HealthSnapshot() SessionHealthSnapshot {
-	lastPong := s.lastPong.Load()
-	snapshot := SessionHealthSnapshot{
-		RTT:       time.Duration(s.rttEWMA.Load()),
-		Variation: time.Duration(s.rttVariance.Load()),
-	}
-	if lastPong > 0 {
-		snapshot.LastPong = time.Unix(0, lastPong)
-	}
-	return snapshot
-}
-
 // DroppedFrames returns how many inbound frames the session has dropped for
 // failing an integrity, shape or msg_id check. A rising count on a healthy
 // connection means the key state or the clock reference is wrong.
@@ -642,17 +622,6 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 	return s, nil
 }
 
-// SetDispatchConfig is kept for API compatibility but is a no-op. The session
-// now uses goroutine-per-message dispatch instead of a worker pool.
-func (s *Session) SetDispatchConfig(_, _ int) {}
-
-func (s *Session) addAck(msgID int64) {
-	select {
-	case s.ackCh <- msgID:
-	case <-s.done:
-	}
-}
-
 // dropLogInterval spaces the log lines for dropped frames.
 const dropLogInterval = 10 * time.Second
 
@@ -680,13 +649,14 @@ func requiresAck(seqNo uint32) bool {
 	return seqNo&1 != 0
 }
 
-func (s *Session) TrackContainer(containerMsgID int64, childMsgIDs []int64) {
-	s.containerTracker.TrackContainer(containerMsgID, childMsgIDs)
+// addAck queues a msg_id for the next outgoing msgs_ack. Best effort: when
+// the session is shutting down the ack is simply not sent; the server re-asks.
+func (s *Session) addAck(msgID int64) {
+	select {
+	case s.ackCh <- msgID:
+	case <-s.done:
+	}
 }
-
-// SetOnDisconnect is kept for API compatibility but is a no-op. The session
-// now uses errgroup sibling goroutines; Run() returns on failure.
-func (s *Session) SetOnDisconnect(func(error)) {}
 
 // SetAuthKey replaces the current authorization key and recomputes its ID.
 // Passing an empty slice clears the key and its ID.

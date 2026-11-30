@@ -90,43 +90,6 @@ func (p *ConnectionPool) Put(dcID int, option DataCenter, conn io.Closer) {
 	p.mu.Unlock()
 }
 
-// Evict removes a specific cached entry (e.g., on connection failure).
-func (p *ConnectionPool) Evict(dcID int, option DataCenter) {
-	p.mu.Lock()
-	for i, entry := range p.entries {
-		if entry.DCOption.ID == dcID && entry.DCOption == option {
-			p.removeLocked(i)
-			p.scheduleExpiryLocked(time.Now())
-			p.mu.Unlock()
-			closeConnections([]io.Closer{entry.Conn})
-			return
-		}
-	}
-	p.mu.Unlock()
-}
-
-// Purge removes and closes all expired entries immediately. Entries also expire
-// automatically through the pool's single shared timer.
-func (p *ConnectionPool) Purge() int {
-	p.mu.Lock()
-	now := time.Now()
-	kept := p.entries[:0]
-	closed := make([]io.Closer, 0, len(p.entries))
-	for _, entry := range p.entries {
-		if now.Sub(entry.CreatedAt) >= p.ttl {
-			closed = append(closed, entry.Conn)
-			continue
-		}
-		kept = append(kept, entry)
-	}
-	clear(p.entries[len(kept):])
-	p.entries = kept
-	p.scheduleExpiryLocked(now)
-	p.mu.Unlock()
-	closeConnections(closed)
-	return len(closed)
-}
-
 // Count returns the number of cached entries.
 func (p *ConnectionPool) Count() int {
 	p.mu.Lock()

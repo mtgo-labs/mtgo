@@ -71,17 +71,6 @@ func NewDCOptionPool(dcID int, coolDown time.Duration) *DCOptionPool {
 	}
 }
 
-// FindBest returns the healthiest available endpoint.
-// Scoring: Ok (most recent ok_at) > Untested (random) > Error with cool-down expired.
-// Ported from td/td/telegram/net/DcOptionsSet.h:64-68 find_connection.
-func (p *DCOptionPool) FindBest() (DataCenter, error) {
-	candidates, err := p.Candidates(1)
-	if err != nil {
-		return DataCenter{}, err
-	}
-	return candidates[0], nil
-}
-
 // RecordSuccess marks an endpoint as healthy.
 func (p *DCOptionPool) RecordSuccess(option DataCenter) {
 	p.mu.Lock()
@@ -184,13 +173,6 @@ func (p *DCOptionPool) ResetHealth() {
 	p.mu.Unlock()
 }
 
-// Candidates returns up to max endpoints ordered by current health.
-// Order: Ok by newest success, Untested shuffled, then Error after cool-down.
-// A max <= 0 returns every currently eligible endpoint.
-func (p *DCOptionPool) Candidates(max int) ([]DataCenter, error) {
-	return p.CandidatesForDC(p.dcID, max)
-}
-
 // CandidatesForDC returns up to max endpoints for dcID ordered by current health.
 func (p *DCOptionPool) CandidatesForDC(dcID, max int) ([]DataCenter, error) {
 	p.mu.RLock()
@@ -283,13 +265,6 @@ func (p *DCOptionPool) excludeUnreachableFamilies(candidates []DataCenter, now t
 		filtered = append(filtered, candidate)
 	}
 	return filtered
-}
-
-// OptionCount returns the number of endpoints in the pool.
-func (p *DCOptionPool) OptionCount() int {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	return len(p.options)
 }
 
 // Errors for DCOptionPool.

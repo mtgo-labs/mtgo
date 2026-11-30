@@ -17,7 +17,7 @@ func TestNotifyNetworkChangeInvalidatesNetworkState(t *testing.T) {
 	option := session.DataCenter{ID: 2}
 	client.dcOptionPool.AddOption(option)
 	client.dcOptionPool.RecordFailure(option)
-	if _, err := client.dcOptionPool.Candidates(1); !errors.Is(err, session.ErrAllEndpointsFailing) {
+	if _, err := client.dcOptionPool.CandidatesForDC(2, 1); !errors.Is(err, session.ErrAllEndpointsFailing) {
 		t.Fatalf("Candidates before change = %v", err)
 	}
 
@@ -28,7 +28,7 @@ func TestNotifyNetworkChangeInvalidatesNetworkState(t *testing.T) {
 	if client.connPool.Count() != 0 || warm.closed.Load() != 1 {
 		t.Fatal("network change did not close warm connections")
 	}
-	if _, err := client.dcOptionPool.Candidates(1); err != nil {
+	if _, err := client.dcOptionPool.CandidatesForDC(2, 1); err != nil {
 		t.Fatalf("endpoint health was not reset: %v", err)
 	}
 	if client.state.IsConnected() {

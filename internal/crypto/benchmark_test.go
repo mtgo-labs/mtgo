@@ -76,19 +76,6 @@ func benchServerFrame(b *testing.B) []byte {
 	return serverFrame(benchAuthKey[:], benchAuthKeyID[:], benchSessionID[:], body.Bytes(), 123457, 1)
 }
 
-func BenchmarkCryptoUnpack(b *testing.B) {
-	frame := benchServerFrame(b)
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		_, decrypted, err := Unpack(frame, benchSessionID[:], benchAuthKey[:], benchAuthKeyID[:])
-		if err != nil {
-			b.Fatal(err)
-		}
-		ReleaseAESBuf(decrypted)
-	}
-}
-
 func BenchmarkCryptoUnpackEnvelope(b *testing.B) {
 	frame := benchServerFrame(b)
 	b.ReportAllocs()
