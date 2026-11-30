@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/binary"
+	"errors"
 	"fmt"
 	"sync"
 
@@ -72,59 +74,67 @@ const maxEncryptedPadding = 267
 // via KDF, encrypts with AES-IGE, and returns authKeyID + msgKey + ciphertext.
 //
 // See https://core.telegram.org/mtproto/description#encrypted-message.
-func Pack(message *tg.MTProtoMessage, salt int64, sessionID []byte, authKey, authKeyID []byte) ([]byte, error) {
-	dataBuf := bufPool.Get().(*bytes.Buffer)
-	dataBuf.Reset()
-	defer bufPool.Put(dataBuf)
+// The body is encoded once, straight into the plaintext buffer (the 4-byte
+// length prefix is patched in place afterwards). Previously the body went
+// through a temporary bytes.Buffer inside MTProtoMessage.Encode, a second
+// pooled buffer, the plaintext buffer, a pooled ciphertext buffer and a pooled
+// "result" buffer before the final copy into the returned slice.
+func Pack(message *tg.MTProtoMessage, salt int64, sessionID, authKey, authKeyID []byte) ([]byte, error) {
+	pt := bufPool.Get().(*bytes.Buffer)
+	pt.Reset()
+	defer bufPool.Put(pt)
 
-	tg.WriteLong(dataBuf, salt)
-	dataBuf.Write(sessionID)
-
-	msgBuf := bufPool.Get().(*bytes.Buffer)
-	msgBuf.Reset()
-	if err := message.Encode(msgBuf); err != nil {
-		bufPool.Put(msgBuf)
+	tg.WriteLong(pt, salt)
+	pt.Write(sessionID)
+	tg.WriteLong(pt, message.MsgID)
+	tg.WriteInt(pt, message.SeqNo)
+	lenAt := pt.Len()
+	tg.WriteInt(pt, 0) // body length placeholder, patched once the body is encoded
+	if err := tg.EncodeTLObject(pt, message.Body); err != nil {
 		return nil, fmt.Errorf("crypto/mtproto: %w", err)
 	}
-	dataBuf.Write(msgBuf.Bytes())
-	bufPool.Put(msgBuf)
+	binary.LittleEndian.PutUint32(pt.Bytes()[lenAt:lenAt+4], uint32(pt.Len()-lenAt-4))
+	return seal(pt, authKey, authKeyID)
+}
 
+// seal finishes an outbound packet from the pooled plaintext buffer pt, which
+// holds salt || sessionID || message. It appends the random padding, derives
+// the key, and returns
+//
+//	authKeyID(8) || msgKey(16) || AES-IGE(plaintext)
+//
+// in a single allocation that the ciphertext is written into directly.
+func seal(pt *bytes.Buffer, authKey, authKeyID []byte) ([]byte, error) {
 	var jb [1]byte
 	if _, err := rand.Read(jb[:]); err != nil {
 		return nil, fmt.Errorf("crypto/mtproto: padding random: %w", err)
 	}
 	var padding [maxEncryptedPadding]byte
-	paddingLen := encryptedPaddingLen(dataBuf.Len(), jb[0])
+	paddingLen := encryptedPaddingLen(pt.Len(), jb[0])
 	if _, err := rand.Read(padding[:paddingLen]); err != nil {
 		return nil, fmt.Errorf("crypto/mtproto: padding random: %w", err)
 	}
-	dataBuf.Write(padding[:paddingLen])
+	pt.Write(padding[:paddingLen])
 
-	data := dataBuf.Bytes()
-
+	// sha256.New keeps its state on the stack here (0 allocs), and streaming
+	// the prefix avoids copying 32 bytes of the auth key into the pooled
+	// plaintext buffer.
 	hk := sha256.New()
 	hk.Write(authKey[88:120])
-	hk.Write(data)
+	hk.Write(pt.Bytes())
 	var msgKeyLarge [32]byte
 	hk.Sum(msgKeyLarge[:0])
 	msgKey := msgKeyLarge[8:24]
 
 	keyArr, ivArr := KDF(authKey, msgKey, true)
-	encrypted, err := IGEEncrypt(data, keyArr[:], ivArr[:])
-	if err != nil {
+
+	plaintext := pt.Bytes()
+	out := make([]byte, 24+len(plaintext))
+	copy(out[:8], authKeyID)
+	copy(out[8:24], msgKey)
+	if err := igeEncryptInto(out[24:], plaintext, keyArr[:], ivArr[:]); err != nil {
 		return nil, err
 	}
-
-	result := bufPool.Get().(*bytes.Buffer)
-	result.Reset()
-	result.Write(authKeyID)
-	result.Write(msgKey)
-	result.Write(encrypted)
-	ReleaseAESBuf(encrypted)
-
-	out := make([]byte, result.Len())
-	copy(out, result.Bytes())
-	bufPool.Put(result)
 	return out, nil
 }
 
@@ -133,54 +143,17 @@ func Pack(message *tg.MTProtoMessage, salt int64, sessionID []byte, authKey, aut
 // body length prefix) followed by bodyBytes, then applies padding, msgKey
 // computation, and AES-IGE encryption identically to [Pack].
 func PackRaw(msgID int64, seqNo uint32, bodyBytes []byte, salt int64, sessionID, authKey, authKeyID []byte) ([]byte, error) {
-	dataBuf := bufPool.Get().(*bytes.Buffer)
-	dataBuf.Reset()
-	defer bufPool.Put(dataBuf)
+	pt := bufPool.Get().(*bytes.Buffer)
+	pt.Reset()
+	defer bufPool.Put(pt)
 
-	tg.WriteLong(dataBuf, salt)
-	dataBuf.Write(sessionID)
-	tg.WriteLong(dataBuf, msgID)
-	tg.WriteInt(dataBuf, seqNo)
-	tg.WriteInt(dataBuf, uint32(len(bodyBytes)))
-	dataBuf.Write(bodyBytes)
-
-	var jb [1]byte
-	if _, err := rand.Read(jb[:]); err != nil {
-		return nil, fmt.Errorf("crypto/mtproto: padding random: %w", err)
-	}
-	var padding [maxEncryptedPadding]byte
-	paddingLen := encryptedPaddingLen(dataBuf.Len(), jb[0])
-	if _, err := rand.Read(padding[:paddingLen]); err != nil {
-		return nil, fmt.Errorf("crypto/mtproto: padding random: %w", err)
-	}
-	dataBuf.Write(padding[:paddingLen])
-
-	data := dataBuf.Bytes()
-
-	hk := sha256.New()
-	hk.Write(authKey[88:120])
-	hk.Write(data)
-	var msgKeyLarge [32]byte
-	hk.Sum(msgKeyLarge[:0])
-	msgKey := msgKeyLarge[8:24]
-
-	keyArr, ivArr := KDF(authKey, msgKey, true)
-	encrypted, err := IGEEncrypt(data, keyArr[:], ivArr[:])
-	if err != nil {
-		return nil, err
-	}
-
-	result := bufPool.Get().(*bytes.Buffer)
-	result.Reset()
-	result.Write(authKeyID)
-	result.Write(msgKey)
-	result.Write(encrypted)
-	ReleaseAESBuf(encrypted)
-
-	out := make([]byte, result.Len())
-	copy(out, result.Bytes())
-	bufPool.Put(result)
-	return out, nil
+	tg.WriteLong(pt, salt)
+	pt.Write(sessionID)
+	tg.WriteLong(pt, msgID)
+	tg.WriteInt(pt, seqNo)
+	tg.WriteInt(pt, uint32(len(bodyBytes)))
+	pt.Write(bodyBytes)
+	return seal(pt, authKey, authKeyID)
 }
 
 // verifyMsgKeyAnyway runs the msg_key verification for a frame that has
@@ -258,28 +231,39 @@ func UnpackEnvelope(data []byte, sessionID, authKey, authKeyID []byte) (*tg.MTPr
 	}
 	bodyLen := int32(decrypted[28]) | int32(decrypted[29])<<8 |
 		int32(decrypted[30])<<16 | int32(decrypted[31])<<24
+	if bodyLen < 0 {
+		ReleaseAESBuf(decrypted)
+		return nil, nil, &tgerr.SecurityCheckMismatch{Name: "negative body length"}
+	}
 	paddingLen := len(decrypted) - 32 - int(bodyLen)
 	if paddingLen < 12 || paddingLen > 1024 {
 		ReleaseAESBuf(decrypted)
 		return nil, nil, &tgerr.SecurityCheckMismatch{Name: "padding length"}
 	}
 
-	r := tg.NewReader(decrypted[16:])
-	raw, err := tg.DecodeMTProtoMessageRaw(r)
-	if err != nil {
-		tg.ReleaseReader(r)
+	// Read the 16-byte envelope (msg_id, seq_no, body length) straight from
+	// the decrypted buffer and take a single owned copy of the body.
+	// Previously the whole payload was copied into a pooled tg.Reader, then
+	// the body copied again by ReadRawBytesCopy, then copied a third time
+	// before the reader was released: three passes where one is required
+	// (the caller keeps `raw` after returning `decrypted` to the pool). The
+	// padding check above bounds bodyLen: 32+bodyLen <= len(decrypted)-12.
+	if bodyLen > maxEnvelopeBodyLen {
 		ReleaseAESBuf(decrypted)
-		return nil, nil, fmt.Errorf("crypto/mtproto: decode envelope: %w", err)
+		return nil, nil, fmt.Errorf("crypto/mtproto: decode envelope: %w: %d bytes", errMessageBodyLarge, bodyLen)
 	}
-
-	// Copy BodyRaw before releasing the pooled reader — the sub-slice
-	// references the reader's buffer and would be clobbered on reuse.
-	if len(raw.BodyRaw) > 0 {
-		cp := make([]byte, len(raw.BodyRaw))
-		copy(cp, raw.BodyRaw)
-		raw.BodyRaw = cp
+	body := make([]byte, bodyLen)
+	copy(body, decrypted[32:32+bodyLen])
+	raw := &tg.MTProtoMessageRaw{
+		MsgID:   int64(binary.LittleEndian.Uint64(decrypted[16:24])),
+		SeqNo:   binary.LittleEndian.Uint32(decrypted[24:28]),
+		BodyRaw: body,
 	}
-	tg.ReleaseReader(r)
 
 	return raw, decrypted, nil
 }
+
+// maxEnvelopeBodyLen mirrors tg's cap on a single MTProto message body.
+const maxEnvelopeBodyLen = 1 << 24
+
+var errMessageBodyLarge = errors.New("message body too large")
