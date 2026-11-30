@@ -1523,6 +1523,9 @@ func (c *Client) connectTransportLocked(timeout time.Duration) (retErr error) {
 		return err
 	}
 	usingPFS := sess.PFS() != nil
+	if usingPFS {
+		sess.SetPFSRotation(c.rotateSessionPFS(sess, st, dc, timeout))
+	}
 
 	if err := c.startSession(sess, sessionTp, timeout); err != nil {
 		if usingPFS && isTemporaryAuthRejection(err) {
@@ -2227,6 +2230,31 @@ func (c *Client) prepareSessionPFS(sess *session.Session, st storage.Storage, dc
 	sess.SwapAuthKey(tempKey)
 	sess.SetPFS(mgr)
 	return nil
+}
+
+// rotateSessionPFS returns the callback the session runs when its temporary
+// key approaches expiry: the successor key is generated over a dedicated
+// transport (so the DH handshake does not race the session's read loop for
+// frames), swapped in, and bound over the live session. An error ends the
+// session, which reconnects with a fresh key — the behavior before in-place
+// rotation.
+func (c *Client) rotateSessionPFS(sess *session.Session, st storage.Storage, dc session.DataCenter, timeout time.Duration) func(context.Context) error {
+	return func(ctx context.Context) error {
+		permKey, _ := st.AuthKey()
+		if len(permKey) == 0 {
+			return fmt.Errorf("PFS: permanent auth key is unavailable for DC %d", dc.ID)
+		}
+		rotateTp, err := c.dialTransport(dc, timeout, nil)
+		if err != nil {
+			return fmt.Errorf("PFS: dial rotation transport: %w", err)
+		}
+		defer rotateTp.Close()
+		if err := c.prepareSessionPFS(sess, st, dc, rotateTp, permKey); err != nil {
+			return err
+		}
+		c.Log.Debug("PFS: rotating temp key in place")
+		return c.bindPFS(sess)
+	}
 }
 
 func (c *Client) bindSessionPFS(ctx context.Context, sess *session.Session) error {

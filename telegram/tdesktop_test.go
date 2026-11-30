@@ -32,7 +32,7 @@ func TestObfuscatedMarkerForMode(t *testing.T) {
 	}{
 		{TransportModeAbridged, 0xEF, true},
 		{TransportModeIntermediate, 0xEE, true},
-		{TransportModePaddedIntermediate, 0xEE, true},
+		{TransportModePaddedIntermediate, 0xDD, true},
 		{TransportModeFull, 0, false},
 	}
 	for _, tt := range tests {

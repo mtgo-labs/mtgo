@@ -120,3 +120,43 @@ func TestObfuscatedDeterministicNonce(t *testing.T) {
 		t.Fatal("deterministic nonce should produce identical output")
 	}
 }
+
+// Padded intermediate over obfuscated2 round-trips: the padding is framed,
+// encrypted, and stripped on the way out.
+func TestObfuscatedPaddedIntermediateRoundTrip(t *testing.T) {
+	connA := NewMockConn()
+	transportA := NewTCPObfuscated(NewTCPPaddedIntermediate(connA), 0xDD)
+	if err := transportA.Connect(); err != nil {
+		t.Fatal(err)
+	}
+
+	nonce := make([]byte, 64)
+	copy(nonce, connA.Written()[:64])
+
+	connB := NewMockConn()
+	transportB := NewTCPObfuscatedWithNonce(NewTCPPaddedIntermediate(connB), 0xDD, nonce, true)
+	if err := transportB.Connect(); err != nil {
+		t.Fatal(err)
+	}
+
+	// MTProto-shaped: auth_key_id(8) + msg_key(16) + body(16). The receiver
+	// derives the padding from the total length, which only works for
+	// payloads whose length is 8 mod 16.
+	payload := []byte("0123456789abcdef0123456789abcdef01234567")
+	if len(payload)%16 != 8 {
+		t.Fatalf("test payload must be 8 mod 16 like an MTProto frame, got %d", len(payload))
+	}
+	if err := transportA.Send(bytes.NewBuffer(payload)); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+
+	encrypted := connA.Written()[64:]
+	connB.FeedRead(encrypted)
+	data, err := transportB.Recv()
+	if err != nil {
+		t.Fatalf("Recv: %v", err)
+	}
+	if !bytes.Equal(data, payload) {
+		t.Fatalf("round trip = %q, want %q", data, payload)
+	}
+}

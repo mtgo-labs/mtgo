@@ -2055,7 +2055,7 @@ func TestWriteCircuitBreakerTrips(t *testing.T) {
 	ft.SetFail(writeErr)
 
 	for i := 0; i < 3; i++ {
-		err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 		if err == nil {
 			t.Fatalf("expected error on write %d", i+1)
 		}
@@ -2065,7 +2065,7 @@ func TestWriteCircuitBreakerTrips(t *testing.T) {
 		t.Fatal("expected writeBreakerOpen to be true after 3 failures")
 	}
 
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if !errors.Is(err, ErrWriteCircuitOpen) {
 		t.Fatalf("expected ErrWriteCircuitOpen, got %v", err)
 	}
@@ -2084,7 +2084,7 @@ func TestWriteCircuitBreakerResetsOnSuccess(t *testing.T) {
 	ft.SetFail(fmt.Errorf("write failed"))
 
 	for i := 0; i < 2; i++ {
-		_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	}
 
 	if s.writeBreakerOpen.Load() {
@@ -2093,7 +2093,7 @@ func TestWriteCircuitBreakerResetsOnSuccess(t *testing.T) {
 
 	ft.SetFail(nil)
 
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err != nil {
 		t.Fatalf("expected success after clearing fail, got %v", err)
 	}
@@ -2104,7 +2104,7 @@ func TestWriteCircuitBreakerResetsOnSuccess(t *testing.T) {
 
 	ft.SetFail(fmt.Errorf("write failed"))
 	for i := 0; i < 3; i++ {
-		_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	}
 	if !s.writeBreakerOpen.Load() {
 		t.Fatal("breaker should be open after 3 more failures")
@@ -2124,7 +2124,7 @@ func TestWriteCircuitBreakerDisabledWhenZero(t *testing.T) {
 	ft.SetFail(fmt.Errorf("write failed"))
 
 	for i := 0; i < 10; i++ {
-		_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	}
 
 	if s.writeBreakerOpen.Load() {
@@ -2640,11 +2640,11 @@ func TestWriteBreakerTrippedCancelsErrgroup(t *testing.T) {
 	ft.SetFail(fmt.Errorf("write failed"))
 
 	// Two consecutive failures should open the breaker.
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	err = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -2662,7 +2662,7 @@ func TestWriteBreakerTrippedCancelsErrgroup(t *testing.T) {
 	}
 
 	// Subsequent writes should still get ErrWriteCircuitOpen.
-	err = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if !errors.Is(err, ErrWriteCircuitOpen) {
 		t.Fatalf("expected ErrWriteCircuitOpen, got %v", err)
 	}
@@ -2680,8 +2680,8 @@ func TestResetWriteBreaker(t *testing.T) {
 
 	// Open the breaker.
 	ft.SetFail(fmt.Errorf("write failed"))
-	_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
-	_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
+	_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if !s.writeBreakerOpen.Load() {
 		t.Fatal("breaker should be open")
 	}
@@ -2697,7 +2697,7 @@ func TestResetWriteBreaker(t *testing.T) {
 
 	// Writes should succeed again after reset.
 	ft.SetFail(nil)
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err != nil {
 		t.Fatalf("expected success after reset, got %v", err)
 	}

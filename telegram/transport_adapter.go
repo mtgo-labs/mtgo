@@ -66,8 +66,12 @@ func obfuscatedMarkerForMode(mode TransportMode) (byte, bool) {
 	switch mode {
 	case TransportModeAbridged:
 		return 0xEF, true
-	case TransportModeIntermediate, TransportModePaddedIntermediate:
+	case TransportModeIntermediate:
 		return 0xEE, true
+	case TransportModePaddedIntermediate:
+		// The padded intermediate announces itself with its own tag; 0xEE
+		// would make the server parse the stream as unpadded intermediate.
+		return 0xDD, true
 	default:
 		return 0, false
 	}
