@@ -86,8 +86,8 @@ func (c *wsConn) Read(p []byte) (int, error) {
 			c.readErr = err
 			return 0, err
 		}
-		switch {
-		case op == wsOpBinary || op == wsOpText:
+		switch op {
+		case wsOpBinary, wsOpText:
 			if c.fragBuf != nil {
 				c.readErr = errors.New("ws: new data frame while a message is still fragmented")
 				return 0, c.readErr
@@ -99,7 +99,7 @@ func (c *wsConn) Read(p []byte) (int, error) {
 			// First fragment of a split message: copy out of the reused
 			// frame buffer.
 			c.fragBuf = append([]byte(nil), payload...)
-		case op == wsOpContinuation:
+		case wsOpContinuation:
 			if c.fragBuf == nil {
 				c.readErr = errors.New("ws: continuation frame without a fragmented message")
 				return 0, c.readErr
@@ -113,12 +113,12 @@ func (c *wsConn) Read(p []byte) (int, error) {
 				c.readBuf = c.fragBuf
 				c.fragBuf = nil
 			}
-		case op == wsOpClose:
+		case wsOpClose:
 			c.readErr = io.EOF
 			return 0, io.EOF
-		case op == wsOpPing:
+		case wsOpPing:
 			c.writeControl(wsOpPong, payload)
-		case op == wsOpPong:
+		case wsOpPong:
 			// ignore
 		}
 	}
@@ -346,40 +346,6 @@ func wsDial(conn net.Conn, addr string) (*wsConn, error) {
 	}
 
 	return newWSConn(conn, br), nil
-}
-
-// wsAccept performs a server-side WebSocket upgrade handshake.
-func wsAccept(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
-	if r.Header.Get("Upgrade") != "websocket" {
-		http.Error(w, "not a websocket request", http.StatusBadRequest)
-		return nil, errors.New("ws: not a websocket request")
-	}
-
-	key := r.Header.Get("Sec-WebSocket-Key")
-	if key == "" {
-		http.Error(w, "missing Sec-WebSocket-Key", http.StatusBadRequest)
-		return nil, errors.New("ws: missing key")
-	}
-
-	hj, ok := w.(http.Hijacker)
-	if !ok {
-		return nil, errors.New("ws: server does not support hijacking")
-	}
-
-	conn, bufrw, err := hj.Hijack()
-	if err != nil {
-		return nil, fmt.Errorf("ws: hijack: %w", err)
-	}
-
-	acceptKey := computeAcceptKey(key)
-	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\n" +
-		"Upgrade: websocket\r\n" +
-		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + acceptKey + "\r\n" +
-		"Sec-WebSocket-Protocol: binary\r\n\r\n")
-	_ = bufrw.Flush()
-
-	return newWSConn(conn, bufrw.Reader), nil
 }
 
 func computeAcceptKey(key string) string {

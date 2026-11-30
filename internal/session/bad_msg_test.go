@@ -53,7 +53,7 @@ func TestRejectedContainerFailsItsChildrenPromptly(t *testing.T) {
 			cleanup := startTestWorkers(s, mt)
 			defer cleanup()
 			childID, childDone := sendPending(t, s, mt)
-			s.TrackContainer(containerID, []int64{childID})
+			s.containerTracker.TrackContainer(containerID, []int64{childID})
 
 			mt.recvCh <- makeEncryptedResponse(s, makeServerMsgID(), 0, r.body)
 
@@ -82,7 +82,7 @@ func TestBadMsgCode20ReportsUnknownDeliveryAtOnce(t *testing.T) {
 	loneID, loneDone := sendPending(t, s, mt)
 	const containerID int64 = 0x7000000000000002
 	childID, childDone := sendPending(t, s, mt)
-	s.TrackContainer(containerID, []int64{childID})
+	s.containerTracker.TrackContainer(containerID, []int64{childID})
 	for _, rejected := range []int64{loneID, containerID} {
 		mt.recvCh <- makeEncryptedResponse(s, makeServerMsgID(), 0, &tg.BadMsgNotification{BadMsgID: rejected, ErrorCode: 20})
 	}

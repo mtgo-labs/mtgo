@@ -210,10 +210,6 @@ type Client struct {
 	// connPool caches warm connections to avoid redundant TCP handshakes.
 	// Ported from td/td/telegram/net/ConnectionCreator.cpp.
 	connPool *session.ConnectionPool
-	// dcAuthManager tracks exported authorization state for non-main DCs.
-	// Ported from td/td/telegram/net/DcAuthManager.h.
-	dcAuthManager *session.DcAuthManager
-
 	// keySet is the trusted server RSA key store for DH fingerprint verification
 	// and rotation. When nil, the bundled static keys are used (backward compat).
 	// Constructed when Config.RSAKeyRotationInterval > 0.
@@ -350,12 +346,6 @@ func NewClient(apiID int32, apiHash string, cfg *Config) (*Client, error) {
 		rng:               rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(time.Now().UnixNano())^0x9E3779B97F4A7C15)),
 	}
 	client.initMethodGroups()
-
-	client.dcAuthManager = session.NewDcAuthManager(2, func(ctx context.Context, fromDC, toDC int) (*tg.AuthExportedAuthorization, error) {
-		return client.Raw().AuthExportAuthorization(ctx, &tg.AuthExportAuthorizationRequest{
-			DCID: int32(toDC),
-		})
-	}, nil, logger)
 
 	client.initSecretChats()
 	client.reconnectMgr = newReconnectManager(client, client.backoffConfig())

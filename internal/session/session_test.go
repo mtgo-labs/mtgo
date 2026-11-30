@@ -37,20 +37,6 @@ type testStorage struct {
 	apiID   int32
 }
 
-type blockingAuthStorage struct {
-	*testStorage
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (s *blockingAuthStorage) SetAuthKey(v []byte) error {
-	if len(v) != 0 {
-		close(s.entered)
-		<-s.release
-	}
-	return s.testStorage.SetAuthKey(v)
-}
-
 func newTestStorage() *testStorage {
 	return &testStorage{}
 }
@@ -252,7 +238,7 @@ func TestRawContainerAcknowledgesOnlyContentMessages(t *testing.T) {
 
 func TestSessionRawMsgsAckCleansTrackedContainer(t *testing.T) {
 	s := newSessionWithAuthKey(t)
-	s.TrackContainer(1001, []int64{2001, 2002})
+	s.containerTracker.TrackContainer(1001, []int64{2001, 2002})
 
 	var body bytes.Buffer
 	tg.WriteVectorLong(&body, []int64{1001})
@@ -266,7 +252,7 @@ func TestSessionRawMsgsAckCleansTrackedContainer(t *testing.T) {
 func TestSessionRawMsgResendReqNacksTrackedContainer(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	s.ackCh = make(chan int64, 1024)
-	s.TrackContainer(1001, []int64{2001, 2002})
+	s.containerTracker.TrackContainer(1001, []int64{2001, 2002})
 
 	var body bytes.Buffer
 	tg.WriteVectorLong(&body, []int64{1001})
@@ -574,14 +560,6 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 		close(s.done)
 		mt.Close() // safe via closeOnce; unblocks readLoop's Recv()
 	}
-}
-
-func TestSessionSetDispatchConfigNoOp(t *testing.T) {
-	s := newSessionWithAuthKey(t)
-	// Should not panic or modify any state.
-	s.SetDispatchConfig(7, 33)
-	s.SetDispatchConfig(0, 0)
-	s.SetDispatchConfig(-1, -1)
 }
 
 func TestSetOnNewSession(t *testing.T) {
@@ -1394,7 +1372,7 @@ func TestRequestStopSynchronouslyClosesAndDetachesTransport(t *testing.T) {
 	}
 	late := newMockTransport()
 	lateConnectDone := make(chan error, 1)
-	go func() { lateConnectDone <- s.ConnectContext(context.Background(), late) }()
+	go func() { lateConnectDone <- s.Connect(late, 0) }()
 	select {
 	case <-returned:
 		t.Fatal("RequestStop returned before transport Close completed")
@@ -1527,10 +1505,8 @@ func TestSessionStopAfterStartFailure(t *testing.T) {
 	mt := newMockTransport()
 	s.SetTransport(mt)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := s.StartContext(ctx); err == nil {
-		t.Fatal("StartContext unexpectedly succeeded")
+	if err := s.Start(20 * time.Millisecond); err == nil {
+		t.Fatal("Start unexpectedly succeeded")
 	}
 
 	stopped := make(chan struct{})
@@ -1551,154 +1527,12 @@ func TestSessionStopAfterStartFailure(t *testing.T) {
 	}
 }
 
-func TestConnectWithAuthContextSerializesAuthentication(t *testing.T) {
-	s, err := NewSession(DataCenter{ID: 2}, newTestStorage(), "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	firstEntered := make(chan struct{})
-	firstRelease := make(chan struct{})
-	secondEntered := make(chan struct{})
-	firstDone := make(chan error, 1)
-	secondDone := make(chan error, 1)
-	go func() {
-		firstDone <- s.ConnectWithAuthContext(t.Context(), newMockTransport(), func(Transport) (*AuthResult, error) {
-			close(firstEntered)
-			<-firstRelease
-			return nil, errors.New("first auth failed")
-		})
-	}()
-	<-firstEntered
-	go func() {
-		secondDone <- s.ConnectWithAuthContext(t.Context(), newMockTransport(), func(Transport) (*AuthResult, error) {
-			close(secondEntered)
-			return nil, errors.New("second auth failed")
-		})
-	}()
-	select {
-	case <-secondEntered:
-		t.Fatal("concurrent ConnectWithAuthContext entered authFunc")
-	case <-time.After(50 * time.Millisecond):
-	}
-	close(firstRelease)
-	if err := <-firstDone; err == nil {
-		t.Fatal("first ConnectWithAuthContext unexpectedly succeeded")
-	}
-	select {
-	case <-secondEntered:
-	case <-time.After(time.Second):
-		t.Fatal("second ConnectWithAuthContext did not enter after first returned")
-	}
-	if err := <-secondDone; err == nil {
-		t.Fatal("second ConnectWithAuthContext unexpectedly succeeded")
-	}
-}
-
-func TestStopDuringConnectWithAuthPreventsStartupAndPersistence(t *testing.T) {
-	st := newTestStorage()
-	s, err := NewSession(DataCenter{ID: 2}, st, "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	tp := newMockTransport()
-	authEntered := make(chan struct{})
-	authRelease := make(chan struct{})
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- s.ConnectWithAuthContext(context.Background(), tp, func(Transport) (*AuthResult, error) {
-			close(authEntered)
-			<-authRelease
-			return &AuthResult{AuthKey: make([]byte, 256), ServerTime: int32(time.Now().Unix())}, nil
-		})
-	}()
-	<-authEntered
-
-	stopDone := make(chan struct{})
-	go func() {
-		s.Stop()
-		close(stopDone)
-	}()
-	select {
-	case <-stopDone:
-	case <-time.After(time.Second):
-		t.Fatal("Stop blocked during authentication")
-	}
-	select {
-	case <-tp.done:
-	case <-time.After(time.Second):
-		t.Fatal("Stop did not close authentication transport")
-	}
-	close(authRelease)
-	select {
-	case err := <-connectDone:
-		if !errors.Is(err, ErrSessionClosed) {
-			t.Fatalf("ConnectWithAuthContext() = %v, want ErrSessionClosed", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("ConnectWithAuthContext did not return after Stop")
-	}
-	if len(st.authKey) != 0 {
-		t.Fatalf("persisted auth key length = %d, want 0", len(st.authKey))
-	}
-	if s.IsConnected() {
-		t.Fatal("session became active after Stop")
-	}
-}
-
-func TestStopWaitsForInFlightAuthKeyPersistence(t *testing.T) {
-	st := &blockingAuthStorage{
-		testStorage: newTestStorage(),
-		entered:     make(chan struct{}),
-		release:     make(chan struct{}),
-	}
-	s, err := NewSession(DataCenter{ID: 2}, st, "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	tp := newMockTransport()
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- s.ConnectWithAuthContext(context.Background(), tp, func(Transport) (*AuthResult, error) {
-			return &AuthResult{AuthKey: make([]byte, 256), ServerTime: int32(time.Now().Unix())}, nil
-		})
-	}()
-	<-st.entered
-
-	stopDone := make(chan struct{})
-	go func() {
-		s.Stop()
-		close(stopDone)
-	}()
-	select {
-	case <-stopDone:
-		t.Fatal("Stop returned while auth key persistence was in flight")
-	case <-time.After(30 * time.Millisecond):
-	}
-	close(st.release)
-	select {
-	case err := <-connectDone:
-		if !errors.Is(err, ErrSessionClosed) {
-			t.Fatalf("ConnectWithAuthContext() = %v, want ErrSessionClosed", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("ConnectWithAuthContext did not return")
-	}
-	select {
-	case <-stopDone:
-	case <-time.After(time.Second):
-		t.Fatal("Stop did not finish after auth persistence completed")
-	}
-	if len(st.authKey) != 0 {
-		t.Fatalf("persisted auth key length = %d, want 0", len(st.authKey))
-	}
-}
-
 func TestStopCancelsStartupPing(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	mt := newMockTransport()
 	connectDone := make(chan error, 1)
 	go func() {
-		connectDone <- s.ConnectContext(context.Background(), mt)
+		connectDone <- s.Connect(mt, 0)
 	}()
 	select {
 	case <-mt.sendCh:
@@ -2779,8 +2613,8 @@ func TestBatchAckSentOnNonUpdates(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		select {
 		case data := <-mt.sendCh:
-			msg, _, err := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-			if err != nil {
+			msg := unpackIncoming(data, s)
+			if msg == nil {
 				continue
 			}
 			if msg == nil || msg.Body == nil {
@@ -2800,49 +2634,6 @@ func TestBatchAckSentOnNonUpdates(t *testing.T) {
 	}
 }
 
-func TestDCOptionPoolFindBest(t *testing.T) {
-	pool := NewDCOptionPool(2, 16*time.Second)
-
-	// Add 2 endpoints.
-	dc1 := DataCenter{ID: 2}
-	dc2 := DataCenter{ID: 2, IPv6: true}
-	pool.AddOption(dc1)
-	pool.AddOption(dc2)
-
-	// Both are untested — should return one of them.
-	best, err := pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest: %v", err)
-	}
-	if best != dc1 && best != dc2 {
-		t.Fatalf("FindBest returned unexpected endpoint: %v", best)
-	}
-
-	// Record success on dc1.
-	pool.RecordSuccess(dc1)
-
-	// Now dc1 is Ok, dc2 is Untested — should prefer dc1.
-	best, err = pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest after success: %v", err)
-	}
-	if best != dc1 {
-		t.Fatalf("FindBest should prefer dc1 (Ok), got %v", best)
-	}
-
-	// Record failure on dc1.
-	pool.RecordFailure(dc1)
-
-	// Now dc1 is Error, dc2 is Untested — should prefer dc2.
-	best, err = pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest after failure: %v", err)
-	}
-	if best != dc2 {
-		t.Fatalf("FindBest should prefer dc2 (Untested), got %v", best)
-	}
-}
-
 func TestDCOptionPoolCandidates(t *testing.T) {
 	pool := NewDCOptionPool(2, 100*time.Millisecond)
 	dc1 := DataCenter{ID: 2}
@@ -2855,7 +2646,7 @@ func TestDCOptionPoolCandidates(t *testing.T) {
 	pool.RecordSuccess(dc2)
 	pool.RecordFailure(dc1)
 
-	candidates, err := pool.Candidates(0)
+	candidates, err := pool.CandidatesForDC(2, 0)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}
@@ -2875,7 +2666,7 @@ func TestDCOptionPoolCandidates(t *testing.T) {
 	}
 
 	time.Sleep(150 * time.Millisecond)
-	candidates, err = pool.Candidates(0)
+	candidates, err = pool.CandidatesForDC(2, 0)
 	if err != nil {
 		t.Fatalf("Candidates after cool-down: %v", err)
 	}
@@ -2910,21 +2701,21 @@ func TestDCOptionPoolCoolDown(t *testing.T) {
 	pool.RecordFailure(dc)
 
 	// Should fail — all endpoints in cool-down.
-	_, err := pool.FindBest()
+	_, err := pool.CandidatesForDC(2, 1)
 	if err == nil {
-		t.Fatal("FindBest should fail when all endpoints in cool-down")
+		t.Fatal("CandidatesForDC should fail when all endpoints in cool-down")
 	}
 
 	// Wait for cool-down to expire.
 	time.Sleep(150 * time.Millisecond)
 
 	// Should succeed now.
-	best, err := pool.FindBest()
+	candidates, err := pool.CandidatesForDC(2, 1)
 	if err != nil {
-		t.Fatalf("FindBest after cool-down: %v", err)
+		t.Fatalf("CandidatesForDC after cool-down: %v", err)
 	}
-	if best != dc {
-		t.Fatalf("FindBest returned unexpected endpoint: %v", best)
+	if len(candidates) != 1 || candidates[0] != dc {
+		t.Fatalf("CandidatesForDC = %v, want [%v]", candidates, dc)
 	}
 }
 
@@ -2981,57 +2772,6 @@ func TestConnectionPoolExpiry(t *testing.T) {
 	}
 	if pool.Count() != 0 {
 		t.Fatalf("Count after automatic expiry = %d, want 0", pool.Count())
-	}
-}
-
-func TestConnectionPoolEvict(t *testing.T) {
-	pool := NewConnectionPool(10 * time.Second)
-	defer pool.Close()
-
-	dc := DataCenter{ID: 2}
-	conn := newMockTransport()
-
-	pool.Put(2, dc, conn)
-	pool.Evict(2, dc)
-	if conn.IsConnected() {
-		t.Fatal("Evict should close the cached connection")
-	}
-
-	_, ok := pool.Get(2, dc)
-	if ok {
-		t.Fatal("Get should return false after Evict")
-	}
-}
-
-func TestConnectionPoolPurge(t *testing.T) {
-	pool := NewConnectionPool(10 * time.Second)
-	defer pool.Close()
-
-	dc := DataCenter{ID: 2}
-	conn1 := newMockTransport()
-	conn2 := newMockTransport()
-	pool.Put(2, dc, conn1)
-	pool.Put(2, DataCenter{ID: 2, IPv6: true}, conn2)
-
-	if pool.Count() != 2 {
-		t.Fatalf("Count before purge: %d, want 2", pool.Count())
-	}
-
-	pool.mu.Lock()
-	for i := range pool.entries {
-		pool.entries[i].CreatedAt = time.Now().Add(-time.Minute)
-	}
-	pool.mu.Unlock()
-
-	purged := pool.Purge()
-	if purged != 2 {
-		t.Fatalf("Purge: %d, want 2", purged)
-	}
-	if pool.Count() != 0 {
-		t.Fatalf("Count after purge: %d, want 0", pool.Count())
-	}
-	if conn1.IsConnected() || conn2.IsConnected() {
-		t.Fatal("Purge should close expired cached connections")
 	}
 }
 

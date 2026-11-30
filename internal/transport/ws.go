@@ -6,88 +6,12 @@ import (
 	"crypto/tls"
 	"encoding/binary"
 	"fmt"
-	"io"
 	"net"
-	"net/http"
 	"net/url"
-	"sync"
 	"time"
 
 	"github.com/mtgo-labs/mtgo/internal/crypto"
 )
-
-type wsListener struct {
-	addr   net.Addr
-	ch     chan net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func WebsocketListener(addr net.Addr) (net.Listener, http.Handler) {
-	l := &wsListener{
-		addr:   addr,
-		ch:     make(chan net.Conn, 4),
-		closed: make(chan struct{}),
-	}
-	return l, l
-}
-
-func (l *wsListener) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	wsConn, err := wsAccept(w, r)
-	if err != nil {
-		w.WriteHeader(http.StatusBadRequest)
-		return
-	}
-
-	obfsConn, err := acceptObfuscated2(wsConn)
-	if err != nil {
-		wsConn.Close()
-		return
-	}
-
-	select {
-	case <-l.closed:
-		obfsConn.Close()
-		return
-	case <-r.Context().Done():
-		obfsConn.Close()
-		return
-	case l.ch <- obfsConn:
-	}
-}
-
-func (l *wsListener) Accept() (net.Conn, error) {
-	for {
-		select {
-		case <-l.closed:
-			return nil, net.ErrClosed
-		case conn := <-l.ch:
-			return conn, nil
-		}
-	}
-}
-
-func (l *wsListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-	return nil
-}
-
-func (l *wsListener) Addr() net.Addr { return l.addr }
-
-func DialWebsocket(ctx context.Context, addr string) (net.Conn, error) {
-	rawConn, err := dialWebsocketTCP(ctx, addr)
-	if err != nil {
-		return nil, err
-	}
-
-	wsConn, err := wsDial(rawConn, addr)
-	if err != nil {
-		rawConn.Close()
-		return nil, fmt.Errorf("ws: dial: %w", err)
-	}
-
-	return WrapObfuscatedWS(wsConn)
-}
 
 // WrapObfuscatedWS wraps an already-connected WebSocket bytestream with the
 // MTProto obfuscated2 framing layer (initiator mode, 0xEE marker).
@@ -107,6 +31,23 @@ func WrapObfuscatedWS(conn net.Conn) (net.Conn, error) {
 		return nil, err
 	}
 	return &wsConnCloser{Conn: obfsConn}, nil
+}
+
+// DialWebsocket connects to addr over the WebSocket transport and returns a
+// net.Conn carrying obfuscated2-framed MTProto payloads.
+func DialWebsocket(ctx context.Context, addr string) (net.Conn, error) {
+	rawConn, err := dialWebsocketTCP(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+
+	wsConn, err := wsDial(rawConn, addr)
+	if err != nil {
+		rawConn.Close()
+		return nil, fmt.Errorf("ws: dial: %w", err)
+	}
+
+	return WrapObfuscatedWS(wsConn)
 }
 
 func dialWebsocketTCP(ctx context.Context, addr string) (net.Conn, error) {
@@ -254,38 +195,4 @@ func invalidObfuscated2Nonce(nonce []byte) bool {
 	}
 
 	return nonce[4] == 0 && nonce[5] == 0 && nonce[6] == 0 && nonce[7] == 0
-}
-
-func acceptObfuscated2(conn net.Conn) (*obfsConn, error) {
-	nonce := make([]byte, 64)
-	if _, err := io.ReadFull(conn, nonce); err != nil {
-		return nil, fmt.Errorf("obfuscated2: read nonce: %w", err)
-	}
-
-	reversed := make([]byte, 48)
-	for i := 0; i < 48; i++ {
-		reversed[i] = nonce[55-i]
-	}
-	encKey := make([]byte, 32)
-	encIV := make([]byte, 16)
-	copy(encKey, reversed[0:32])
-	copy(encIV, reversed[32:48])
-
-	decKey := make([]byte, 32)
-	decIV := make([]byte, 16)
-	copy(decKey, nonce[8:40])
-	copy(decIV, nonce[40:56])
-
-	enc, err := crypto.NewCTRCipher(encKey, encIV)
-	if err != nil {
-		return nil, fmt.Errorf("obfuscated2: create enc cipher: %w", err)
-	}
-	dec, err := crypto.NewCTRCipher(decKey, decIV)
-	if err != nil {
-		return nil, fmt.Errorf("obfuscated2: create dec cipher: %w", err)
-	}
-
-	dec.Process(make([]byte, 64))
-
-	return &obfsConn{Conn: conn, enc: enc, dec: dec}, nil
 }

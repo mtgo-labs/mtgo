@@ -68,28 +68,6 @@ func TestRSAEncryptRandomness(t *testing.T) {
 	}
 }
 
-func TestRSAEncryptLegacy(t *testing.T) {
-	data := make([]byte, 100)
-	for i := range data {
-		data[i] = byte(i)
-	}
-
-	enc, err := RSAEncryptLegacy(data, 847625836280919973)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(enc) != 256 {
-		t.Fatalf("expected 256 bytes, got %d", len(enc))
-	}
-}
-
-func TestRSAEncryptLegacyUnknownFingerprint(t *testing.T) {
-	_, err := RSAEncryptLegacy(make([]byte, 100), 9999999999)
-	if err == nil {
-		t.Fatal("expected error for unknown fingerprint")
-	}
-}
-
 func TestReverseBytes(t *testing.T) {
 	b := []byte{1, 2, 3, 4, 5}
 	reverseBytes(b)

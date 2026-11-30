@@ -116,17 +116,6 @@ func BenchmarkMsgIDValidatorCheck(b *testing.B) {
 
 // --- DC option pool ---
 
-func BenchmarkDCOptionPoolFindBest(b *testing.B) {
-	pool := NewDCOptionPool(2, 5*time.Minute)
-	pool.AddOption(DataCenter{ID: 2})
-	pool.AddOption(DataCenter{ID: 2, IPv6: true})
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		_, _ = pool.FindBest()
-	}
-}
-
 // --- Warm connection pool ---
 
 type benchmarkCloser struct{}

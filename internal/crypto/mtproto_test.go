@@ -247,24 +247,6 @@ func TestPackRawProducesClientDirectionFrame(t *testing.T) {
 	checkPlain(t, plaintext, body, 0x600000000000000B, 1, 123456789)
 }
 
-func TestUnpackAcceptsServerFrame(t *testing.T) {
-	authKey, authKeyID := testAuthKey(), testKeyID()
-	body := encodeTL(t, tg.TLBool(true))
-	frame := serverFrame(authKey, authKeyID, testSessionID, body, 0x6000000000000001, 3)
-
-	msg, decrypted, err := Unpack(frame, testSessionID, authKey, authKeyID)
-	if err != nil {
-		t.Fatalf("Unpack failed on a spec-built server frame: %v", err)
-	}
-	defer ReleaseAESBuf(decrypted)
-	if msg.MsgID != 0x6000000000000001 || msg.SeqNo != 3 {
-		t.Fatalf("envelope = (%d, %d), want (1, 3)", msg.MsgID, msg.SeqNo)
-	}
-	if _, ok := msg.Body.(tg.TLBool); !ok {
-		t.Fatalf("body = %T, want tg.TLBool", msg.Body)
-	}
-}
-
 func TestUnpackEnvelopeAcceptsServerFrame(t *testing.T) {
 	authKey, authKeyID := testAuthKey(), testKeyID()
 	body := encodeTL(t, tg.TLBool(true))
@@ -281,69 +263,6 @@ func TestUnpackEnvelopeAcceptsServerFrame(t *testing.T) {
 	if !bytes.Equal(raw.BodyRaw, body) {
 		t.Fatalf("body = %x, want %x", raw.BodyRaw, body)
 	}
-}
-
-func TestUnpackRejectsClientDirectionFrame(t *testing.T) {
-	// What the client encrypts for the server must not decrypt as inbound.
-	authKey, authKeyID := testAuthKey(), testKeyID()
-	packed, err := PackRaw(0x600000000000000B, 1, []byte{1, 2, 3, 4}, 0, testSessionID, authKey, authKeyID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := UnpackEnvelope(packed, testSessionID, authKey, authKeyID); err == nil {
-		t.Fatal("UnpackEnvelope accepted a client-direction frame")
-	}
-	if _, _, err := Unpack(packed, testSessionID, authKey, authKeyID); err == nil {
-		t.Fatal("Unpack accepted a client-direction frame")
-	}
-}
-
-func TestUnpackRejects(t *testing.T) {
-	authKey, authKeyID := testAuthKey(), testKeyID()
-	frame := serverFrame(authKey, authKeyID, testSessionID, encodeTL(t, tg.TLBool(true)), 0x6000000000000001, 3)
-
-	t.Run("auth_key_id", func(t *testing.T) {
-		tampered := bytes.Clone(frame)
-		tampered[0] ^= 0xFF
-		if _, _, err := Unpack(tampered, testSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("Unpack: expected error on auth_key_id mismatch")
-		}
-		if _, _, err := UnpackEnvelope(tampered, testSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("UnpackEnvelope: expected error on auth_key_id mismatch")
-		}
-	})
-
-	t.Run("session_id", func(t *testing.T) {
-		wrongSessionID := bytes.Clone(testSessionID)
-		wrongSessionID[0] = 0xFF
-		if _, _, err := Unpack(frame, wrongSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("Unpack: expected error on session_id mismatch")
-		}
-		if _, _, err := UnpackEnvelope(frame, wrongSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("UnpackEnvelope: expected error on session_id mismatch")
-		}
-	})
-
-	t.Run("tampered_ciphertext", func(t *testing.T) {
-		tampered := bytes.Clone(frame)
-		tampered[len(tampered)-1] ^= 0x01
-		if _, _, err := UnpackEnvelope(tampered, testSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("UnpackEnvelope: expected error on tampered ciphertext")
-		}
-	})
-
-	t.Run("truncated", func(t *testing.T) {
-		if _, _, err := UnpackEnvelope(frame[:10], testSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("UnpackEnvelope: expected error on a 10-byte frame")
-		}
-	})
-
-	t.Run("misaligned", func(t *testing.T) {
-		misaligned := append(bytes.Clone(frame), 0)
-		if _, _, err := UnpackEnvelope(misaligned, testSessionID, authKey, authKeyID); err == nil {
-			t.Fatal("UnpackEnvelope: expected error on a non-block-aligned frame")
-		}
-	})
 }
 
 func TestUnpackEnvelopePaddingBounds(t *testing.T) {

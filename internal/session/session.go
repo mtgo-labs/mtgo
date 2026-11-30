@@ -94,11 +94,6 @@ func (s *Session) checkWrite() error {
 	}
 }
 
-// AuthFunc is a function that performs key generation/authentication against
-// the server using the provided transport. It returns an AuthResult containing
-// the established auth key, server salt, and server time.
-type AuthFunc func(transport Transport) (*AuthResult, error)
-
 type pfsRecoveryContextKey struct{}
 
 type messageIDBoundQuery interface {
@@ -235,8 +230,6 @@ type Session struct {
 	runCancel context.CancelFunc
 	// runDone is closed when the background run exits.
 	runDone chan struct{}
-	// setupDone covers ConnectWithAuth work before runDone is published.
-	setupDone chan struct{}
 	// group holds the errgroup created during runInit. runLoop adds remaining
 	// goroutines to it.
 	group *errGroup
@@ -291,10 +284,6 @@ type Session struct {
 	outboundBatcher  *OutboundBatcher
 	stateReqMu       sync.Mutex
 	stateReqs        map[int64]*pendingStateReq
-
-	// chainMu protects chains, used for G13 invokeAfterMsg ordering.
-	chainMu sync.Mutex
-	chains  map[int64]int64 // chainID → last sent msg_id
 }
 
 // SetOnPanic sets a callback invoked when a dispatchUpdate goroutine panics.
@@ -399,26 +388,6 @@ func (s *Session) SetOnRTT(fn func(rtt, variation time.Duration)) {
 	s.mu.Lock()
 	s.onRTT = fn
 	s.mu.Unlock()
-}
-
-// SessionHealthSnapshot is a lock-free view of keepalive health.
-type SessionHealthSnapshot struct {
-	RTT       time.Duration
-	Variation time.Duration
-	LastPong  time.Time
-}
-
-// HealthSnapshot returns the current smoothed ping RTT and last pong time.
-func (s *Session) HealthSnapshot() SessionHealthSnapshot {
-	lastPong := s.lastPong.Load()
-	snapshot := SessionHealthSnapshot{
-		RTT:       time.Duration(s.rttEWMA.Load()),
-		Variation: time.Duration(s.rttVariance.Load()),
-	}
-	if lastPong > 0 {
-		snapshot.LastPong = time.Unix(0, lastPong)
-	}
-	return snapshot
 }
 
 // DroppedFrames returns how many inbound frames the session has dropped for
@@ -620,7 +589,6 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 		dispatchSem:      make(chan struct{}, 64),
 		saltMgr:          newSaltManager(time.Now),
 		sm:               newStateMachine(),
-		chains:           make(map[int64]int64),
 	}
 
 	s.writeBreakerThreshold.Store(10)
@@ -640,17 +608,6 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 	}
 
 	return s, nil
-}
-
-// SetDispatchConfig is kept for API compatibility but is a no-op. The session
-// now uses goroutine-per-message dispatch instead of a worker pool.
-func (s *Session) SetDispatchConfig(_, _ int) {}
-
-func (s *Session) addAck(msgID int64) {
-	select {
-	case s.ackCh <- msgID:
-	case <-s.done:
-	}
 }
 
 // dropLogInterval spaces the log lines for dropped frames.
@@ -680,13 +637,14 @@ func requiresAck(seqNo uint32) bool {
 	return seqNo&1 != 0
 }
 
-func (s *Session) TrackContainer(containerMsgID int64, childMsgIDs []int64) {
-	s.containerTracker.TrackContainer(containerMsgID, childMsgIDs)
+// addAck queues a msg_id for the next outgoing msgs_ack. Best effort: when
+// the session is shutting down the ack is simply not sent; the server re-asks.
+func (s *Session) addAck(msgID int64) {
+	select {
+	case s.ackCh <- msgID:
+	case <-s.done:
+	}
 }
-
-// SetOnDisconnect is kept for API compatibility but is a no-op. The session
-// now uses errgroup sibling goroutines; Run() returns on failure.
-func (s *Session) SetOnDisconnect(func(error)) {}
 
 // SetAuthKey replaces the current authorization key and recomputes its ID.
 // Passing an empty slice clears the key and its ID.
@@ -866,8 +824,9 @@ func (s *Session) IsConnected() bool {
 	return s.sm.isActive()
 }
 
-// SetTransport replaces the underlying transport used for sending and
-// receiving encrypted payloads.
+// SetTransport installs the transport used for sending and receiving
+// encrypted payloads. Call it before Connect or Start: the session does not
+// support swapping transports mid-flight (reconnect builds a new session).
 func (s *Session) SetTransport(t Transport) {
 	s.attachTransport(t)
 }
@@ -1407,11 +1366,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 	if pfs != nil {
 		pfsBindEpoch = pfs.BindEpoch()
 	}
-	chainID, hasChain := ChainIDFromContext(ctx) // G13: invokeAfterMsg chain
-	if bindingTempKey {
-		hasChain = false
-	}
-
 	var lastErr error
 	var backoff time.Duration
 	maxAttempts := retries
@@ -1437,9 +1391,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			if err != nil {
 				return nil, fmt.Errorf("prepare %s: %w", methodName, err)
 			}
-		}
-		if hasChain {
-			sendQuery = s.wrapChain(chainID, query)
 		}
 		obj, err := s.Send(ctx, msgID, uint32(seqNo), sendQuery, timeout)
 		if err != nil {
@@ -1516,20 +1467,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			if rpcErr.ErrorCode == 420 {
 				return obj, nil
 			}
-			// G13: MSG_WAIT_FAILED — the referenced msg in an invokeAfterMsg
-			// chain failed. Clear the chain dependency and resend unwrapped
-			// so the query is not permanently blocked.
-			if hasChain && tgerr.Is(parsed, tgerr.ErrMSGWaitFailed) {
-				s.ClearChain(chainID)
-				if s.log != nil {
-					s.log.Warnf("chain msg wait failed method=%s chain_id=%d, retrying unwrapped", methodName, chainID)
-				}
-				lastErr = fmt.Errorf("chain msg wait failed")
-				backoff = 100 * time.Millisecond
-				maxAttempts++
-				continue
-			}
-
 			// G12: CONNECTION_NOT_INITED / CONNECTION_LAYER_INVALID (400) —
 			// the server lost track of the connection init state. Retry; the
 			// caller (client layer) wraps in initConnection which
@@ -1601,9 +1538,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			continue
 		}
 
-		if hasChain {
-			s.SetChain(msgID, chainID)
-		}
 		s.noWorkersStreak.Store(0)
 		return obj, nil
 	}
@@ -1726,7 +1660,6 @@ func (s *Session) runInitWithCtx(pingCtx, groupCtx context.Context) error {
 	s.pingCbs = make(map[int64]chan struct{})
 	s.done = make(chan struct{})
 	s.stateReqs = make(map[int64]*pendingStateReq)
-	s.chains = make(map[int64]int64)
 	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.consecWriteFailures.Store(0)
 	s.writeBreakerOpen.Store(false)
@@ -1845,13 +1778,6 @@ func (s *Session) Start(timeout time.Duration) error {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return s.StartContext(ctx)
-}
-
-// StartContext launches the session in a background goroutine and returns
-// after the initial ping succeeds. The ctx bounds the startup ping. Use Stop
-// to terminate the background session.
-func (s *Session) StartContext(ctx context.Context) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	return s.startContextLocked(ctx)
@@ -1904,9 +1830,6 @@ func (s *Session) RequestStop() <-chan struct{} {
 	s.runMu.Lock()
 	cancel := s.runCancel
 	done := s.runDone
-	if done == nil {
-		done = s.setupDone
-	}
 	s.runMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -3131,12 +3054,6 @@ func (s *Session) Connect(transport Transport, timeout time.Duration) error {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return s.ConnectContext(ctx, transport)
-}
-
-// ConnectContext sets the transport and starts the session. It requires that an
-// auth key has already been established. The context bounds the startup ping.
-func (s *Session) ConnectContext(ctx context.Context, transport Transport) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	if !s.sm.canConnect() {
@@ -3156,105 +3073,6 @@ func (s *Session) ConnectContext(ctx context.Context, transport Transport) error
 		return ErrConnectNoAuthKey
 	}
 	return s.startContextLocked(ctx)
-}
-
-// ConnectWithAuth sets the transport and performs key generation via authFunc
-// if no auth key is currently set. The resulting auth key and server salt are
-// persisted to storage. After authentication, the session is started.
-func (s *Session) ConnectWithAuth(transport Transport, authFunc AuthFunc, timeout time.Duration) error {
-	ctx := context.Background()
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-	return s.ConnectWithAuthContext(ctx, transport, authFunc)
-}
-
-// ConnectWithAuthContext sets the transport and performs key generation via
-// authFunc if no auth key is currently set. The context bounds authentication
-// and the startup ping.
-func (s *Session) ConnectWithAuthContext(ctx context.Context, transport Transport, authFunc AuthFunc) error {
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if !s.sm.canConnect() {
-		state := s.sm.State()
-		if state == StateClosed {
-			return ErrSessionClosed
-		}
-		return fmt.Errorf("session: connect: already connected (state=%s)", state)
-	}
-	if transport != nil && !s.attachTransport(transport) {
-		return ErrSessionClosed
-	}
-	if s.stopping.Load() {
-		return ErrSessionClosed
-	}
-	s.mu.RLock()
-	authKey := s.authKey
-	s.mu.RUnlock()
-	generatedKey := false
-	if len(authKey) == 0 && authFunc != nil {
-		s.mu.RLock()
-		tp := s.transport
-		s.mu.RUnlock()
-		result, err := authFunc(tp)
-		if err != nil {
-			return fmt.Errorf("session: connect with auth: %w", err)
-		}
-		// AuthFunc does not accept a context, so Stop must not wait for it. Once
-		// authentication returns, publish the short setup window before writing
-		// the key so Stop can wait for persistence and its rollback to finish.
-		setupDone := make(chan struct{})
-		s.runMu.Lock()
-		if s.stopping.Load() {
-			s.runMu.Unlock()
-			return ErrSessionClosed
-		}
-		s.setupDone = setupDone
-		s.runMu.Unlock()
-		defer func() {
-			s.runMu.Lock()
-			close(setupDone)
-			if s.setupDone == setupDone {
-				s.setupDone = nil
-			}
-			s.runMu.Unlock()
-		}()
-		if s.storage != nil {
-			if err := s.storage.SetAuthKey(result.AuthKey); err != nil {
-				return fmt.Errorf("session: save auth key: %w", err)
-			}
-		}
-		if s.stopping.Load() {
-			if s.storage != nil {
-				if err := s.storage.SetAuthKey(nil); err != nil {
-					return errors.Join(ErrSessionClosed, fmt.Errorf("session: clear canceled auth key: %w", err))
-				}
-			}
-			return ErrSessionClosed
-		}
-		s.mu.Lock()
-		s.authKey = result.AuthKey
-		s.authKeyID = computeAuthKeyID(result.AuthKey)
-		s.mu.Unlock()
-		s.saltMgr.StoreSimple(result.ServerSalt)
-		s.msgFactory.UpdateServerTime(time.Unix(int64(result.ServerTime), 0))
-		generatedKey = true
-	}
-	err := s.startContextLocked(ctx)
-	if generatedKey && errors.Is(err, ErrSessionClosed) {
-		s.mu.Lock()
-		s.authKey = nil
-		s.authKeyID = nil
-		s.mu.Unlock()
-		if s.storage != nil {
-			if clearErr := s.storage.SetAuthKey(nil); clearErr != nil {
-				return errors.Join(err, fmt.Errorf("session: clear canceled auth key: %w", clearErr))
-			}
-		}
-	}
-	return err
 }
 
 func unpackIncomingMessageEnvelope(data, sessionID, authKey, authKeyID []byte) (*tg.MTProtoMessageRaw, []byte, error) {

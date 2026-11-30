@@ -111,7 +111,7 @@ Flow: `telegram.Client` (entry point, owns one `session.Session` per DC) → `in
 | Flood wait | `telegram/retry.go`, `tgerr.AsFloodWait` | Auto-wait and retry for `FLOOD_WAIT_X` |
 | DC endpoint health | `internal/session/dc_options.go` | `DCOptionPool`: Ok > Untested > Error with cool-down (TDLib `DcOptionsSet`) |
 | Warm connection cache | `internal/session/conn_pool.go` | `ConnectionPool`, short TTL, consumed on first use |
-| Multi-DC auth | `internal/session/dc_auth.go` | `DcAuthManager`: auth export/import for non-main DCs |
+| Multi-DC auth | `telegram/dc_sessions.go` | Auxiliary-DC sessions authorize via `auth.exportAuthorization` on the home DC + `auth.importAuthorization` into the target session |
 | Container ACK tracking | `internal/session/container_tracker.go` | `ContainerTracker`: container ↔ child message-ID ACK cleanup |
 | Per-DC backoff | `telegram/reconnect.go` | `PerDCBackoff`: reconnect delays independent per DC |
 | PFS temp keys | `internal/session/pfs.go` | `TempKeyManager`: per-session temp auth keys, `auth.bindTempAuthKey`, rotation; fails closed when enabled |
@@ -134,7 +134,7 @@ Flow: `telegram.Client` (entry point, owns one `session.Session` per DC) → `in
 **Plan**: `specs/003-production-hardening/plan.md`
 **Spec**: `specs/003-production-hardening/spec.md`
 **Tasks**: `specs/003-production-hardening/tasks.md`
-**Status**: Implementation complete — all 38 tasks done, all tests pass
+**Status**: 35 of 38 tasks implemented. T003–T012 (InboundUpdateQueue) were recorded complete in error and never shipped; bounded update delivery is provided by the session-level update queue instead. T001 and T029 shipped partially — see the notes in tasks.md.
 
 Artifacts:
 - `specs/003-production-hardening/plan.md` — Implementation plan with research, constitution check

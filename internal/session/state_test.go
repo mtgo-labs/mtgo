@@ -235,7 +235,7 @@ func TestSessionDoubleConnectRejected(t *testing.T) {
 	s.SetTransport(mt)
 	s.sm.forceSetState(StateActive)
 
-	err := s.ConnectContext(context.Background(), mt)
+	err := s.Connect(mt, 0)
 	if err == nil {
 		t.Fatal("ConnectContext() on Active session should fail")
 	}
@@ -247,7 +247,7 @@ func TestSessionConnectOnClosedRejected(t *testing.T) {
 	s.SetTransport(mt)
 	s.sm.forceSetState(StateClosed)
 
-	err := s.ConnectContext(context.Background(), mt)
+	err := s.Connect(mt, 0)
 	if !errors.Is(err, ErrSessionClosed) {
 		t.Fatalf("ConnectContext() on Closed: err = %v, want ErrSessionClosed", err)
 	}
