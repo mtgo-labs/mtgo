@@ -65,12 +65,28 @@ func BenchmarkCryptoPackRaw(b *testing.B) {
 	}
 }
 
-func BenchmarkCryptoUnpack(b *testing.B) {
-	// Pack always uses x=0 (outgoing), Unpack uses x=8 (incoming).
-	// To benchmark Unpack, we need data encrypted with x=8, which
-	// requires server-simulated data. Covered indirectly by Pack +
-	// IGEDecrypt benchmarks.
-	b.Skip("Unpack requires x=8 encrypted data (server-simulated)")
+// benchServerFrame is an inbound frame built from the spec: inbound data is
+// server-encrypted (x = 8), which Pack cannot produce.
+func benchServerFrame(b *testing.B) []byte {
+	b.Helper()
+	var body bytes.Buffer
+	if err := (&tg.Pong{MsgID: 123456, PingID: 42}).Encode(&body); err != nil {
+		b.Fatal(err)
+	}
+	return serverFrame(benchAuthKey[:], benchAuthKeyID[:], benchSessionID[:], body.Bytes(), 123457, 1)
+}
+
+func BenchmarkCryptoUnpackEnvelope(b *testing.B) {
+	frame := benchServerFrame(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		_, decrypted, err := UnpackEnvelope(frame, benchSessionID[:], benchAuthKey[:], benchAuthKeyID[:])
+		if err != nil {
+			b.Fatal(err)
+		}
+		ReleaseAESBuf(decrypted)
+	}
 }
 
 // --- KDF (called on every Pack and Unpack) ---
@@ -92,10 +108,11 @@ func BenchmarkIGEEncrypt(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		_, err := IGEEncrypt(data, key, iv)
+		out, err := IGEEncrypt(data, key, iv)
 		if err != nil {
 			b.Fatal(err)
 		}
+		ReleaseAESBuf(out)
 	}
 }
 
@@ -105,13 +122,15 @@ func BenchmarkIGEDecrypt(b *testing.B) {
 	key := benchAuthKey[:32]
 	iv := benchAuthKey[32:64]
 	enc, _ := IGEEncrypt(data, key, iv)
+	defer ReleaseAESBuf(enc)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		_, err := IGEDecrypt(enc, key, iv)
+		out, err := IGEDecrypt(enc, key, iv)
 		if err != nil {
 			b.Fatal(err)
 		}
+		ReleaseAESBuf(out)
 	}
 }
 

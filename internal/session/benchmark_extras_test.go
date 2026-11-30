@@ -7,22 +7,30 @@ import (
 
 // --- Container tracker ---
 
+// benchmarkContainerIDs bounds the tracker to a small working set. Growing
+// the maps by b.N made the measurement depend on b.N and on the GC.
+const benchmarkContainerIDs = 1024
+
 func BenchmarkContainerTrackerTrackContainer(b *testing.B) {
 	ct := NewContainerTracker()
 	childIDs := []int64{1, 2, 3, 4, 5}
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		ct.TrackContainer(int64(i), childIDs)
+		ct.TrackContainer(int64(i%benchmarkContainerIDs), childIDs)
 	}
 }
 
 func BenchmarkContainerTrackerAckChild(b *testing.B) {
 	ct := NewContainerTracker()
 	childIDs := []int64{1, 2, 3, 4, 5}
-	ct.TrackContainer(100, childIDs)
 	b.ReportAllocs()
-	for b.Loop() {
-		ct.AckChild(1)
+	for i := 0; i < b.N; i++ {
+		// Acknowledge each child in turn; the container is re-tracked once
+		// fully acknowledged, so every call finds a live entry.
+		if i%len(childIDs) == 0 {
+			ct.TrackContainer(100, childIDs)
+		}
+		ct.AckChild(childIDs[i%len(childIDs)])
 	}
 }
 
@@ -78,28 +86,35 @@ func BenchmarkMsgFactoryAllocateSeqNo(b *testing.B) {
 
 // --- Msg ID validator ---
 
+// BenchmarkMsgIDValidatorCheck has two paths. The accept path must use a
+// fresh server-originated (odd) msg_id per call: an even one is rejected at
+// the parity check and a repeated one at the replay check, so either would
+// measure a rejection instead.
 func BenchmarkMsgIDValidatorCheck(b *testing.B) {
-	v := newMsgIDValidator(func() int64 { return 1700000000 })
-	validID := int64(1700000000) << 32
-	v.Check(validID)
-	b.ReportAllocs()
-	for b.Loop() {
-		v.Check(validID)
-	}
+	const serverTime = 1700000000
+	firstID := int64(serverTime)<<32 | 1
+	b.Run("accept", func(b *testing.B) {
+		v := newMsgIDValidator(func() int64 { return serverTime })
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			if !v.Check(firstID + int64(i)*4) {
+				b.Fatal("a fresh server msg_id was rejected")
+			}
+		}
+	})
+	b.Run("replay", func(b *testing.B) {
+		v := newMsgIDValidator(func() int64 { return serverTime })
+		v.Check(firstID)
+		b.ReportAllocs()
+		for b.Loop() {
+			if v.Check(firstID) {
+				b.Fatal("a replayed msg_id was accepted")
+			}
+		}
+	})
 }
 
 // --- DC option pool ---
-
-func BenchmarkDCOptionPoolFindBest(b *testing.B) {
-	pool := NewDCOptionPool(2, 5*time.Minute)
-	pool.AddOption(DataCenter{ID: 2})
-	pool.AddOption(DataCenter{ID: 2, IPv6: true})
-	b.ReportAllocs()
-	b.ResetTimer()
-	for b.Loop() {
-		_, _ = pool.FindBest()
-	}
-}
 
 // --- Warm connection pool ---
 

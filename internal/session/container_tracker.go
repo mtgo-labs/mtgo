@@ -38,7 +38,6 @@ func NewContainerTracker() *ContainerTracker {
 // TrackContainer registers a container with its children.
 func (t *ContainerTracker) TrackContainer(containerMsgID int64, childMsgIDs []int64) {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	t.containers[containerMsgID] = &ContainerEntry{
 		ContainerMsgID: containerMsgID,
 		ChildMsgIDs:    childMsgIDs,
@@ -47,8 +46,12 @@ func (t *ContainerTracker) TrackContainer(containerMsgID int64, childMsgIDs []in
 	for _, id := range childMsgIDs {
 		t.childToContainer[id] = containerMsgID
 	}
-	if t.logger != nil {
-		t.logger.Warnf("container tracked container_msg_id=%d children=%d", containerMsgID, len(childMsgIDs))
+	logger := t.logger
+	t.mu.Unlock()
+	// Tracking and acknowledging are the healthy path of every batch: debug
+	// level, and logged outside the lock. AckChild runs on the receive loop.
+	if logger != nil {
+		logger.Debugf("container tracked container_msg_id=%d children=%d", containerMsgID, len(childMsgIDs))
 	}
 }
 
@@ -71,18 +74,20 @@ func (t *ContainerTracker) AckContainer(containerMsgID int64) []int64 {
 // NackContainer NACKs all children of a container. Returns the child message IDs.
 func (t *ContainerTracker) NackContainer(containerMsgID int64) []int64 {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	entry, ok := t.containers[containerMsgID]
 	if !ok {
+		t.mu.Unlock()
 		return nil
 	}
 	childIDs := entry.ChildMsgIDs
-	if t.logger != nil {
-		t.logger.Warnf("container nacked container_msg_id=%d children=%d", containerMsgID, len(childIDs))
-	}
+	logger := t.logger
 	delete(t.containers, containerMsgID)
 	for _, id := range childIDs {
 		delete(t.childToContainer, id)
+	}
+	t.mu.Unlock()
+	if logger != nil {
+		logger.Warnf("container nacked container_msg_id=%d children=%d", containerMsgID, len(childIDs))
 	}
 	return childIDs
 }
@@ -91,27 +96,30 @@ func (t *ContainerTracker) NackContainer(containerMsgID int64) []int64 {
 // Returns true if the container is now fully ACKed.
 func (t *ContainerTracker) AckChild(childMsgID int64) bool {
 	t.mu.Lock()
-	defer t.mu.Unlock()
 	containerMsgID, ok := t.childToContainer[childMsgID]
 	if !ok {
+		t.mu.Unlock()
 		return false
 	}
 	entry := t.containers[containerMsgID]
 	if entry == nil {
+		t.mu.Unlock()
 		return false
 	}
 	entry.RefCount--
-	if t.logger != nil {
-		t.logger.Warnf("container child acked child_msg_id=%d container_msg_id=%d remaining=%d", childMsgID, containerMsgID, entry.RefCount)
-	}
-	if entry.RefCount <= 0 {
+	remaining := entry.RefCount
+	if remaining <= 0 {
 		delete(t.containers, containerMsgID)
 		for _, id := range entry.ChildMsgIDs {
 			delete(t.childToContainer, id)
 		}
-		return true
 	}
-	return false
+	logger := t.logger
+	t.mu.Unlock()
+	if logger != nil {
+		logger.Debugf("container child acked child_msg_id=%d container_msg_id=%d remaining=%d", childMsgID, containerMsgID, remaining)
+	}
+	return remaining <= 0
 }
 
 // Cleanup removes all entries (called on session close).

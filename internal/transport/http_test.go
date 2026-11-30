@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -371,5 +372,83 @@ func waitSignal(t *testing.T, signal <-chan struct{}) {
 	case <-signal:
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for signal")
+	}
+}
+
+// Recv honors a read deadline even when it is longer than the per-request
+// timeout: the old cap made a 90s idle deadline expire after one http_wait
+// and spin the session's read loop. The payload arrives past the cap (the
+// per-request POST bound is a separate, deliberate limit), so the inbox is
+// fed directly.
+func TestHTTPRecvHonoursReadDeadlineLongerThanRequestTimeout(t *testing.T) {
+	tr := newTestHTTP(t, HTTPConfig{URLs: []string{"http://127.0.0.1:1"}}) // never answers
+	defer tr.Close()
+	if err := tr.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		t.Fatalf("SetReadDeadline: %v", err)
+	}
+	go func() {
+		time.Sleep(5400 * time.Millisecond) // past requestTimeout: MaxWait 1ms + 5s margin
+		tr.inbox <- httpResult{data: []byte("late")}
+	}()
+	got, err := tr.Recv()
+	if err != nil {
+		t.Fatalf("Recv: %v", err)
+	}
+	if string(got) != "late" {
+		t.Fatalf("response = %q, want late", got)
+	}
+}
+
+// A non-200 reply surfaces as a typed error the session can classify.
+func TestHTTPNon200IsTypedAndClassified(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer server.Close()
+
+	tr := newTestHTTP(t, HTTPConfig{URLs: []string{server.URL}})
+	defer tr.Close()
+	if err := tr.Send(bytes.NewBufferString("request")); err != nil {
+		t.Fatalf("Send: %v", err)
+	}
+	_, err := tr.Recv()
+	var statusErr *HTTPStatusError
+	if !errors.As(err, &statusErr) {
+		t.Fatalf("Recv error = %v, want *HTTPStatusError", err)
+	}
+	if statusErr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("code = %d, want 503", statusErr.Code)
+	}
+	if !statusErr.Retryable() {
+		t.Fatal("503 should be retryable")
+	}
+	if !strings.Contains(statusErr.Error(), "503") {
+		t.Fatalf("error text %q does not mention the status", statusErr.Error())
+	}
+}
+
+// The poll loop stops on a permanent status instead of retrying it forever.
+func TestHTTPPollStopsOnPermanentStatus(t *testing.T) {
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	defer server.Close()
+
+	tr := newTestHTTP(t, HTTPConfig{URLs: []string{server.URL}, RetryInterval: 10 * time.Millisecond})
+	defer tr.Close()
+	tr.StartHTTPWait(func(context.Context) ([]byte, error) {
+		return []byte("wait-frame"), nil
+	})
+
+	_, err := tr.Recv()
+	var statusErr *HTTPStatusError
+	if !errors.As(err, &statusErr) || statusErr.Code != http.StatusBadRequest {
+		t.Fatalf("Recv error = %v, want typed 400", err)
+	}
+	time.Sleep(250 * time.Millisecond) // an untimed retry loop would have fired ~25 times
+	if n := requests.Load(); n != 1 {
+		t.Fatalf("poll issued %d requests for a permanent status, want 1", n)
 	}
 }

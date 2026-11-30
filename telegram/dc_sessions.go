@@ -479,15 +479,6 @@ func (c *Client) dcRPC(ctx context.Context, dcID int) (*tg.RPCClient, error) {
 		}
 		return pool.rpc, nil
 	}
-	if c.dcAuthManager != nil {
-		c.dcAuthManager.UpdateMainDC(homeDC)
-		if c.dcAuthManager.IsAuthorized(dcID) {
-			if entry, ok := c.dcSessions.get(dcID); ok {
-				return entry.rpc, nil
-			}
-		}
-	}
-
 	if entry, ok := c.dcSessions.get(dcID); ok {
 		return entry.rpc, nil
 	}
@@ -1008,9 +999,8 @@ func (c *Client) createDCSessionEndpoint(
 	// (observed with Telegram Business bots whose files live on DC 2). The
 	// transfer session cannot follow the redirect — the file still lives on
 	// dcID — so the redirect falls back to the standard export/import
-	// authorization transfer from the home DC, which is how TDLib's
-	// DcAuthManager authorizes bot sessions on foreign DCs. User accounts
-	// keep the export/import flow directly.
+	// authorization transfer from the home DC. User accounts keep the
+	// export/import flow directly.
 	if c.IsBot() {
 		if err := c.authorizeBotDCSession(ctx, rpc, dcID); err != nil {
 			sess.Stop()
@@ -1135,8 +1125,7 @@ func botAuthImportRedirect(err error) (targetDC int, redirected bool) {
 // authorizeSessionViaTransfer authorizes a freshly connected auxiliary-DC
 // session via the standard authorization transfer: auth.exportAuthorization
 // on the home DC, then auth.importAuthorization into the target session.
-// This works for user and bot accounts alike (TDLib's DcAuthManager uses it
-// for every non-main DC).
+// This works for user and bot accounts alike.
 //
 // The export→import pair is serialized per target DC: Telegram returns the
 // same (id, bytes) for concurrent exports toward one DC until they are

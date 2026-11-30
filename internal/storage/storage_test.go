@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	extstorage "github.com/mtgo-labs/storage"
 )
 
 func newTestStorage() Storage {
@@ -1381,5 +1383,29 @@ func TestPeerMutationSafety(t *testing.T) {
 	}
 	if got2.Username != "original" {
 		t.Fatal("mutation of returned peer should not affect stored peer")
+	}
+}
+
+// The update-state types must remain aliases of the shared storage module:
+// adapters written against that module have to satisfy storage.UpdateStateStore
+// or the client never bridges update-state persistence for them.
+func TestUpdateStateTypesMatchExternalModule(t *testing.T) {
+	// The client bridges update-state persistence with this exact runtime
+	// assertion (client.UpdateState): an adapter written against the shared
+	// module must satisfy it the same way.
+	uss, ok := NewMemory().(extstorage.UpdateStateStore)
+	if !ok {
+		t.Fatal("the memory adapter does not satisfy the shared module's UpdateStateStore")
+	}
+	state := &extstorage.UpdateState{SessionID: "s", Pts: 5}
+	if err := uss.SaveUpdateState(state); err != nil {
+		t.Fatalf("SaveUpdateState: %v", err)
+	}
+	got, err := uss.LoadUpdateState("s")
+	if err != nil {
+		t.Fatalf("LoadUpdateState: %v", err)
+	}
+	if got == nil || got.Pts != 5 {
+		t.Fatalf("round trip = %+v, want pts 5", got)
 	}
 }

@@ -34,9 +34,17 @@ type TempKeyManager struct {
 	createdAt     time.Time // when this manager (and perm key) was initialized
 	needInit      bool      // caller must call initConnection after bind
 	storage       storage.Storage
-	mu            sync.Mutex
-	bindMu        sync.Mutex
-	bindEpoch     uint64
+	// clock and keySet reach the temp-key handshake the way they reach the
+	// permanent-key one (see SetClock and SetKeySet). nil selects the system
+	// clock and the bundled server keys.
+	clock  Clock
+	keySet *crypto.RSAKeySet
+	// rsaEncrypt is forwarded to the handshake's Auth; tests use it to drive
+	// the exchange against a mock server. nil selects crypto.RSAEncrypt.
+	rsaEncrypt func(data []byte, fingerprint int64) ([]byte, error)
+	mu         sync.Mutex
+	bindMu     sync.Mutex
+	bindEpoch  uint64
 }
 
 // NewTempKeyManager creates a new temp key manager.
@@ -60,6 +68,25 @@ func (m *TempKeyManager) IsEnabled() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.enabled
+}
+
+// SetClock sets the time source the temp-key handshake stamps its
+// unauthenticated frames with. nil selects the system clock. Call it before
+// Generate: without it a client configured with a corrected clock still
+// sends skewed handshake message IDs for temporary keys.
+func (m *TempKeyManager) SetClock(c Clock) {
+	m.mu.Lock()
+	m.clock = c
+	m.mu.Unlock()
+}
+
+// SetKeySet sets the trusted-key set the temp-key handshake verifies the
+// server's fingerprint against. When not called, the bundled static keys are
+// used.
+func (m *TempKeyManager) SetKeySet(ks *crypto.RSAKeySet) {
+	m.mu.Lock()
+	m.keySet = ks
+	m.mu.Unlock()
 }
 
 // IsBound reports whether the temp key has been successfully bound to the
@@ -161,10 +188,16 @@ func (m *TempKeyManager) FallbackToPermKey() {
 // Uses p_q_inner_data_temp_dc so the server treats the key as temporary.
 // Ported from td/td/telegram/net/Session.cpp:1488-1498 (create_gen_auth_key_actor).
 func (m *TempKeyManager) Generate(transport Transport) error {
+	m.mu.Lock()
+	clock, keySet, rsaEncrypt := m.clock, m.keySet, m.rsaEncrypt
+	m.mu.Unlock()
 	auth := &Auth{
 		DC:       m.dcID,
 		TestMode: m.testMode,
 	}
+	auth.SetClock(clock)
+	auth.SetKeySet(keySet)
+	auth.rsaEncrypt = rsaEncrypt
 
 	// Request a temp key with 24h expiry, matching MadelineProto's PFS_DURATION.
 	expiresIn := int32(24 * 60 * 60) // 24 hours

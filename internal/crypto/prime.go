@@ -44,6 +44,13 @@ func newBigIntFromHex(hex string) *big.Int {
 // of pq, or 0 if factorization fails after 64 attempts.
 //
 // See https://core.telegram.org/mtproto/pq.
+//
+// The search is bounded by a step budget per attempt. A 64-bit semiprime
+// needs on the order of 2^16 steps; a value that is not a semiprime never
+// yields a factor, and without a budget the loop's step count doubles until
+// it has pinned a core for as long as the caller lets it run.
+const maxRhoSteps = 1 << 17
+
 func Decompose(pq int64) int64 {
 	if pq <= 3 {
 		return 0
@@ -82,12 +89,17 @@ func Decompose(pq int64) int64 {
 		r := int64(1)
 		x := new(big.Int).Set(y)
 		ys := new(big.Int)
+		budget := maxRhoSteps
 
 		for g.Cmp(bigOne) == 0 {
 			x.Set(y)
-			for i := int64(0); i < r; i++ {
+			for i := int64(0); i < r && budget >= 0; i++ {
+				budget--
 				tmp.Mul(y, y).Add(tmp, c).Mod(tmp, n)
 				y.Set(tmp)
+			}
+			if budget < 0 {
+				break
 			}
 			k := int64(0)
 			for k < r && g.Cmp(bigOne) == 0 {
@@ -96,7 +108,8 @@ func Decompose(pq int64) int64 {
 				if r-k < limit {
 					limit = r - k
 				}
-				for i := int64(0); i < limit; i++ {
+				for i := int64(0); i < limit && budget >= 0; i++ {
+					budget--
 					tmp.Mul(y, y).Add(tmp, c).Mod(tmp, n)
 					y.Set(tmp)
 					tmp.Sub(x, y)
@@ -107,12 +120,19 @@ func Decompose(pq int64) int64 {
 				}
 				g.GCD(nil, nil, q, n)
 				k += limit
+				if budget < 0 {
+					break
+				}
+			}
+			if budget < 0 {
+				break
 			}
 			r *= 2
 		}
 
 		if g.Cmp(n) == 0 {
-			for {
+			for budget >= 0 {
+				budget--
 				tmp.Mul(ys, ys).Add(tmp, c).Mod(tmp, n)
 				ys.Set(tmp)
 				tmp.Sub(x, ys)

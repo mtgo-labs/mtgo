@@ -199,28 +199,46 @@ func (t *TCPObfuscated) Send(buf *bytes.Buffer) error {
 	case *TCPIntermediate:
 		var header [4]byte
 		binary.LittleEndian.PutUint32(header[:], uint32(len(data)))
-		return t.sendEncrypted(header[:], data)
+		return t.sendEncrypted(header[:], data, nil)
+	case *TCPPaddedIntermediate:
+		// Same framing as intermediate, with 0-15 random padding bytes the
+		// length prefix covers.
+		var n [1]byte
+		if _, err := rand.Read(n[:]); err != nil {
+			return err
+		}
+		padLen := int(n[0]) % 16
+		padding := make([]byte, padLen)
+		if padLen > 0 {
+			if _, err := rand.Read(padding); err != nil {
+				return err
+			}
+		}
+		var header [4]byte
+		binary.LittleEndian.PutUint32(header[:], uint32(len(data)+padLen))
+		return t.sendEncrypted(header[:], data, padding)
 	case *TCPAbridged:
 		length := len(data) / 4
 		if length <= 126 {
-			return t.sendEncrypted([]byte{byte(length)}, data)
+			return t.sendEncrypted([]byte{byte(length)}, data, nil)
 		}
-		return t.sendEncrypted([]byte{0x7f, byte(length), byte(length >> 8), byte(length >> 16)}, data)
+		return t.sendEncrypted([]byte{0x7f, byte(length), byte(length >> 8), byte(length >> 16)}, data, nil)
 	default:
 		_ = inner
 		return ErrUnsupportedTransport
 	}
 }
 
-// sendEncrypted encrypts the header and data with the AES-CTR cipher and
-// writes both to the underlying connection.
-func (t *TCPObfuscated) sendEncrypted(header, data []byte) error {
+// sendEncrypted encrypts the header, data and tail (padding) with the AES-CTR
+// cipher and writes all of them to the underlying connection.
+func (t *TCPObfuscated) sendEncrypted(header, data, tail []byte) error {
 	encHeader := t.enc.Process(header)
 	encData := t.enc.Process(data)
 
-	combined := make([]byte, 0, len(encHeader)+len(encData))
+	combined := make([]byte, 0, len(encHeader)+len(encData)+len(tail))
 	combined = append(combined, encHeader...)
 	combined = append(combined, encData...)
+	combined = append(combined, tail...)
 	if _, err := t.conn.Write(combined); err != nil {
 		return fmt.Errorf("tcp_obfuscated: send: %w", err)
 	}
@@ -232,6 +250,28 @@ func (t *TCPObfuscated) sendEncrypted(header, data []byte) error {
 // the inner transport type is unsupported.
 func (t *TCPObfuscated) Recv() ([]byte, error) {
 	switch t.inner.(type) {
+	case *TCPPaddedIntermediate:
+		var lenBytes [4]byte
+		if _, err := io.ReadFull(t.conn, lenBytes[:]); err != nil {
+			return nil, err
+		}
+		decLen := t.dec.Process(lenBytes[:])
+		length := binary.LittleEndian.Uint32(decLen)
+		if length > uint32(MaxPayloadLen)+15 {
+			return nil, ErrPayloadTooLarge
+		}
+		if length == 0 {
+			return nil, nil
+		}
+		if cap(t.readBuf) < int(length) {
+			t.readBuf = make([]byte, length)
+		}
+		data := t.readBuf[:length]
+		if _, err := io.ReadFull(t.conn, data); err != nil {
+			return nil, err
+		}
+		return trimPaddedIntermediatePayload(t.dec.Process(data)), nil
+
 	case *TCPIntermediate:
 		var lenBytes [4]byte
 		if _, err := io.ReadFull(t.conn, lenBytes[:]); err != nil {

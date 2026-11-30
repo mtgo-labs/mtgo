@@ -310,9 +310,6 @@ func (c *Client) finishMainAuthInvalidation(loss *authLossState) {
 	c.authLossMu.Unlock()
 
 	c.abortSessionsLocked()
-	if c.dcAuthManager != nil {
-		c.dcAuthManager.Cleanup()
-	}
 	if c.connPool != nil {
 		c.connPool.Clear()
 	}

@@ -116,6 +116,11 @@ func (e *DeliveryError) Error() string {
 
 func (e *DeliveryError) Unwrap() error { return e.Err }
 
+// ErrAuthKeyMismatch reports an inbound frame addressed to a different auth
+// key: the session's key state and the server's have diverged, and the
+// session was ended so the owner can re-authenticate.
+var ErrAuthKeyMismatch = errors.New("session: inbound frame is for another auth key")
+
 // ErrorClass classifies a transport or session error for reconnect decisions.
 type ErrorClass int
 
@@ -158,7 +163,11 @@ func ClassifyError(err error) ErrorClass {
 	if errors.Is(err, io.EOF) {
 		return ClassClosed
 	}
-	if netErr, ok := err.(interface{ Timeout() bool }); ok && netErr.Timeout() {
+	// errors.As, not a type assertion: a transport timeout reaches here
+	// wrapped in a DeliveryError or by fmt.Errorf, and the assertion only
+	// ever saw the unwrapped case.
+	var netErr interface{ Timeout() bool }
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return ClassTransient
 	}
 	return ClassUnknown

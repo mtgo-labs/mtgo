@@ -63,10 +63,6 @@ func TestValidateDHGenResponse(t *testing.T) {
 	}
 }
 
-func TestAuthCreatePQRequest(t *testing.T) {
-	t.Skip("full DH handshake requires mock server")
-}
-
 // TestKeyVerificationError_WrapsSentinel verifies the typed error satisfies
 // errors.Is(err, ErrKeyVerificationFailed) so callers can detect MITM.
 func TestKeyVerificationError_WrapsSentinel(t *testing.T) {

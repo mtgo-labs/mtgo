@@ -2,6 +2,7 @@ package tg
 
 import (
 	"bytes"
+	"encoding/binary"
 	"testing"
 )
 
@@ -17,11 +18,19 @@ func TestMsgContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The wire format starts with the constructor, then the count.
+	if got := binary.LittleEndian.Uint32(buf.Bytes()[:4]); got != MsgContainerID {
+		t.Fatalf("first 4 bytes = %#x, want the constructor %#x", got, MsgContainerID)
+	}
 	r := NewReader(buf.Bytes())
 	defer ReleaseReader(r)
-	decoded, err := DecodeMsgContainer(r)
+	obj, err := ReadTLObject(r) // decodes through the Registry, as a peer does
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("a peer could not decode the container: %v", err)
+	}
+	decoded, ok := obj.(*MsgContainer)
+	if !ok {
+		t.Fatalf("decoded %T, want *MsgContainer", obj)
 	}
 	if len(decoded.Messages) != 2 {
 		t.Fatalf("expected 2 messages, got %d", len(decoded.Messages))

@@ -94,11 +94,6 @@ func (s *Session) checkWrite() error {
 	}
 }
 
-// AuthFunc is a function that performs key generation/authentication against
-// the server using the provided transport. It returns an AuthResult containing
-// the established auth key, server salt, and server time.
-type AuthFunc func(transport Transport) (*AuthResult, error)
-
 type pfsRecoveryContextKey struct{}
 
 type messageIDBoundQuery interface {
@@ -150,6 +145,11 @@ type Session struct {
 	// from every pack path, and the session id can rotate at runtime
 	// (resetMessageSession).
 	sidMux sync.RWMutex
+	// prevSid is the id before the last rotation. Queries sent under it are
+	// still in flight and their responses are tagged with it, so it keeps
+	// decrypting for previousSessionIDGrace. Guarded by sidMux.
+	prevSid      []byte
+	prevSidUntil time.Time
 
 	// msgFactory generates unique message IDs and sequence numbers.
 	msgFactory *MsgFactory
@@ -183,6 +183,9 @@ type Session struct {
 	pfsRecoveryMu sync.Mutex
 	pfsWriteMu    sync.RWMutex
 	pfsInit       func(context.Context) error
+	// pfsRotate, when set, rotates the temporary key in place when it
+	// approaches expiry. Without it an expiring key ends the session.
+	pfsRotate func(context.Context) error
 	// writeMux serializes writes to the transport. Every outbound message
 	// (RPC, service, ack, ping) acquires this mutex, writes directly, and
 	// releases it. No goroutine hop, no channel, no silent drops.
@@ -227,8 +230,6 @@ type Session struct {
 	runCancel context.CancelFunc
 	// runDone is closed when the background run exits.
 	runDone chan struct{}
-	// setupDone covers ConnectWithAuth work before runDone is published.
-	setupDone chan struct{}
 	// group holds the errgroup created during runInit. runLoop adds remaining
 	// goroutines to it.
 	group *errGroup
@@ -240,6 +241,13 @@ type Session struct {
 	// prevent goroutine explosion under message flood (#23).
 	updateSem   chan struct{}
 	dispatchSem chan struct{}
+	// updateQueue decouples the receive loop from update handlers: the read
+	// loop only ever enqueues and returns. updateLoop drains the queue and
+	// runs handlers with at most updateSem concurrency; past the queue's
+	// capacity an update is dropped and counted instead of stalling the loop.
+	updateQueue chan tg.TLObject
+	// updateDropped counts updates dropped because the queue was full.
+	updateDropped atomic.Uint64
 	// onPanic is called (if non-nil) when a dispatch goroutine panics.
 	onPanic func(panicValue any)
 	// onNewSession is called when the server sends a new_session_created
@@ -255,6 +263,11 @@ type Session struct {
 	writeBreakerOpen      atomic.Bool
 	// noWorkersStreak counts consecutive "No workers running" RPC errors;
 	// the session recycles itself when it reaches noWorkersRecycleThreshold.
+	// droppedFrames counts inbound frames dropped for failing an integrity,
+	// shape or msg_id check. The log line is rate-limited; the count is exact.
+	droppedFrames atomic.Uint64
+	dropLogAt     atomic.Int64 // unix nanos of the last drop log line
+
 	noWorkersStreak   atomic.Int32
 	noWorkersRecycled atomic.Bool
 	// connectedAt is set when the session reaches StateActive and cleared on
@@ -271,10 +284,6 @@ type Session struct {
 	outboundBatcher  *OutboundBatcher
 	stateReqMu       sync.Mutex
 	stateReqs        map[int64]*pendingStateReq
-
-	// chainMu protects chains, used for G13 invokeAfterMsg ordering.
-	chainMu sync.Mutex
-	chains  map[int64]int64 // chainID → last sent msg_id
 }
 
 // SetOnPanic sets a callback invoked when a dispatchUpdate goroutine panics.
@@ -381,25 +390,14 @@ func (s *Session) SetOnRTT(fn func(rtt, variation time.Duration)) {
 	s.mu.Unlock()
 }
 
-// SessionHealthSnapshot is a lock-free view of keepalive health.
-type SessionHealthSnapshot struct {
-	RTT       time.Duration
-	Variation time.Duration
-	LastPong  time.Time
-}
+// DroppedFrames returns how many inbound frames the session has dropped for
+// failing an integrity, shape or msg_id check. A rising count on a healthy
+// connection means the key state or the clock reference is wrong.
+func (s *Session) DroppedFrames() uint64 { return s.droppedFrames.Load() }
 
-// HealthSnapshot returns the current smoothed ping RTT and last pong time.
-func (s *Session) HealthSnapshot() SessionHealthSnapshot {
-	lastPong := s.lastPong.Load()
-	snapshot := SessionHealthSnapshot{
-		RTT:       time.Duration(s.rttEWMA.Load()),
-		Variation: time.Duration(s.rttVariance.Load()),
-	}
-	if lastPong > 0 {
-		snapshot.LastPong = time.Unix(0, lastPong)
-	}
-	return snapshot
-}
+// DroppedUpdates returns how many updates the session has dropped because
+// the update queue was full. Every drop is logged too, rate-limited.
+func (s *Session) DroppedUpdates() uint64 { return s.updateDropped.Load() }
 
 func (s *Session) SetLogger(l sessionLogger) {
 	s.mu.Lock()
@@ -587,10 +585,10 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 		pingInterval:     60 * time.Second,
 		pongTimeout:      30 * time.Second,
 		updateSem:        make(chan struct{}, 128),
+		updateQueue:      make(chan tg.TLObject, updateQueueCapacity),
 		dispatchSem:      make(chan struct{}, 64),
 		saltMgr:          newSaltManager(time.Now),
 		sm:               newStateMachine(),
-		chains:           make(map[int64]int64),
 	}
 
 	s.writeBreakerThreshold.Store(10)
@@ -612,28 +610,41 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 	return s, nil
 }
 
-// SetDispatchConfig is kept for API compatibility but is a no-op. The session
-// now uses goroutine-per-message dispatch instead of a worker pool.
-func (s *Session) SetDispatchConfig(_, _ int) {}
+// dropLogInterval spaces the log lines for dropped frames.
+const dropLogInterval = 10 * time.Second
 
+// updateQueueCapacity is how many undelivered updates dispatchUpdate may
+// hold before it starts dropping.
+const updateQueueCapacity = 1024
+
+// logDropf logs a dropped frame at most once per dropLogInterval. Every drop
+// is counted in DroppedFrames regardless.
+func (s *Session) logDropf(format string, args ...any) {
+	nanos := time.Now().UnixNano()
+	if nanos-s.dropLogAt.Load() < int64(dropLogInterval) {
+		return
+	}
+	s.dropLogAt.Store(nanos)
+	if s.log != nil {
+		s.log.Warnf(format, args...)
+	}
+}
+
+// serverTimeOf returns the server time encoded in a server-originated msg_id.
+func serverTimeOf(msgID int64) time.Time { return time.Unix(msgID>>32, 0) }
+
+func requiresAck(seqNo uint32) bool {
+	return seqNo&1 != 0
+}
+
+// addAck queues a msg_id for the next outgoing msgs_ack. Best effort: when
+// the session is shutting down the ack is simply not sent; the server re-asks.
 func (s *Session) addAck(msgID int64) {
 	select {
 	case s.ackCh <- msgID:
 	case <-s.done:
 	}
 }
-
-func requiresAck(seqNo uint32) bool {
-	return seqNo&1 != 0
-}
-
-func (s *Session) TrackContainer(containerMsgID int64, childMsgIDs []int64) {
-	s.containerTracker.TrackContainer(containerMsgID, childMsgIDs)
-}
-
-// SetOnDisconnect is kept for API compatibility but is a no-op. The session
-// now uses errgroup sibling goroutines; Run() returns on failure.
-func (s *Session) SetOnDisconnect(func(error)) {}
 
 // SetAuthKey replaces the current authorization key and recomputes its ID.
 // Passing an empty slice clears the key and its ID.
@@ -679,6 +690,15 @@ func (s *Session) SetPFS(mgr *TempKeyManager) {
 func (s *Session) SetPFSInitConnection(fn func(context.Context) error) {
 	s.mu.Lock()
 	s.pfsInit = fn
+	s.mu.Unlock()
+}
+
+// SetPFSRotation sets the callback used to rotate the temporary key in place
+// when it approaches expiry: the session runs it from pfsRenewalLoop instead
+// of ending the session so the client can reconnect with a fresh key.
+func (s *Session) SetPFSRotation(fn func(context.Context) error) {
+	s.mu.Lock()
+	s.pfsRotate = fn
 	s.mu.Unlock()
 }
 
@@ -751,17 +771,28 @@ func (s *Session) SetClock(c Clock) {
 		c = systemClock{}
 	}
 	s.msgFactory.SetClock(c)
-	s.saltMgr.SetNowFunc(c.Now)
+	// Salt validity windows are stamped in server time, so the salt manager
+	// reads the corrected time, not the raw clock. With only the raw clock a
+	// skewed host made every salt look expired and each send stall on a
+	// refresh that could never succeed.
+	s.saltMgr.SetNowFunc(s.serverNow)
 	s.msgIDValidator.serverTS = func() int64 {
 		return c.Now().Unix() + s.msgFactory.ServerTimeOffset()
 	}
+}
+
+// serverNow is the session clock shifted by the server-time offset learned
+// so far. It is the reference for everything the server stamps in its own
+// time: salt validity windows and inbound message IDs.
+func (s *Session) serverNow() time.Time {
+	return s.msgFactory.now().Add(time.Duration(s.msgFactory.ServerTimeOffset()) * time.Second)
 }
 
 // Now returns the current time on the session's clock, shifted by the
 // server-time offset learned so far. Inbound message IDs and salt windows are
 // validated against this reference.
 func (s *Session) Now() time.Time {
-	return s.msgFactory.now().Add(time.Duration(s.msgFactory.ServerTimeOffset()) * time.Second)
+	return s.serverNow()
 }
 
 // DC returns the data center this session is associated with.
@@ -793,8 +824,9 @@ func (s *Session) IsConnected() bool {
 	return s.sm.isActive()
 }
 
-// SetTransport replaces the underlying transport used for sending and
-// receiving encrypted payloads.
+// SetTransport installs the transport used for sending and receiving
+// encrypted payloads. Call it before Connect or Start: the session does not
+// support swapping transports mid-flight (reconnect builds a new session).
 func (s *Session) SetTransport(t Transport) {
 	s.attachTransport(t)
 }
@@ -847,9 +879,26 @@ func (s *Session) rotateSessionID() bool {
 	s.sessionID = int64(binary.LittleEndian.Uint64(sid[:]))
 	s.mu.Unlock()
 	s.sidMux.Lock()
+	s.prevSid = append(s.prevSid[:0], s.sidBytes[:]...)
+	s.prevSidUntil = time.Now().Add(previousSessionIDGrace)
 	s.sidBytes = sid
 	s.sidMux.Unlock()
 	return true
+}
+
+// previousSessionIDGrace is how long the id before a rotation keeps
+// decrypting: long enough for responses to queries sent under it to arrive.
+const previousSessionIDGrace = time.Minute
+
+// previousSessionIDBytes returns the session id before the last rotation
+// while its grace period lasts, else nil.
+func (s *Session) previousSessionIDBytes() []byte {
+	s.sidMux.RLock()
+	defer s.sidMux.RUnlock()
+	if s.prevSid == nil || !time.Now().Before(s.prevSidUntil) {
+		return nil
+	}
+	return s.prevSid
 }
 
 // packAndWrite registers a pending handle for msgID, stores the encrypted
@@ -1089,27 +1138,55 @@ func (s *Session) handlePacket(msgID int64, seqNo uint32, body tg.TLObject) {
 	}
 }
 
-// dispatchUpdate spawns a goroutine to deliver an update to the handler,
-// bounded by the updateSem semaphore. Saturation applies backpressure to the
-// receive loop so an acknowledged update is never silently dropped.
+// dispatchUpdate enqueues an update for delivery and returns at once: the
+// receive loop never waits on user code (a handler stuck in an RPC used to
+// saturate updateSem here and park the loop). updateLoop runs the registered
+// handler with at most updateSem concurrency; past the queue's capacity the
+// update is dropped, counted in DroppedUpdates and logged rate-limited.
 func (s *Session) dispatchUpdate(obj tg.TLObject) {
 	s.mu.RLock()
 	handlerFn := s.onUpdate
-	panicFn := s.onPanic
 	s.mu.RUnlock()
 	if handlerFn == nil {
 		return
 	}
 	select {
-	case s.updateSem <- struct{}{}:
-	case <-s.done:
-		return
+	case s.updateQueue <- obj:
+	default:
+		s.logDropf("session: update queue full; dropped an update (%d dropped so far)", s.updateDropped.Add(1))
 	}
-	go func() {
-		defer func() { <-s.updateSem }()
-		defer s.recoverPanic("dispatchUpdate", panicFn)
-		handlerFn(obj)
-	}()
+}
+
+// updateLoop delivers queued updates to the handler, at most updateSem at a
+// time. A handler stuck in user code backs the queue up until updates start
+// dropping — visible in DroppedUpdates instead of a silent stall — and is
+// never waited on by the receive loop. It is an errgroup goroutine and exits
+// with the session's context.
+func (s *Session) updateLoop(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case obj := <-s.updateQueue:
+			s.mu.RLock()
+			handlerFn := s.onUpdate
+			panicFn := s.onPanic
+			s.mu.RUnlock()
+			if handlerFn == nil {
+				continue
+			}
+			select {
+			case s.updateSem <- struct{}{}:
+			case <-ctx.Done():
+				return nil
+			}
+			go func() {
+				defer func() { <-s.updateSem }()
+				defer s.recoverPanic("dispatchUpdate", panicFn)
+				handlerFn(obj)
+			}()
+		}
+	}
 }
 
 // recoverPanic catches panics from a dispatch goroutine, routes them to the
@@ -1289,11 +1366,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 	if pfs != nil {
 		pfsBindEpoch = pfs.BindEpoch()
 	}
-	chainID, hasChain := ChainIDFromContext(ctx) // G13: invokeAfterMsg chain
-	if bindingTempKey {
-		hasChain = false
-	}
-
 	var lastErr error
 	var backoff time.Duration
 	maxAttempts := retries
@@ -1319,9 +1391,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			if err != nil {
 				return nil, fmt.Errorf("prepare %s: %w", methodName, err)
 			}
-		}
-		if hasChain {
-			sendQuery = s.wrapChain(chainID, query)
 		}
 		obj, err := s.Send(ctx, msgID, uint32(seqNo), sendQuery, timeout)
 		if err != nil {
@@ -1398,20 +1467,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			if rpcErr.ErrorCode == 420 {
 				return obj, nil
 			}
-			// G13: MSG_WAIT_FAILED — the referenced msg in an invokeAfterMsg
-			// chain failed. Clear the chain dependency and resend unwrapped
-			// so the query is not permanently blocked.
-			if hasChain && tgerr.Is(parsed, tgerr.ErrMSGWaitFailed) {
-				s.ClearChain(chainID)
-				if s.log != nil {
-					s.log.Warnf("chain msg wait failed method=%s chain_id=%d, retrying unwrapped", methodName, chainID)
-				}
-				lastErr = fmt.Errorf("chain msg wait failed")
-				backoff = 100 * time.Millisecond
-				maxAttempts++
-				continue
-			}
-
 			// G12: CONNECTION_NOT_INITED / CONNECTION_LAYER_INVALID (400) —
 			// the server lost track of the connection init state. Retry; the
 			// caller (client layer) wraps in initConnection which
@@ -1483,9 +1538,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			continue
 		}
 
-		if hasChain {
-			s.SetChain(msgID, chainID)
-		}
 		s.noWorkersStreak.Store(0)
 		return obj, nil
 	}
@@ -1608,7 +1660,7 @@ func (s *Session) runInitWithCtx(pingCtx, groupCtx context.Context) error {
 	s.pingCbs = make(map[int64]chan struct{})
 	s.done = make(chan struct{})
 	s.stateReqs = make(map[int64]*pendingStateReq)
-	s.chains = make(map[int64]int64)
+	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.consecWriteFailures.Store(0)
 	s.writeBreakerOpen.Store(false)
 	s.connectedAt.Store(nil)
@@ -1629,18 +1681,25 @@ func (s *Session) runInitWithCtx(pingCtx, groupCtx context.Context) error {
 	s.group = g
 
 	initPingCtx, initPingCancel := context.WithTimeout(pingCtx, 60*time.Second)
-	stopGroupCancel := context.AfterFunc(groupCtx, initPingCancel)
+	// The ping is bounded by the workers' context too: when a worker fails
+	// during startup the group cancels it, so Connect reports the failure at
+	// once instead of when the ping's own timer fires.
+	stopGroupCancel := context.AfterFunc(g.ctx, initPingCancel)
 	_, err := s.Invoke(initPingCtx, &tg.PingRequest{PingID: time.Now().UnixNano()}, 3, invokeTimeout(pingCtx))
 	stopGroupCancel()
 	initPingCancel()
 	if err != nil {
-		s.recordShutdownCause(fmt.Errorf("initial ping: %w", err), "runInit")
 		g.Cancel()
 		close(s.done)
 		s.closeTransport()
-		_ = g.Wait()
+		err = fmt.Errorf("session: initial ping: %w", err)
+		// A worker that failed is the real reason the ping did not succeed.
+		if workerErr := g.Wait(); workerErr != nil && !errors.Is(workerErr, context.Canceled) && !errors.Is(workerErr, context.DeadlineExceeded) {
+			err = fmt.Errorf("session: startup failed: %w", workerErr)
+		}
+		s.recordShutdownCause(err, "runInit")
 		s.sm.transition(StateConnecting, StateClosed)
-		return fmt.Errorf("session: initial ping: %w", err)
+		return err
 	}
 	if httpTransport, ok := tp.(httpWaitTransport); ok {
 		maxDelay, waitAfter, maxWait, enabled := httpTransport.HTTPWaitParams()
@@ -1674,6 +1733,7 @@ func (s *Session) runLoop(ctx context.Context) error {
 	g.Go(s.wrapGoroutine("stateCheckLoop", s.stateCheckLoop))
 	g.Go(s.wrapGoroutine("pingLoop", s.pingLoop))
 	g.Go(s.wrapGoroutine("saltLoop", s.saltLoop))
+	g.Go(s.wrapGoroutine("updateLoop", s.updateLoop))
 	g.Go(s.handleClose)
 	if pfs := s.PFS(); pfs != nil && pfs.IsEnabled() {
 		g.Go(s.wrapGoroutine("pfsRenewalLoop", s.pfsRenewalLoop))
@@ -1718,13 +1778,6 @@ func (s *Session) Start(timeout time.Duration) error {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return s.StartContext(ctx)
-}
-
-// StartContext launches the session in a background goroutine and returns
-// after the initial ping succeeds. The ctx bounds the startup ping. Use Stop
-// to terminate the background session.
-func (s *Session) StartContext(ctx context.Context) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	return s.startContextLocked(ctx)
@@ -1777,9 +1830,6 @@ func (s *Session) RequestStop() <-chan struct{} {
 	s.runMu.Lock()
 	cancel := s.runCancel
 	done := s.runDone
-	if done == nil {
-		done = s.setupDone
-	}
 	s.runMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -1807,7 +1857,7 @@ func (s *Session) ensureFreshSalt(ctx context.Context) int64 {
 	if s.log != nil {
 		s.log.Warnf("salt pre-fetch: salt expired before send, triggering immediate refresh")
 	}
-	s.sendServiceMessage(&tg.GetFutureSaltsRequest{Num: numFutureSalts})
+	s.sendServiceMessage(ctx, &tg.GetFutureSaltsRequest{Num: numFutureSalts})
 
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -1822,7 +1872,10 @@ func (s *Session) storeFutureSalts(fs *tg.FutureSalts) {
 	s.saltMgr.StoreFromFutureSalts(saltEntriesFromFuture(fs.Salts))
 }
 
-func (s *Session) sendServiceMessage(body tg.TLObject) error {
+// sendServiceMessage packs and writes a service message. ctx is only
+// consulted for the PFS recovery marker (see writeEncryptedDirect); a nil ctx
+// is an ordinary service write and honors the recovery pause.
+func (s *Session) sendServiceMessage(ctx context.Context, body tg.TLObject) error {
 	select {
 	case <-s.done:
 		return ErrSessionClosed
@@ -1835,7 +1888,7 @@ func (s *Session) sendServiceMessage(body tg.TLObject) error {
 		}
 		return fmt.Errorf("session: pack service message: %w", err)
 	}
-	if err := s.writeEncryptedDirect(encrypted, 10*time.Second); err != nil {
+	if err := s.writeEncryptedDirect(ctx, encrypted, 10*time.Second); err != nil {
 		if s.log != nil {
 			s.log.Warnf("session: service message write failed (%T): %v", body, err)
 		}
@@ -1932,10 +1985,16 @@ func (s *Session) writeEncrypted(ctx context.Context, encrypted []byte, timeout 
 	return s.writeEncryptedImpl(deadline, encrypted)
 }
 
-// writeEncryptedDirect is the context-less variant used by service messages.
-func (s *Session) writeEncryptedDirect(encrypted []byte, timeout time.Duration) error {
-	s.pfsWriteMu.RLock()
-	defer s.pfsWriteMu.RUnlock()
+// writeEncryptedDirect is the service-message variant of writeEncrypted. A
+// ctx carrying the PFS recovery marker skips the pause lock: the recovery
+// holds it exclusively while it rebinds the key, and its own frames (salt
+// refresh, the bind query) have to travel, or the rebind waits for itself
+// forever. ctx may be nil.
+func (s *Session) writeEncryptedDirect(ctx context.Context, encrypted []byte, timeout time.Duration) error {
+	if ctx == nil || ctx.Value(pfsRecoveryContextKey{}) == nil {
+		s.pfsWriteMu.RLock()
+		defer s.pfsWriteMu.RUnlock()
+	}
 	return s.writeEncryptedImpl(time.Now().Add(timeout), encrypted)
 }
 
@@ -1955,10 +2014,6 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 	var handlers sync.WaitGroup
 	defer handlers.Wait()
 
-	// Drop-diagnostics for the msg_id validator (rate-limited logging).
-	var droppedFrames int
-	lastDropLog := time.Now()
-
 	for {
 		select {
 		case <-ctx.Done():
@@ -1973,7 +2028,11 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 		updateFn := s.onUpdate
 		s.mu.RUnlock()
 
-		tp.SetReadDeadline(time.Now().Add(s.adaptiveReadTimeout()))
+		if timeout := s.adaptiveReadTimeout(); timeout > 0 {
+			tp.SetReadDeadline(time.Now().Add(timeout))
+		} else {
+			tp.SetReadDeadline(time.Time{})
+		}
 		data, err := tp.Recv()
 		if err != nil {
 			select {
@@ -1981,7 +2040,9 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 				return ctx.Err()
 			default:
 			}
-			if !s.sm.isActive() {
+			if s.stopping.Load() {
+				// Teardown closes the transport under the reader; that is a
+				// clean exit, not a failure.
 				return nil
 			}
 			if isTimeoutError(err) {
@@ -2014,33 +2075,46 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 			continue
 		}
 
+		// A frame for another auth key means this session's key state and the
+		// server's have diverged: nothing else arriving here can be trusted
+		// to be for us. End the session so the owner re-authenticates.
+		if len(data) >= 24 && !bytes.Equal(data[:8], authKeyID) {
+			s.pending.RejectAll(ErrAuthKeyMismatch)
+			return ErrAuthKeyMismatch
+		}
+
 		raw, decrypted, err := unpackIncomingMessageEnvelope(data, s.sessionIDBytes(), authKey, authKeyID)
 		if err != nil {
-			if _, ok := err.(*tgerr.SecurityCheckMismatch); ok {
-				return err
+			// A response to a query sent before the session id was rotated
+			// is still tagged with the previous id.
+			if prev := s.previousSessionIDBytes(); prev != nil {
+				raw, decrypted, err = unpackIncomingMessageEnvelope(data, prev, authKey, authKeyID)
 			}
-			// Undecryptable or malformed frame: drop it, but log loudly —
-			// silent drops here surface later as hung RPCs and reconnect
-			// churn (e.g. the 1 MiB message-body cap incident).
-			if s.log != nil {
-				s.log.Warnf("session: dropped incoming frame (%d bytes): %v", len(data), err)
-			}
+		}
+		if err != nil {
+			// Failed its integrity or shape check: drop the frame and keep
+			// the connection; its callers fail on their own timeouts. A
+			// flood of bad frames must not flood the log, so the line is
+			// rate-limited while the count stays exact.
+			s.droppedFrames.Add(1)
+			s.logDropf("session: dropped an incoming frame (%d bytes): %v", len(data), err)
 			continue
 		}
 
-		// Rate-limited logging for validation drops: a wedged validator
-		// (clock reference drift) rejects EVERY frame silently — observable
-		// only as "updates stopped" with healthy connections.
-		if ok, reason := s.msgIDValidator.CheckWithReason(raw.MsgID); !ok {
+		// MTProto requires the messages that carry the server's time (a salt
+		// change, an invalid-time notice, a new session) to be processed
+		// before the msg_id time check: they are how a client whose clock is
+		// off learns the correct time. Checked against the skewed clock
+		// first, every correction was rejected and a client with a persisted
+		// key could never connect.
+		valid, reason := s.msgIDValidator.CheckWithReason(raw.MsgID)
+		if !valid {
+			valid = s.correctServerTime(raw)
+		}
+		if !valid {
 			crypto.ReleaseAESBuf(decrypted)
-			droppedFrames++
-			if time.Since(lastDropLog) >= 10*time.Second {
-				if s.log != nil {
-					s.log.Warnf("session: dropped %d inbound frames to msg_id validation; last rejection: %s", droppedFrames, reason)
-				}
-				droppedFrames = 0
-				lastDropLog = time.Now()
-			}
+			s.droppedFrames.Add(1)
+			s.logDropf("session: dropped inbound frames that failed msg_id validation; last rejection: %s", reason)
 			continue
 		}
 
@@ -2050,7 +2124,7 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 		// accurate for the session lifetime without waiting for a 16/17
 		// correction (tdlib's check_packet pattern). Cheap lock-free CAS; only
 		// ever moves the offset forward, so it cannot perturb msg_id ordering.
-		s.msgFactory.AdvanceServerTime(time.Unix(raw.MsgID>>32, 0))
+		s.msgFactory.AdvanceServerTime(serverTimeOf(raw.MsgID))
 		s.lastActivityTime.Store(time.Now().UnixNano())
 
 		if requiresAck(raw.SeqNo) {
@@ -2146,7 +2220,7 @@ func (s *Session) pingLoop(ctx context.Context) error {
 		s.curPongCh = pongCh
 		s.pingMux.Unlock()
 
-		if err := s.writeEncryptedDirect(encrypted, 10*time.Second); err != nil {
+		if err := s.writeEncryptedDirect(ctx, encrypted, 10*time.Second); err != nil {
 			s.removePingCallback(pingID)
 			return fmt.Errorf("session: ping write failed: %w", err)
 		}
@@ -2293,6 +2367,12 @@ func (s *Session) isActive() bool {
 // scale with RTT so the connection dies quickly under half-open failures
 // instead of waiting the full pingInterval * 2.
 func (s *Session) adaptiveReadTimeout() time.Duration {
+	// With pings disabled the owner has chosen not to probe an idle
+	// connection and learns of its death on the next RPC, which carries its
+	// own timeout. A deadline here tore down every quiet session after 30s.
+	if s.pingInterval <= 0 {
+		return 0
+	}
 	idle := s.pingInterval * 2
 	if idle < 30*time.Second {
 		idle = 30 * time.Second
@@ -2335,7 +2415,7 @@ func (s *Session) ackLoop(ctx context.Context) error {
 		batch := make([]int64, len(buf))
 		copy(batch, buf)
 		start := time.Now()
-		if err := s.sendServiceMessage(&tg.MsgsAck{MsgIds: batch}); err != nil {
+		if err := s.sendServiceMessage(ctx, &tg.MsgsAck{MsgIds: batch}); err != nil {
 			return fmt.Errorf("session: flush acknowledgements: %w", err)
 		}
 		buf = buf[:0]
@@ -2407,24 +2487,46 @@ func (s *Session) saltLoop(ctx context.Context) error {
 //
 // Ported from tdesktop's create_gen_auth_key_actor renewal timer and
 // gotd/td's session.rekey logic. See https://core.telegram.org/api/pfs.
+// pfsRenewalLoop rotates the temporary key before it expires. With a
+// rotation callback set (SetPFSRotation) the key is rotated in place and the
+// session stays up; the loop then waits out the successor key's lifetime.
+// Without a callback the loop errors when the key is due, which ends the
+// session so the client reconnects with a fresh key — the pre-existing
+// behavior.
 func (s *Session) pfsRenewalLoop(ctx context.Context) error {
 	pfs := s.PFS()
 	if pfs == nil || !pfs.IsEnabled() {
 		<-ctx.Done()
 		return ctx.Err()
 	}
+	for {
+		s.mu.RLock()
+		rotate := s.pfsRotate
+		s.mu.RUnlock()
 
-	wait := pfs.rotationDueIn()
-	if wait <= 0 {
-		return fmt.Errorf("session: pfs temp key needs rotation")
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
-		return fmt.Errorf("session: pfs temp key needs rotation")
+		wait := pfs.rotationDueIn()
+		if wait <= 0 && rotate == nil {
+			return fmt.Errorf("session: pfs temp key needs rotation")
+		}
+		if wait < 0 {
+			wait = 0
+		}
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		if rotate == nil {
+			return fmt.Errorf("session: pfs temp key needs rotation")
+		}
+		if err := rotate(ctx); err != nil {
+			return fmt.Errorf("session: pfs temp key rotation: %w", err)
+		}
+		if s.log != nil {
+			s.log.Debugf("session: pfs temp key rotated in place")
+		}
 	}
 }
 
@@ -2440,7 +2542,7 @@ func (s *Session) fetchSaltsWithRetry(ctx context.Context) {
 			return
 		}
 
-		s.sendServiceMessage(&tg.GetFutureSaltsRequest{Num: numFutureSalts})
+		s.sendServiceMessage(ctx, &tg.GetFutureSaltsRequest{Num: numFutureSalts})
 
 		select {
 		case <-ctx.Done():
@@ -2544,7 +2646,25 @@ func (s *Session) handleRawPacket(msgID int64, body []byte) bool {
 			return false
 		}
 		badMsgID := int64(binary.LittleEndian.Uint64(body[4:12]))
+		badMsgSeqno := int32(binary.LittleEndian.Uint32(body[12:16]))
 		errorCode := int32(binary.LittleEndian.Uint32(body[16:20]))
+
+		if errorCode == 20 {
+			// Code 20: the server cannot tell whether it received the message.
+			// Re-sending could repeat it, so nothing is retried, but the
+			// callers learn at once that delivery is unknown rather than
+			// after their own timeouts.
+			if s.log != nil {
+				s.log.Warnf("session: bad_msg code 20 (msg_id too old, receipt unknown) for msg_id=%d", badMsgID)
+			}
+			unknown := &DeliveryError{State: DeliveryUnknown, Err: fmt.Errorf("session: bad_msg code 20: the server cannot tell whether it received msg_id=%d", badMsgID)}
+			for _, childID := range s.containerTracker.NackContainer(badMsgID) {
+				s.pending.Reject(childID, unknown)
+			}
+			s.pending.Reject(badMsgID, unknown)
+			return true
+		}
+
 		if errorCode == 16 || errorCode == 17 {
 			// Codes 16 (msg_id too low) and 17 (msg_id too high) indicate
 			// client/server clock drift. The server's current time is encoded
@@ -2557,44 +2677,25 @@ func (s *Session) handleRawPacket(msgID int64, body []byte) bool {
 			if s.log != nil {
 				s.log.Warnf("session: time corrected (code=%d) server_time=%d", errorCode, serverTime)
 			}
-			// A container rejection strands its children until their per-attempt
-			// timeouts; fail them now so their Invoke retry loops re-send
-			// immediately (the server rejected the container without executing
-			// any of them).
-			for _, childID := range s.containerTracker.NackContainer(badMsgID) {
-				s.pending.Reject(childID, fmt.Errorf("session: bad_msg code %d: container rejected (container msg_id=%d)", errorCode, badMsgID))
-			}
-			// Resolve with BadMsgNotification so Invoke's retry loop
-			// re-sends the query with the corrected time (via a fresh
-			// msg_id from the updated MsgIDGenerator).
-			s.pending.Resolve(badMsgID, &tg.BadMsgNotification{
-				BadMsgID:    badMsgID,
-				BadMsgSeqno: int32(binary.LittleEndian.Uint32(body[12:16])),
-				ErrorCode:   errorCode,
-			})
-			return true
 		}
-		if errorCode == 20 {
-			// Code 20: msg_id too old, server cannot determine whether it
-			// received the message. Log and drop — no resolution possible.
-			if s.log != nil {
-				s.log.Warnf("session: bad_msg code 20 (msg_id too old) for msg_id=%d", badMsgID)
-			}
-			return true
+
+		// A rejected message was not run, and neither was any child of a
+		// rejected container (the children are pending under their own ids).
+		// Tell each caller now, with the typed not-received error, so its
+		// Invoke retry loop re-sends at once with a fresh msg_id from the
+		// corrected generator.
+		notReceived := fmt.Errorf("%w: rejected with bad_msg code %d", ErrMsgNotReceived, errorCode)
+		for _, childID := range s.containerTracker.NackContainer(badMsgID) {
+			s.pending.Reject(childID, notReceived)
 		}
-		if errorCode == 64 {
-			// Code 64: invalid container. Mark all children as failed.
-			if s.log != nil {
-				s.log.Warnf("session: bad_msg code 64 (invalid container) for msg_id=%d", badMsgID)
-			}
-			for _, childID := range s.containerTracker.NackContainer(badMsgID) {
-				s.pending.Reject(childID, fmt.Errorf("session: bad_msg code 64: invalid container (container msg_id=%d)", badMsgID))
-			}
-			return true
+		if errorCode == 64 && s.log != nil {
+			s.log.Warnf("session: bad_msg code 64 (invalid container) for msg_id=%d", badMsgID)
 		}
+		// Resolve with BadMsgNotification so Invoke's retry loop re-sends the
+		// query.
 		s.pending.Resolve(badMsgID, &tg.BadMsgNotification{
 			BadMsgID:    badMsgID,
-			BadMsgSeqno: int32(binary.LittleEndian.Uint32(body[12:16])),
+			BadMsgSeqno: badMsgSeqno,
 			ErrorCode:   errorCode,
 		})
 	case tg.BadServerSaltTypeID:
@@ -2605,6 +2706,12 @@ func (s *Session) handleRawPacket(msgID int64, body []byte) bool {
 		newSalt := int64(binary.LittleEndian.Uint64(body[20:28]))
 		s.saltMgr.StoreSimple(newSalt)
 		s.satisfyRejectedPing(badMsgID)
+		// A container refused for its salt was not run either: its children
+		// are re-sent with the new salt by their own Invoke retry loops.
+		notReceived := fmt.Errorf("%w: rejected with bad_server_salt", ErrMsgNotReceived)
+		for _, childID := range s.containerTracker.NackContainer(badMsgID) {
+			s.pending.Reject(childID, notReceived)
+		}
 		s.pending.Resolve(badMsgID, &tg.BadServerSalt{
 			BadMsgID:      badMsgID,
 			BadMsgSeqno:   int32(binary.LittleEndian.Uint32(body[12:16])),
@@ -2855,7 +2962,7 @@ func (s *Session) handleRawMsgsStateReq(msgID int64, body []byte) {
 			info[i] = 0x01
 		}
 	}
-	s.sendServiceMessage(&tg.MsgsStateInfo{
+	s.sendServiceMessage(context.TODO(), &tg.MsgsStateInfo{
 		ReqMsgID: msgID,
 		Info:     string(info),
 	})
@@ -2879,7 +2986,7 @@ func (s *Session) handleRawMsgResendReq(reqMsgID int64, body []byte) {
 	for _, id := range msgIDs {
 		// Try to re-send the original encrypted payload.
 		if payload := s.pending.GetPayload(id); payload != nil {
-			_ = s.writeEncryptedDirect(payload, 10*time.Second)
+			_ = s.writeEncryptedDirect(context.TODO(), payload, 10*time.Second)
 			continue
 		}
 		if seqNo, bodyRaw, ok := s.pending.GetResendMessage(id); ok {
@@ -2889,7 +2996,7 @@ func (s *Session) handleRawMsgResendReq(reqMsgID int64, body []byte) {
 			s.mu.RUnlock()
 			payload, err := crypto.PackRaw(id, seqNo, bodyRaw, s.saltMgr.Load(), s.sessionIDBytes(), authKey, authKeyID)
 			if err == nil {
-				err = s.writeEncryptedDirect(payload, 10*time.Second)
+				err = s.writeEncryptedDirect(context.TODO(), payload, 10*time.Second)
 			}
 			if err == nil {
 				continue
@@ -2916,7 +3023,7 @@ func (s *Session) handleRawMsgResendReq(reqMsgID int64, body []byte) {
 			info[i] = 0x01
 		}
 	}
-	s.sendServiceMessage(&tg.MsgsStateInfo{
+	s.sendServiceMessage(context.TODO(), &tg.MsgsStateInfo{
 		ReqMsgID: reqMsgID,
 		Info:     string(info),
 	})
@@ -2947,12 +3054,6 @@ func (s *Session) Connect(transport Transport, timeout time.Duration) error {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return s.ConnectContext(ctx, transport)
-}
-
-// ConnectContext sets the transport and starts the session. It requires that an
-// auth key has already been established. The context bounds the startup ping.
-func (s *Session) ConnectContext(ctx context.Context, transport Transport) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	if !s.sm.canConnect() {
@@ -2972,105 +3073,6 @@ func (s *Session) ConnectContext(ctx context.Context, transport Transport) error
 		return ErrConnectNoAuthKey
 	}
 	return s.startContextLocked(ctx)
-}
-
-// ConnectWithAuth sets the transport and performs key generation via authFunc
-// if no auth key is currently set. The resulting auth key and server salt are
-// persisted to storage. After authentication, the session is started.
-func (s *Session) ConnectWithAuth(transport Transport, authFunc AuthFunc, timeout time.Duration) error {
-	ctx := context.Background()
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-	return s.ConnectWithAuthContext(ctx, transport, authFunc)
-}
-
-// ConnectWithAuthContext sets the transport and performs key generation via
-// authFunc if no auth key is currently set. The context bounds authentication
-// and the startup ping.
-func (s *Session) ConnectWithAuthContext(ctx context.Context, transport Transport, authFunc AuthFunc) error {
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if !s.sm.canConnect() {
-		state := s.sm.State()
-		if state == StateClosed {
-			return ErrSessionClosed
-		}
-		return fmt.Errorf("session: connect: already connected (state=%s)", state)
-	}
-	if transport != nil && !s.attachTransport(transport) {
-		return ErrSessionClosed
-	}
-	if s.stopping.Load() {
-		return ErrSessionClosed
-	}
-	s.mu.RLock()
-	authKey := s.authKey
-	s.mu.RUnlock()
-	generatedKey := false
-	if len(authKey) == 0 && authFunc != nil {
-		s.mu.RLock()
-		tp := s.transport
-		s.mu.RUnlock()
-		result, err := authFunc(tp)
-		if err != nil {
-			return fmt.Errorf("session: connect with auth: %w", err)
-		}
-		// AuthFunc does not accept a context, so Stop must not wait for it. Once
-		// authentication returns, publish the short setup window before writing
-		// the key so Stop can wait for persistence and its rollback to finish.
-		setupDone := make(chan struct{})
-		s.runMu.Lock()
-		if s.stopping.Load() {
-			s.runMu.Unlock()
-			return ErrSessionClosed
-		}
-		s.setupDone = setupDone
-		s.runMu.Unlock()
-		defer func() {
-			s.runMu.Lock()
-			close(setupDone)
-			if s.setupDone == setupDone {
-				s.setupDone = nil
-			}
-			s.runMu.Unlock()
-		}()
-		if s.storage != nil {
-			if err := s.storage.SetAuthKey(result.AuthKey); err != nil {
-				return fmt.Errorf("session: save auth key: %w", err)
-			}
-		}
-		if s.stopping.Load() {
-			if s.storage != nil {
-				if err := s.storage.SetAuthKey(nil); err != nil {
-					return errors.Join(ErrSessionClosed, fmt.Errorf("session: clear canceled auth key: %w", err))
-				}
-			}
-			return ErrSessionClosed
-		}
-		s.mu.Lock()
-		s.authKey = result.AuthKey
-		s.authKeyID = computeAuthKeyID(result.AuthKey)
-		s.mu.Unlock()
-		s.saltMgr.StoreSimple(result.ServerSalt)
-		s.msgFactory.UpdateServerTime(time.Unix(int64(result.ServerTime), 0))
-		generatedKey = true
-	}
-	err := s.startContextLocked(ctx)
-	if generatedKey && errors.Is(err, ErrSessionClosed) {
-		s.mu.Lock()
-		s.authKey = nil
-		s.authKeyID = nil
-		s.mu.Unlock()
-		if s.storage != nil {
-			if clearErr := s.storage.SetAuthKey(nil); clearErr != nil {
-				return errors.Join(err, fmt.Errorf("session: clear canceled auth key: %w", clearErr))
-			}
-		}
-	}
-	return err
 }
 
 func unpackIncomingMessageEnvelope(data, sessionID, authKey, authKeyID []byte) (*tg.MTProtoMessageRaw, []byte, error) {

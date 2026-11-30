@@ -2,7 +2,6 @@ package crypto
 
 import (
 	cryptorand "crypto/rand"
-	"crypto/sha1"
 	"crypto/sha256"
 	"errors"
 	"math/big"
@@ -19,7 +18,6 @@ const (
 	dataWithHashLen    = 224
 	tempKeyLen         = 32
 	rsaEncryptedLen    = 256
-	rsaLegacyBlockLen  = 255
 )
 
 func reverseBytes(b []byte) {
@@ -102,28 +100,5 @@ func RSAEncrypt(data []byte, fingerprint int64) ([]byte, error) {
 	cBytes := c.Bytes()
 	copy(result[rsaEncryptedLen-len(cBytes):], cBytes)
 
-	return result, nil
-}
-
-// RSAEncryptLegacy performs deterministic RSA encryption (SHA1-prefixed data,
-// no random padding). This is cryptographically insecure — deterministic
-// encryption reveals plaintext equality and is vulnerable to chosen-plaintext
-// attacks. Retained for test compatibility only; do NOT use in production code.
-func RSAEncryptLegacy(data []byte, fingerprint int64) ([]byte, error) {
-	key, ok := GetServerKey(fingerprint)
-	if !ok {
-		return nil, ErrUnknownFingerprint
-	}
-
-	hash := sha1.Sum(data)
-	block := make([]byte, rsaLegacyBlockLen)
-	copy(block, hash[:])
-	copy(block[sha1.Size:], data)
-
-	m := new(big.Int).SetBytes(block)
-	c := new(big.Int).Exp(m, key.E, key.N)
-
-	result := make([]byte, rsaEncryptedLen)
-	c.FillBytes(result)
 	return result, nil
 }

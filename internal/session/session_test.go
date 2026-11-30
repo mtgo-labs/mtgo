@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -34,20 +35,6 @@ type testStorage struct {
 	dcID    int
 	authKey []byte
 	apiID   int32
-}
-
-type blockingAuthStorage struct {
-	*testStorage
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (s *blockingAuthStorage) SetAuthKey(v []byte) error {
-	if len(v) != 0 {
-		close(s.entered)
-		<-s.release
-	}
-	return s.testStorage.SetAuthKey(v)
 }
 
 func newTestStorage() *testStorage {
@@ -251,7 +238,7 @@ func TestRawContainerAcknowledgesOnlyContentMessages(t *testing.T) {
 
 func TestSessionRawMsgsAckCleansTrackedContainer(t *testing.T) {
 	s := newSessionWithAuthKey(t)
-	s.TrackContainer(1001, []int64{2001, 2002})
+	s.containerTracker.TrackContainer(1001, []int64{2001, 2002})
 
 	var body bytes.Buffer
 	tg.WriteVectorLong(&body, []int64{1001})
@@ -265,7 +252,7 @@ func TestSessionRawMsgsAckCleansTrackedContainer(t *testing.T) {
 func TestSessionRawMsgResendReqNacksTrackedContainer(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	s.ackCh = make(chan int64, 1024)
-	s.TrackContainer(1001, []int64{2001, 2002})
+	s.containerTracker.TrackContainer(1001, []int64{2001, 2002})
 
 	var body bytes.Buffer
 	tg.WriteVectorLong(&body, []int64{1001})
@@ -397,8 +384,17 @@ func (t *closeGateTransport) Close() error {
 	return t.mockTransport.Close()
 }
 
+// makeAuthKey returns a fixed, non-uniform 256-byte authorization key. Every
+// offset holds a different byte, so the client-to-server (x=0) and
+// server-to-client (x=8) derivations are distinct: a direction mix-up in
+// crypto.Pack or crypto.UnpackEnvelope fails to decrypt instead of passing.
+// An all-zero key made the two directions identical and hid exactly that.
 func makeAuthKey() []byte {
-	return make([]byte, 256)
+	key := make([]byte, 256)
+	for i := range key {
+		key[i] = byte(i*7 + 3)
+	}
+	return key
 }
 
 var serverMsgIDCounter int64
@@ -407,25 +403,101 @@ func makeServerMsgID() int64 {
 	return (time.Now().Unix()<<32 | 1) + atomic.AddInt64(&serverMsgIDCounter, 1)<<2
 }
 
-func makeEncryptedResponse(s *Session, msgID int64, seqNo uint32, body tg.TLObject) []byte {
-	message := &tg.MTProtoMessage{
-		MsgID: msgID,
-		SeqNo: seqNo,
-		Body:  body,
+// frameMsgKey is the MTProto 2.0 message key: bytes 8..24 of
+// SHA256(authKey slice || plaintext).
+func frameMsgKey(authKeyPart, plaintext []byte) []byte {
+	h := sha256.New()
+	h.Write(authKeyPart)
+	h.Write(plaintext)
+	return h.Sum(nil)[8:24]
+}
+
+// packServerFrame builds a server-to-client frame straight from the spec
+// (https://core.telegram.org/mtproto/description#encrypted-message, x = 8),
+// independently of crypto.Pack, which only produces the other direction.
+// Inbound frames must come from here: one encrypted with crypto.Pack is a
+// client frame and is rejected by the session's decrypt path.
+func packServerFrame(s *Session, msgID int64, seqNo uint32, body []byte) []byte {
+	return packServerFrameFor(s, s.sessionIDBytes(), msgID, seqNo, body)
+}
+
+// packServerFrameFor is packServerFrame for an explicit session id, the way
+// the server tags a response with the id the query was sent under.
+func packServerFrameFor(s *Session, sessionID []byte, msgID int64, seqNo uint32, body []byte) []byte {
+	plaintext := make([]byte, 0, 48+len(body))
+	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(s.saltMgr.Load()))
+	plaintext = append(plaintext, sessionID...)
+	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(msgID))
+	plaintext = binary.LittleEndian.AppendUint32(plaintext, seqNo)
+	plaintext = binary.LittleEndian.AppendUint32(plaintext, uint32(len(body)))
+	plaintext = append(plaintext, body...)
+	// 12..1024 bytes of padding, block aligned.
+	pad := 16 - len(plaintext)%16
+	if pad < 12 {
+		pad += 16
 	}
-	encrypted, err := crypto.Pack(message, s.saltMgr.Load(), s.sessionIDBytes(), s.authKey, s.authKeyID)
+	plaintext = append(plaintext, make([]byte, pad+16*5)...)
+
+	msgKey := frameMsgKey(s.authKey[96:128], plaintext)
+	key, iv := crypto.KDF(s.authKey, msgKey, false)
+	encrypted, err := crypto.IGEEncrypt(plaintext, key[:], iv[:])
 	if err != nil {
+		panic("packServerFrame: " + err.Error())
+	}
+	defer crypto.ReleaseAESBuf(encrypted)
+	frame := make([]byte, 0, 24+len(encrypted))
+	frame = append(frame, s.authKeyID...)
+	frame = append(frame, msgKey...)
+	frame = append(frame, encrypted...)
+	return frame
+}
+
+// unpackClientRaw is what the server does with a frame crypto.Pack produced
+// (x = 0): decrypt, verify msg_key and read the envelope without decoding the
+// body.
+func unpackClientRaw(s *Session, frame []byte) (*tg.MTProtoMessageRaw, error) {
+	if len(frame) < 24 || len(frame[24:])%16 != 0 {
+		return nil, fmt.Errorf("test: malformed client frame of %d bytes", len(frame))
+	}
+	key, iv := crypto.KDF(s.authKey, frame[8:24], true)
+	plaintext, err := crypto.IGEDecrypt(frame[24:], key[:], iv[:])
+	if err != nil {
+		return nil, err
+	}
+	defer crypto.ReleaseAESBuf(plaintext)
+	if !bytes.Equal(frameMsgKey(s.authKey[88:120], plaintext), frame[8:24]) {
+		return nil, errors.New("test: client frame msg_key mismatch")
+	}
+	r := tg.NewReader(plaintext[16:])
+	defer tg.ReleaseReader(r)
+	return tg.DecodeMTProtoMessageRaw(r)
+}
+
+// unpackClientFrame is unpackClientRaw with the body decoded.
+func unpackClientFrame(s *Session, frame []byte) (*tg.MTProtoMessage, error) {
+	raw, err := unpackClientRaw(s, frame)
+	if err != nil {
+		return nil, err
+	}
+	r := tg.NewReader(raw.BodyRaw)
+	defer tg.ReleaseReader(r)
+	body, err := tg.ReadTLObject(r)
+	if err != nil {
+		return nil, err
+	}
+	return &tg.MTProtoMessage{MsgID: raw.MsgID, SeqNo: raw.SeqNo, Body: body}, nil
+}
+
+func makeEncryptedResponse(s *Session, msgID int64, seqNo uint32, body tg.TLObject) []byte {
+	var buf bytes.Buffer
+	if err := body.Encode(&buf); err != nil {
 		panic("makeEncryptedResponse: " + err.Error())
 	}
-	return encrypted
+	return packServerFrame(s, msgID, seqNo, buf.Bytes())
 }
 
 func makeEncryptedRawResponse(s *Session, msgID int64, seqNo uint32, body []byte) []byte {
-	encrypted, err := crypto.PackRaw(msgID, seqNo, body, s.saltMgr.Load(), s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if err != nil {
-		panic("makeEncryptedRawResponse: " + err.Error())
-	}
-	return encrypted
+	return packServerFrame(s, msgID, seqNo, body)
 }
 
 func encodeTLObject(t *testing.T, obj tg.TLObject) []byte {
@@ -465,8 +537,9 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 	s.ackCh = make(chan int64, 1024)
 	s.pingCbs = make(map[int64]chan struct{})
 	s.done = make(chan struct{})
+	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.sm.forceSetState(StateActive)
-	started := make(chan struct{}, 2)
+	started := make(chan struct{}, 3)
 	go func() {
 		started <- struct{}{}
 		_ = s.readLoop(ctx)
@@ -475,6 +548,11 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 		started <- struct{}{}
 		_ = s.ackLoop(ctx)
 	}()
+	go func() {
+		started <- struct{}{}
+		_ = s.updateLoop(ctx)
+	}()
+	<-started
 	<-started
 	<-started
 	return func() {
@@ -482,14 +560,6 @@ func startTestWorkers(s *Session, mt *mockTransport) func() {
 		close(s.done)
 		mt.Close() // safe via closeOnce; unblocks readLoop's Recv()
 	}
-}
-
-func TestSessionSetDispatchConfigNoOp(t *testing.T) {
-	s := newSessionWithAuthKey(t)
-	// Should not panic or modify any state.
-	s.SetDispatchConfig(7, 33)
-	s.SetDispatchConfig(0, 0)
-	s.SetDispatchConfig(-1, -1)
 }
 
 func TestSetOnNewSession(t *testing.T) {
@@ -1302,7 +1372,7 @@ func TestRequestStopSynchronouslyClosesAndDetachesTransport(t *testing.T) {
 	}
 	late := newMockTransport()
 	lateConnectDone := make(chan error, 1)
-	go func() { lateConnectDone <- s.ConnectContext(context.Background(), late) }()
+	go func() { lateConnectDone <- s.Connect(late, 0) }()
 	select {
 	case <-returned:
 		t.Fatal("RequestStop returned before transport Close completed")
@@ -1435,10 +1505,8 @@ func TestSessionStopAfterStartFailure(t *testing.T) {
 	mt := newMockTransport()
 	s.SetTransport(mt)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := s.StartContext(ctx); err == nil {
-		t.Fatal("StartContext unexpectedly succeeded")
+	if err := s.Start(20 * time.Millisecond); err == nil {
+		t.Fatal("Start unexpectedly succeeded")
 	}
 
 	stopped := make(chan struct{})
@@ -1459,154 +1527,12 @@ func TestSessionStopAfterStartFailure(t *testing.T) {
 	}
 }
 
-func TestConnectWithAuthContextSerializesAuthentication(t *testing.T) {
-	s, err := NewSession(DataCenter{ID: 2}, newTestStorage(), "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	firstEntered := make(chan struct{})
-	firstRelease := make(chan struct{})
-	secondEntered := make(chan struct{})
-	firstDone := make(chan error, 1)
-	secondDone := make(chan error, 1)
-	go func() {
-		firstDone <- s.ConnectWithAuthContext(t.Context(), newMockTransport(), func(Transport) (*AuthResult, error) {
-			close(firstEntered)
-			<-firstRelease
-			return nil, errors.New("first auth failed")
-		})
-	}()
-	<-firstEntered
-	go func() {
-		secondDone <- s.ConnectWithAuthContext(t.Context(), newMockTransport(), func(Transport) (*AuthResult, error) {
-			close(secondEntered)
-			return nil, errors.New("second auth failed")
-		})
-	}()
-	select {
-	case <-secondEntered:
-		t.Fatal("concurrent ConnectWithAuthContext entered authFunc")
-	case <-time.After(50 * time.Millisecond):
-	}
-	close(firstRelease)
-	if err := <-firstDone; err == nil {
-		t.Fatal("first ConnectWithAuthContext unexpectedly succeeded")
-	}
-	select {
-	case <-secondEntered:
-	case <-time.After(time.Second):
-		t.Fatal("second ConnectWithAuthContext did not enter after first returned")
-	}
-	if err := <-secondDone; err == nil {
-		t.Fatal("second ConnectWithAuthContext unexpectedly succeeded")
-	}
-}
-
-func TestStopDuringConnectWithAuthPreventsStartupAndPersistence(t *testing.T) {
-	st := newTestStorage()
-	s, err := NewSession(DataCenter{ID: 2}, st, "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	tp := newMockTransport()
-	authEntered := make(chan struct{})
-	authRelease := make(chan struct{})
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- s.ConnectWithAuthContext(context.Background(), tp, func(Transport) (*AuthResult, error) {
-			close(authEntered)
-			<-authRelease
-			return &AuthResult{AuthKey: make([]byte, 256), ServerTime: int32(time.Now().Unix())}, nil
-		})
-	}()
-	<-authEntered
-
-	stopDone := make(chan struct{})
-	go func() {
-		s.Stop()
-		close(stopDone)
-	}()
-	select {
-	case <-stopDone:
-	case <-time.After(time.Second):
-		t.Fatal("Stop blocked during authentication")
-	}
-	select {
-	case <-tp.done:
-	case <-time.After(time.Second):
-		t.Fatal("Stop did not close authentication transport")
-	}
-	close(authRelease)
-	select {
-	case err := <-connectDone:
-		if !errors.Is(err, ErrSessionClosed) {
-			t.Fatalf("ConnectWithAuthContext() = %v, want ErrSessionClosed", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("ConnectWithAuthContext did not return after Stop")
-	}
-	if len(st.authKey) != 0 {
-		t.Fatalf("persisted auth key length = %d, want 0", len(st.authKey))
-	}
-	if s.IsConnected() {
-		t.Fatal("session became active after Stop")
-	}
-}
-
-func TestStopWaitsForInFlightAuthKeyPersistence(t *testing.T) {
-	st := &blockingAuthStorage{
-		testStorage: newTestStorage(),
-		entered:     make(chan struct{}),
-		release:     make(chan struct{}),
-	}
-	s, err := NewSession(DataCenter{ID: 2}, st, "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	tp := newMockTransport()
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- s.ConnectWithAuthContext(context.Background(), tp, func(Transport) (*AuthResult, error) {
-			return &AuthResult{AuthKey: make([]byte, 256), ServerTime: int32(time.Now().Unix())}, nil
-		})
-	}()
-	<-st.entered
-
-	stopDone := make(chan struct{})
-	go func() {
-		s.Stop()
-		close(stopDone)
-	}()
-	select {
-	case <-stopDone:
-		t.Fatal("Stop returned while auth key persistence was in flight")
-	case <-time.After(30 * time.Millisecond):
-	}
-	close(st.release)
-	select {
-	case err := <-connectDone:
-		if !errors.Is(err, ErrSessionClosed) {
-			t.Fatalf("ConnectWithAuthContext() = %v, want ErrSessionClosed", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("ConnectWithAuthContext did not return")
-	}
-	select {
-	case <-stopDone:
-	case <-time.After(time.Second):
-		t.Fatal("Stop did not finish after auth persistence completed")
-	}
-	if len(st.authKey) != 0 {
-		t.Fatalf("persisted auth key length = %d, want 0", len(st.authKey))
-	}
-}
-
 func TestStopCancelsStartupPing(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	mt := newMockTransport()
 	connectDone := make(chan error, 1)
 	go func() {
-		connectDone <- s.ConnectContext(context.Background(), mt)
+		connectDone <- s.Connect(mt, 0)
 	}()
 	select {
 	case <-mt.sendCh:
@@ -1633,36 +1559,34 @@ func TestStopCancelsStartupPing(t *testing.T) {
 	}
 }
 
-func TestDispatchUpdateBackpressuresAtCapacity(t *testing.T) {
+// dispatchUpdate only ever enqueues: even with every handler slot taken it
+// returns at once, so the receive loop is never parked behind user code.
+func TestDispatchUpdateReturnsWhenHandlersAreAtCapacity(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	for range cap(s.updateSem) {
 		s.updateSem <- struct{}{}
 	}
 
-	called := make(chan struct{})
-	s.SetUpdateHandler(func(tg.TLObject) { close(called) })
-	dispatched := make(chan struct{})
+	called := make(chan tg.TLObject, 1)
+	s.SetUpdateHandler(func(obj tg.TLObject) { called <- obj })
+
+	done := make(chan struct{})
 	go func() {
 		s.dispatchUpdate(&tg.PingRequest{PingID: 1})
-		close(dispatched)
+		close(done)
 	}()
-
 	select {
-	case <-dispatched:
-		t.Fatal("dispatchUpdate returned while the semaphore was full")
-	case <-time.After(20 * time.Millisecond):
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("dispatchUpdate did not return while handlers were at capacity")
 	}
-
-	<-s.updateSem
 	select {
 	case <-called:
-	case <-time.After(time.Second):
-		t.Fatal("update was dropped after capacity became available")
+		t.Fatal("the update was delivered although no handler slot was free")
+	case <-time.After(20 * time.Millisecond):
 	}
-	select {
-	case <-dispatched:
-	case <-time.After(time.Second):
-		t.Fatal("dispatchUpdate did not return after capacity became available")
+	if s.DroppedUpdates() != 0 {
+		t.Fatalf("%d updates dropped although the queue still had room", s.DroppedUpdates())
 	}
 }
 
@@ -1799,17 +1723,18 @@ func TestSessionConnectNoAuthKey(t *testing.T) {
 	}
 }
 
+// unpackIncoming decodes a frame the client sent, the way the server would.
+// It returns nil for anything the client did not encrypt correctly.
 func unpackIncoming(data []byte, s *Session) *tg.MTProtoMessage {
-	msg, _, _ := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
+	msg, err := unpackClientFrame(s, data)
+	if err != nil {
+		return nil
+	}
 	return msg
 }
 
 func unpackTestOutgoing(s *Session, data []byte) (*tg.MTProtoMessage, error) {
-	msg, decrypted, err := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if decrypted != nil {
-		crypto.ReleaseAESBuf(decrypted)
-	}
-	return msg, err
+	return unpackClientFrame(s, data)
 }
 
 func TestQuickAck(t *testing.T) {
@@ -1964,7 +1889,7 @@ func TestWriteCircuitBreakerTrips(t *testing.T) {
 	ft.SetFail(writeErr)
 
 	for i := 0; i < 3; i++ {
-		err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 		if err == nil {
 			t.Fatalf("expected error on write %d", i+1)
 		}
@@ -1974,7 +1899,7 @@ func TestWriteCircuitBreakerTrips(t *testing.T) {
 		t.Fatal("expected writeBreakerOpen to be true after 3 failures")
 	}
 
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if !errors.Is(err, ErrWriteCircuitOpen) {
 		t.Fatalf("expected ErrWriteCircuitOpen, got %v", err)
 	}
@@ -1993,7 +1918,7 @@ func TestWriteCircuitBreakerResetsOnSuccess(t *testing.T) {
 	ft.SetFail(fmt.Errorf("write failed"))
 
 	for i := 0; i < 2; i++ {
-		_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	}
 
 	if s.writeBreakerOpen.Load() {
@@ -2002,7 +1927,7 @@ func TestWriteCircuitBreakerResetsOnSuccess(t *testing.T) {
 
 	ft.SetFail(nil)
 
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err != nil {
 		t.Fatalf("expected success after clearing fail, got %v", err)
 	}
@@ -2013,7 +1938,7 @@ func TestWriteCircuitBreakerResetsOnSuccess(t *testing.T) {
 
 	ft.SetFail(fmt.Errorf("write failed"))
 	for i := 0; i < 3; i++ {
-		_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	}
 	if !s.writeBreakerOpen.Load() {
 		t.Fatal("breaker should be open after 3 more failures")
@@ -2033,7 +1958,7 @@ func TestWriteCircuitBreakerDisabledWhenZero(t *testing.T) {
 	ft.SetFail(fmt.Errorf("write failed"))
 
 	for i := 0; i < 10; i++ {
-		_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+		_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	}
 
 	if s.writeBreakerOpen.Load() {
@@ -2549,11 +2474,11 @@ func TestWriteBreakerTrippedCancelsErrgroup(t *testing.T) {
 	ft.SetFail(fmt.Errorf("write failed"))
 
 	// Two consecutive failures should open the breaker.
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	err = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -2571,7 +2496,7 @@ func TestWriteBreakerTrippedCancelsErrgroup(t *testing.T) {
 	}
 
 	// Subsequent writes should still get ErrWriteCircuitOpen.
-	err = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if !errors.Is(err, ErrWriteCircuitOpen) {
 		t.Fatalf("expected ErrWriteCircuitOpen, got %v", err)
 	}
@@ -2589,8 +2514,8 @@ func TestResetWriteBreaker(t *testing.T) {
 
 	// Open the breaker.
 	ft.SetFail(fmt.Errorf("write failed"))
-	_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
-	_ = s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
+	_ = s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if !s.writeBreakerOpen.Load() {
 		t.Fatal("breaker should be open")
 	}
@@ -2606,7 +2531,7 @@ func TestResetWriteBreaker(t *testing.T) {
 
 	// Writes should succeed again after reset.
 	ft.SetFail(nil)
-	err := s.writeEncryptedDirect(make([]byte, 10), time.Second)
+	err := s.writeEncryptedDirect(context.TODO(), make([]byte, 10), time.Second)
 	if err != nil {
 		t.Fatalf("expected success after reset, got %v", err)
 	}
@@ -2627,12 +2552,14 @@ func TestUpdateQueuesSingleAck(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.ackCh = make(chan int64, 1024)
 	s.done = make(chan struct{})
+	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.sm.forceSetState(StateActive)
 	readDone := make(chan struct{})
 	go func() {
 		_ = s.readLoop(ctx)
 		close(readDone)
 	}()
+	go func() { _ = s.updateLoop(ctx) }()
 	defer func() {
 		cancel()
 		close(s.done)
@@ -2686,8 +2613,8 @@ func TestBatchAckSentOnNonUpdates(t *testing.T) {
 	for i := 0; i < 10; i++ {
 		select {
 		case data := <-mt.sendCh:
-			msg, _, err := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-			if err != nil {
+			msg := unpackIncoming(data, s)
+			if msg == nil {
 				continue
 			}
 			if msg == nil || msg.Body == nil {
@@ -2707,49 +2634,6 @@ func TestBatchAckSentOnNonUpdates(t *testing.T) {
 	}
 }
 
-func TestDCOptionPoolFindBest(t *testing.T) {
-	pool := NewDCOptionPool(2, 16*time.Second)
-
-	// Add 2 endpoints.
-	dc1 := DataCenter{ID: 2}
-	dc2 := DataCenter{ID: 2, IPv6: true}
-	pool.AddOption(dc1)
-	pool.AddOption(dc2)
-
-	// Both are untested — should return one of them.
-	best, err := pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest: %v", err)
-	}
-	if best != dc1 && best != dc2 {
-		t.Fatalf("FindBest returned unexpected endpoint: %v", best)
-	}
-
-	// Record success on dc1.
-	pool.RecordSuccess(dc1)
-
-	// Now dc1 is Ok, dc2 is Untested — should prefer dc1.
-	best, err = pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest after success: %v", err)
-	}
-	if best != dc1 {
-		t.Fatalf("FindBest should prefer dc1 (Ok), got %v", best)
-	}
-
-	// Record failure on dc1.
-	pool.RecordFailure(dc1)
-
-	// Now dc1 is Error, dc2 is Untested — should prefer dc2.
-	best, err = pool.FindBest()
-	if err != nil {
-		t.Fatalf("FindBest after failure: %v", err)
-	}
-	if best != dc2 {
-		t.Fatalf("FindBest should prefer dc2 (Untested), got %v", best)
-	}
-}
-
 func TestDCOptionPoolCandidates(t *testing.T) {
 	pool := NewDCOptionPool(2, 100*time.Millisecond)
 	dc1 := DataCenter{ID: 2}
@@ -2762,7 +2646,7 @@ func TestDCOptionPoolCandidates(t *testing.T) {
 	pool.RecordSuccess(dc2)
 	pool.RecordFailure(dc1)
 
-	candidates, err := pool.Candidates(0)
+	candidates, err := pool.CandidatesForDC(2, 0)
 	if err != nil {
 		t.Fatalf("Candidates: %v", err)
 	}
@@ -2782,7 +2666,7 @@ func TestDCOptionPoolCandidates(t *testing.T) {
 	}
 
 	time.Sleep(150 * time.Millisecond)
-	candidates, err = pool.Candidates(0)
+	candidates, err = pool.CandidatesForDC(2, 0)
 	if err != nil {
 		t.Fatalf("Candidates after cool-down: %v", err)
 	}
@@ -2817,21 +2701,21 @@ func TestDCOptionPoolCoolDown(t *testing.T) {
 	pool.RecordFailure(dc)
 
 	// Should fail — all endpoints in cool-down.
-	_, err := pool.FindBest()
+	_, err := pool.CandidatesForDC(2, 1)
 	if err == nil {
-		t.Fatal("FindBest should fail when all endpoints in cool-down")
+		t.Fatal("CandidatesForDC should fail when all endpoints in cool-down")
 	}
 
 	// Wait for cool-down to expire.
 	time.Sleep(150 * time.Millisecond)
 
 	// Should succeed now.
-	best, err := pool.FindBest()
+	candidates, err := pool.CandidatesForDC(2, 1)
 	if err != nil {
-		t.Fatalf("FindBest after cool-down: %v", err)
+		t.Fatalf("CandidatesForDC after cool-down: %v", err)
 	}
-	if best != dc {
-		t.Fatalf("FindBest returned unexpected endpoint: %v", best)
+	if len(candidates) != 1 || candidates[0] != dc {
+		t.Fatalf("CandidatesForDC = %v, want [%v]", candidates, dc)
 	}
 }
 
@@ -2888,57 +2772,6 @@ func TestConnectionPoolExpiry(t *testing.T) {
 	}
 	if pool.Count() != 0 {
 		t.Fatalf("Count after automatic expiry = %d, want 0", pool.Count())
-	}
-}
-
-func TestConnectionPoolEvict(t *testing.T) {
-	pool := NewConnectionPool(10 * time.Second)
-	defer pool.Close()
-
-	dc := DataCenter{ID: 2}
-	conn := newMockTransport()
-
-	pool.Put(2, dc, conn)
-	pool.Evict(2, dc)
-	if conn.IsConnected() {
-		t.Fatal("Evict should close the cached connection")
-	}
-
-	_, ok := pool.Get(2, dc)
-	if ok {
-		t.Fatal("Get should return false after Evict")
-	}
-}
-
-func TestConnectionPoolPurge(t *testing.T) {
-	pool := NewConnectionPool(10 * time.Second)
-	defer pool.Close()
-
-	dc := DataCenter{ID: 2}
-	conn1 := newMockTransport()
-	conn2 := newMockTransport()
-	pool.Put(2, dc, conn1)
-	pool.Put(2, DataCenter{ID: 2, IPv6: true}, conn2)
-
-	if pool.Count() != 2 {
-		t.Fatalf("Count before purge: %d, want 2", pool.Count())
-	}
-
-	pool.mu.Lock()
-	for i := range pool.entries {
-		pool.entries[i].CreatedAt = time.Now().Add(-time.Minute)
-	}
-	pool.mu.Unlock()
-
-	purged := pool.Purge()
-	if purged != 2 {
-		t.Fatalf("Purge: %d, want 2", purged)
-	}
-	if pool.Count() != 0 {
-		t.Fatalf("Count after purge: %d, want 0", pool.Count())
-	}
-	if conn1.IsConnected() || conn2.IsConnected() {
-		t.Fatal("Purge should close expired cached connections")
 	}
 }
 

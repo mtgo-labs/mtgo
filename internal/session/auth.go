@@ -66,6 +66,10 @@ type Auth struct {
 	// Session exists to learn the server time, so a skewed host clock can only
 	// be corrected here. nil means the system clock.
 	clock Clock
+	// rsaEncrypt seals p_q_inner_data with the server's public key. nil selects
+	// crypto.RSAEncrypt; tests substitute it so a mock server can hold the
+	// matching private key and drive the whole handshake.
+	rsaEncrypt func(data []byte, fingerprint int64) ([]byte, error)
 }
 
 // SetKeySet injects a custom trusted-key set for DH fingerprint verification
@@ -190,6 +194,12 @@ func factorPQ(pqBytes []byte) (int64, int64, error) {
 	}
 
 	pq := pqBig.Int64()
+	// The server promises pq is the product of two primes. A prime has no
+	// factor to find, and the search would spend its whole budget on it, so
+	// one unauthenticated frame could pin a core. Reject it up front.
+	if pqBig.ProbablyPrime(20) {
+		return 0, 0, fmt.Errorf("session: pq is prime, not a product of two primes")
+	}
 	p := crypto.Decompose(pq)
 	if p <= 1 || pq%p != 0 {
 		return 0, 0, fmt.Errorf("session: pq factorization failed")
@@ -310,7 +320,11 @@ func (a *Auth) createKey(conn authTransport, tempExpiresIn int32) (*AuthResult, 
 		return nil, fmt.Errorf("step 6: PQInnerData too large (%d bytes)", len(pqInnerBytes))
 	}
 
-	encData, err := crypto.RSAEncrypt(pqInnerBytes, fp)
+	rsaEncrypt := a.rsaEncrypt
+	if rsaEncrypt == nil {
+		rsaEncrypt = crypto.RSAEncrypt
+	}
+	encData, err := rsaEncrypt(pqInnerBytes, fp)
 	if err != nil {
 		return nil, fmt.Errorf("step 6: RSA encrypt: %w", err)
 	}

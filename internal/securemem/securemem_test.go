@@ -35,21 +35,29 @@ func TestFromBytesWipesSource(t *testing.T) {
 	}
 }
 
-func TestDestroyWipesReleasesAndIsIdempotent(t *testing.T) {
+// After Destroy the buffer exposes nothing and may be destroyed again. The
+// memory itself is unmapped, so the alias is deliberately not read here: on
+// unix that would fault, which is the point.
+func TestDestroyReleasesAndIsIdempotent(t *testing.T) {
 	s := FromBytes([]byte("hunter2"))
-	alias := s.Bytes()
 	s.Destroy()
 
 	if s.Bytes() != nil || s.Len() != 0 {
 		t.Fatalf("destroyed buffer still exposes %d bytes", s.Len())
 	}
-	if !bytes.Equal(alias, make([]byte, len(alias))) {
-		t.Fatalf("destroyed buffer still holds %q", alias)
-	}
 	if s.Locked() {
 		t.Fatal("destroyed buffer reports itself locked")
 	}
 	s.Destroy() // must not panic
+}
+
+func TestWipeZeroes(t *testing.T) {
+	b := []byte("correct horse battery staple")
+	wipe(b)
+	if !bytes.Equal(b, make([]byte, len(b))) {
+		t.Fatalf("wipe left %q", b)
+	}
+	wipe(nil) // must not panic
 }
 
 func TestLockedMatchesPlatform(t *testing.T) {

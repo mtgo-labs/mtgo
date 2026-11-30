@@ -210,10 +210,6 @@ type Client struct {
 	// connPool caches warm connections to avoid redundant TCP handshakes.
 	// Ported from td/td/telegram/net/ConnectionCreator.cpp.
 	connPool *session.ConnectionPool
-	// dcAuthManager tracks exported authorization state for non-main DCs.
-	// Ported from td/td/telegram/net/DcAuthManager.h.
-	dcAuthManager *session.DcAuthManager
-
 	// keySet is the trusted server RSA key store for DH fingerprint verification
 	// and rotation. When nil, the bundled static keys are used (backward compat).
 	// Constructed when Config.RSAKeyRotationInterval > 0.
@@ -350,12 +346,6 @@ func NewClient(apiID int32, apiHash string, cfg *Config) (*Client, error) {
 		rng:               rand.New(rand.NewPCG(uint64(time.Now().UnixNano()), uint64(time.Now().UnixNano())^0x9E3779B97F4A7C15)),
 	}
 	client.initMethodGroups()
-
-	client.dcAuthManager = session.NewDcAuthManager(2, func(ctx context.Context, fromDC, toDC int) (*tg.AuthExportedAuthorization, error) {
-		return client.Raw().AuthExportAuthorization(ctx, &tg.AuthExportAuthorizationRequest{
-			DCID: int32(toDC),
-		})
-	}, nil, logger)
 
 	client.initSecretChats()
 	client.reconnectMgr = newReconnectManager(client, client.backoffConfig())
@@ -1523,6 +1513,9 @@ func (c *Client) connectTransportLocked(timeout time.Duration) (retErr error) {
 		return err
 	}
 	usingPFS := sess.PFS() != nil
+	if usingPFS {
+		sess.SetPFSRotation(c.rotateSessionPFS(sess, st, dc, timeout))
+	}
 
 	if err := c.startSession(sess, sessionTp, timeout); err != nil {
 		if usingPFS && isTemporaryAuthRejection(err) {
@@ -2214,6 +2207,12 @@ func (c *Client) prepareSessionPFS(sess *session.Session, st storage.Storage, dc
 		}
 	}
 	mgr := session.NewTempKeyManager(dc.ID, dc.TestMode, permKey, true, st, permKeyCreatedAt)
+	// The temporary-key handshake gets the same clock and trust root as the
+	// permanent-key one.
+	mgr.SetClock(c.config().Clock)
+	if c.keySet != nil {
+		mgr.SetKeySet(c.keySet)
+	}
 	if err := mgr.Generate(sessionTp); err != nil {
 		return fmt.Errorf("PFS: generate temporary auth key for DC %d: %w", dc.ID, err)
 	}
@@ -2221,6 +2220,31 @@ func (c *Client) prepareSessionPFS(sess *session.Session, st storage.Storage, dc
 	sess.SwapAuthKey(tempKey)
 	sess.SetPFS(mgr)
 	return nil
+}
+
+// rotateSessionPFS returns the callback the session runs when its temporary
+// key approaches expiry: the successor key is generated over a dedicated
+// transport (so the DH handshake does not race the session's read loop for
+// frames), swapped in, and bound over the live session. An error ends the
+// session, which reconnects with a fresh key — the behavior before in-place
+// rotation.
+func (c *Client) rotateSessionPFS(sess *session.Session, st storage.Storage, dc session.DataCenter, timeout time.Duration) func(context.Context) error {
+	return func(ctx context.Context) error {
+		permKey, _ := st.AuthKey()
+		if len(permKey) == 0 {
+			return fmt.Errorf("PFS: permanent auth key is unavailable for DC %d", dc.ID)
+		}
+		rotateTp, err := c.dialTransport(dc, timeout, nil)
+		if err != nil {
+			return fmt.Errorf("PFS: dial rotation transport: %w", err)
+		}
+		defer rotateTp.Close()
+		if err := c.prepareSessionPFS(sess, st, dc, rotateTp, permKey); err != nil {
+			return err
+		}
+		c.Log.Debug("PFS: rotating temp key in place")
+		return c.bindPFS(sess)
+	}
 }
 
 func (c *Client) bindSessionPFS(ctx context.Context, sess *session.Session) error {

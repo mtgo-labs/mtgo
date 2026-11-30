@@ -15,12 +15,12 @@ func TestDCOptionPoolResetHealth(t *testing.T) {
 	option := DataCenter{ID: 2}
 	pool.AddOption(option)
 	pool.RecordFailure(option)
-	if _, err := pool.Candidates(1); err != ErrAllEndpointsFailing {
+	if _, err := pool.CandidatesForDC(2, 1); err != ErrAllEndpointsFailing {
 		t.Fatalf("Candidates before reset = %v, want ErrAllEndpointsFailing", err)
 	}
 
 	pool.ResetHealth()
-	candidates, err := pool.Candidates(1)
+	candidates, err := pool.CandidatesForDC(2, 1)
 	if err != nil {
 		t.Fatalf("Candidates after reset: %v", err)
 	}

@@ -17,11 +17,12 @@ import (
 )
 
 const (
-	wsOpText   = 0x1
-	wsOpBinary = 0x2
-	wsOpClose  = 0x8
-	wsOpPing   = 0x9
-	wsOpPong   = 0xA
+	wsOpContinuation = 0x0
+	wsOpText         = 0x1
+	wsOpBinary       = 0x2
+	wsOpClose        = 0x8
+	wsOpPing         = 0x9
+	wsOpPong         = 0xA
 
 	wsFin                 = 0x80
 	wsMask                = 0x80
@@ -29,6 +30,16 @@ const (
 	wsLen64               = 127
 	wsStatusNormalClosure = 1000
 )
+
+// wsHandshakeTimeout bounds the upgrade exchange: a server that accepts the
+// TCP connection and then goes quiet must not hang the dial forever. It is a
+// variable so tests can shorten it.
+var wsHandshakeTimeout = 10 * time.Second
+
+// defaultWSControlWriteTimeout bounds control-frame writes (pong, close) so a
+// black-holed peer cannot hang Read or Close; Close proceeds regardless of
+// the write's outcome.
+const defaultWSControlWriteTimeout = 5 * time.Second
 
 var wsKeyGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -43,6 +54,9 @@ type wsConn struct {
 	readBuf  []byte // buffered bytes from the current frame
 	frameBuf []byte // reusable buffer for reading frame payloads
 	readErr  error  // sticky read error
+	fragBuf  []byte // fragments of a message still being assembled
+	// controlWriteTimeout bounds pong and close-frame writes.
+	controlWriteTimeout time.Duration
 }
 
 // newWSConn creates a new wsConn atop an already-upgraded TCP connection.
@@ -52,8 +66,9 @@ func newWSConn(conn net.Conn, br *bufio.Reader) *wsConn {
 		br = bufio.NewReaderSize(conn, 4096)
 	}
 	return &wsConn{
-		conn: conn,
-		br:   br,
+		conn:                conn,
+		br:                  br,
+		controlWriteTimeout: defaultWSControlWriteTimeout,
 	}
 }
 
@@ -66,14 +81,38 @@ func (c *wsConn) Read(p []byte) (int, error) {
 	}
 
 	for len(c.readBuf) == 0 && c.readErr == nil {
-		op, payload, err := c.readFrame()
+		op, fin, payload, err := c.readFrame()
 		if err != nil {
 			c.readErr = err
 			return 0, err
 		}
 		switch op {
 		case wsOpBinary, wsOpText:
-			c.readBuf = payload
+			if c.fragBuf != nil {
+				c.readErr = errors.New("ws: new data frame while a message is still fragmented")
+				return 0, c.readErr
+			}
+			if fin {
+				c.readBuf = payload
+				break
+			}
+			// First fragment of a split message: copy out of the reused
+			// frame buffer.
+			c.fragBuf = append([]byte(nil), payload...)
+		case wsOpContinuation:
+			if c.fragBuf == nil {
+				c.readErr = errors.New("ws: continuation frame without a fragmented message")
+				return 0, c.readErr
+			}
+			if int64(len(c.fragBuf)+len(payload)) > int64(MaxPayloadLen) {
+				c.readErr = fmt.Errorf("ws: fragmented message too large: %d", len(c.fragBuf)+len(payload))
+				return 0, c.readErr
+			}
+			c.fragBuf = append(c.fragBuf, payload...)
+			if fin {
+				c.readBuf = c.fragBuf
+				c.fragBuf = nil
+			}
 		case wsOpClose:
 			c.readErr = io.EOF
 			return 0, io.EOF
@@ -101,6 +140,9 @@ func (c *wsConn) Write(p []byte) (int, error) {
 // connection. It forces an RST (via SO_LINGER=0) to prevent the server
 // from seeing two connections with the same auth key (AUTH_KEY_DUPLICATED).
 func (c *wsConn) Close() error {
+	// The close frame must not hang Close on a black-holed connection: bound
+	// it, then RST the TCP connection regardless of the write's outcome.
+	_ = c.conn.SetWriteDeadline(time.Now().Add(c.controlWriteTimeout))
 	_ = c.writeCloseFrame(wsStatusNormalClosure, "client close")
 	_ = SetTCPLinger(c.conn, 0)
 	return c.conn.Close()
@@ -123,13 +165,14 @@ func (c *wsConn) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDea
 
 // --- frame I/O ---
 
-func (c *wsConn) readFrame() (op byte, payload []byte, err error) {
+func (c *wsConn) readFrame() (op byte, fin bool, payload []byte, err error) {
 	var header [2]byte
 	if _, err = io.ReadFull(c.br, header[:]); err != nil {
-		return 0, nil, err
+		return 0, false, nil, err
 	}
 
 	op = header[0] & 0x0F
+	fin = header[0]&wsFin != 0
 	masked := header[1]&wsMask != 0
 
 	length := int64(header[1] & 0x7F)
@@ -137,25 +180,25 @@ func (c *wsConn) readFrame() (op byte, payload []byte, err error) {
 	case wsLen16:
 		var b [2]byte
 		if _, err = io.ReadFull(c.br, b[:]); err != nil {
-			return 0, nil, err
+			return 0, false, nil, err
 		}
 		length = int64(binary.BigEndian.Uint16(b[:]))
 	case wsLen64:
 		var b [8]byte
 		if _, err = io.ReadFull(c.br, b[:]); err != nil {
-			return 0, nil, err
+			return 0, false, nil, err
 		}
 		length = int64(binary.BigEndian.Uint64(b[:]))
 	}
 
 	if length < 0 || length > int64(MaxPayloadLen) {
-		return 0, nil, fmt.Errorf("ws: frame too large: %d", length)
+		return 0, false, nil, fmt.Errorf("ws: frame too large: %d", length)
 	}
 
 	var maskKey [4]byte
 	if masked {
 		if _, err = io.ReadFull(c.br, maskKey[:]); err != nil {
-			return 0, nil, err
+			return 0, false, nil, err
 		}
 	}
 
@@ -164,7 +207,7 @@ func (c *wsConn) readFrame() (op byte, payload []byte, err error) {
 	}
 	payload = c.frameBuf[:length]
 	if _, err = io.ReadFull(c.br, payload); err != nil {
-		return 0, nil, err
+		return 0, false, nil, err
 	}
 
 	if masked {
@@ -173,7 +216,7 @@ func (c *wsConn) readFrame() (op byte, payload []byte, err error) {
 		}
 	}
 
-	return op, payload, nil
+	return op, fin, payload, nil
 }
 
 func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
@@ -215,6 +258,11 @@ func (c *wsConn) writeFrame(opcode byte, payload []byte) error {
 func (c *wsConn) writeControl(opcode byte, payload []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	// A control frame to a peer that stopped reading must not hang Read
+	// (pong) or Close (close frame) forever.
+	_ = c.conn.SetWriteDeadline(time.Now().Add(c.controlWriteTimeout))
+	defer func() { _ = c.conn.SetWriteDeadline(time.Time{}) }()
 
 	var maskKey [4]byte
 	if _, err := rand.Read(maskKey[:]); err != nil {
@@ -272,12 +320,17 @@ func wsDial(conn net.Conn, addr string) (*wsConn, error) {
 		"Sec-WebSocket-Protocol: binary\r\n" +
 		"\r\n"
 
+	// The handshake must not hang forever on a server that accepts the TCP
+	// connection and then goes quiet; afterwards the session's own deadlines
+	// govern.
+	_ = conn.SetDeadline(time.Now().Add(wsHandshakeTimeout))
 	if _, err := conn.Write([]byte(req)); err != nil {
 		return nil, fmt.Errorf("ws: write handshake: %w", err)
 	}
 
 	br := bufio.NewReader(conn)
 	resp, err := http.ReadResponse(br, nil)
+	_ = conn.SetDeadline(time.Time{})
 	if err != nil {
 		return nil, fmt.Errorf("ws: read handshake response: %w", err)
 	}
@@ -293,40 +346,6 @@ func wsDial(conn net.Conn, addr string) (*wsConn, error) {
 	}
 
 	return newWSConn(conn, br), nil
-}
-
-// wsAccept performs a server-side WebSocket upgrade handshake.
-func wsAccept(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
-	if r.Header.Get("Upgrade") != "websocket" {
-		http.Error(w, "not a websocket request", http.StatusBadRequest)
-		return nil, errors.New("ws: not a websocket request")
-	}
-
-	key := r.Header.Get("Sec-WebSocket-Key")
-	if key == "" {
-		http.Error(w, "missing Sec-WebSocket-Key", http.StatusBadRequest)
-		return nil, errors.New("ws: missing key")
-	}
-
-	hj, ok := w.(http.Hijacker)
-	if !ok {
-		return nil, errors.New("ws: server does not support hijacking")
-	}
-
-	conn, bufrw, err := hj.Hijack()
-	if err != nil {
-		return nil, fmt.Errorf("ws: hijack: %w", err)
-	}
-
-	acceptKey := computeAcceptKey(key)
-	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\n" +
-		"Upgrade: websocket\r\n" +
-		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + acceptKey + "\r\n" +
-		"Sec-WebSocket-Protocol: binary\r\n\r\n")
-	_ = bufrw.Flush()
-
-	return newWSConn(conn, bufrw.Reader), nil
 }
 
 func computeAcceptKey(key string) string {
