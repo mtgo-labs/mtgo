@@ -31,6 +31,17 @@ type (
 	DCAuthStore       = extstorage.DCAuthStore
 	DeviceEntry       = extstorage.DeviceEntry
 	DeviceStore       = extstorage.DeviceStore
+
+	// The update-state types and the store interface are aliases of the
+	// shared storage module: an adapter written against that module must
+	// satisfy UpdateStateStore here (and vice versa), or the client's
+	// UpdateState() bridge silently misses it and update state stops
+	// persisting for external backends.
+	UpdateState        = extstorage.UpdateState
+	ChannelUpdateState = extstorage.ChannelUpdateState
+	DurableUpdate      = extstorage.DurableUpdate
+	UpdateStateStore   = extstorage.UpdateStateStore
+	SessionIDAware     = extstorage.SessionIDAware
 )
 
 const (
@@ -43,56 +54,6 @@ const (
 // empty fields from the existing record (aliased from the shared storage
 // module).
 var MergePeer = extstorage.MergePeer
-
-// UpdateState holds the client's update sequence numbers.
-type UpdateState struct {
-	SessionID string `json:"session_id"`
-	Pts       int32  `json:"pts"`
-	Qts       int32  `json:"qts"`
-	Date      int32  `json:"date"`
-	Seq       int32  `json:"seq"`
-}
-
-// ChannelUpdateState holds the update state for a single channel.
-type ChannelUpdateState struct {
-	SessionID string `json:"session_id"`
-	ChannelID int64  `json:"channel_id"`
-	Pts       int32  `json:"pts"`
-}
-
-// DurableUpdate represents an update that must be delivered even
-// across handler failures or process restarts.
-type DurableUpdate struct {
-	SessionID string `json:"session_id"`
-	ID        string `json:"id"`
-	Payload   []byte `json:"payload"`
-	Attempts  int    `json:"attempts"`
-	LastError string `json:"last_error"`
-	CreatedAt int64  `json:"created_at"`
-	UpdatedAt int64  `json:"updated_at"`
-}
-
-// UpdateStateStore is the interface used by the update manager to
-// persist and query update-related state.
-type UpdateStateStore interface {
-	LoadUpdateState(sessionID string) (*UpdateState, error)
-	SaveUpdateState(state *UpdateState) error
-	LoadChannelUpdateState(sessionID string, channelID int64) (*ChannelUpdateState, error)
-	LoadAllChannelUpdateStates(sessionID string) ([]*ChannelUpdateState, error)
-	SaveChannelUpdateState(state *ChannelUpdateState) error
-	SaveUpdateDedupKey(sessionID string, key string) (bool, error)
-	UpdateDedupKeyExists(sessionID string, key string) (bool, error)
-	EnqueueDurableUpdate(update *DurableUpdate) error
-	DeleteDurableUpdate(sessionID string, id string) error
-	LoadDurableUpdates(sessionID string, limit int) ([]*DurableUpdate, error)
-	MarkDurableUpdateFailed(sessionID string, id string, attempts int, lastErr string) error
-}
-
-// SessionIDAware is an optional interface that adapters can implement
-// to receive the session name from the client.
-type SessionIDAware interface {
-	SetSessionName(name string)
-}
 
 // Storage is the full interface the Telegram client uses to read and
 // write session fields.
