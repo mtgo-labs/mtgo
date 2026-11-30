@@ -13,6 +13,10 @@ type MsgContainer struct {
 func (c *MsgContainer) ConstructorID() uint32 { return MsgContainerID }
 
 func (c *MsgContainer) Encode(b *bytes.Buffer) error {
+	// msg_container#73f1f8dc: like every TL object, a container starts with
+	// its constructor. Without it a batched container reached the server as
+	// a bare count followed by messages and was rejected.
+	WriteInt(b, MsgContainerID)
 	WriteInt(b, uint32(len(c.Messages)))
 	for _, msg := range c.Messages {
 		if err := msg.Encode(b); err != nil {

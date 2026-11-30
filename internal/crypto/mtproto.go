@@ -302,6 +302,29 @@ verifyMsgKey:
 	return nil, nil, earlyErr
 }
 
+// verifyMsgKeyAnyway runs the msg_key verification for a frame that has
+// already failed an earlier check. The MTProto security guidelines require
+// it: skipping the derivation and the hash on one failure path but not the
+// other would let a timing probe learn which check rejected a frame. The
+// result is discarded.
+func verifyMsgKeyAnyway(authKey, data []byte) {
+	if len(data) < 24 || len(data[24:]) == 0 || len(data[24:])%16 != 0 {
+		return
+	}
+	keyArr, ivArr := KDF(authKey, data[8:24], false)
+	decrypted, err := IGEDecrypt(data[24:], keyArr[:], ivArr[:])
+	if err != nil {
+		return
+	}
+	hc := sha256.New()
+	hc.Write(authKey[96:128])
+	hc.Write(decrypted)
+	var msgKeyCheck [32]byte
+	hc.Sum(msgKeyCheck[:0])
+	subtle.ConstantTimeCompare(data[8:24], msgKeyCheck[8:24])
+	ReleaseAESBuf(decrypted)
+}
+
 // UnpackEnvelope decrypts and validates an incoming MTProto message but only
 // decodes the envelope (msgID, seqNo, raw body bytes) without TL deserialization.
 func UnpackEnvelope(data []byte, sessionID, authKey, authKeyID []byte) (*tg.MTProtoMessageRaw, []byte, error) {
@@ -310,6 +333,7 @@ func UnpackEnvelope(data []byte, sessionID, authKey, authKeyID []byte) (*tg.MTPr
 	}
 
 	if subtle.ConstantTimeCompare(data[:8], authKeyID) != 1 {
+		verifyMsgKeyAnyway(authKey, data)
 		return nil, nil, &tgerr.SecurityCheckMismatch{Name: "b.read(8) == auth_key_id"}
 	}
 

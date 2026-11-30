@@ -137,8 +137,11 @@ func unpackUnencrypted(data []byte) ([]byte, error) {
 		return nil, fmt.Errorf("expected auth_key_id=0, got %d", authKeyID)
 	}
 	msgLen := binary.LittleEndian.Uint32(data[16:20])
-	if int(20+msgLen) > len(data) {
+	// Compare in 64 bits. 20+msgLen is uint32 arithmetic and wraps for
+	// lengths near 2^32, which let a 20-byte frame pass this check and panic
+	// on the slice below.
+	if 20+uint64(msgLen) > uint64(len(data)) {
 		return nil, fmt.Errorf("message length %d exceeds packet size %d", msgLen, len(data)-20)
 	}
-	return data[20 : 20+msgLen], nil
+	return data[20 : 20+uint64(msgLen)], nil
 }
