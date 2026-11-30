@@ -291,10 +291,6 @@ type Session struct {
 	outboundBatcher  *OutboundBatcher
 	stateReqMu       sync.Mutex
 	stateReqs        map[int64]*pendingStateReq
-
-	// chainMu protects chains, used for G13 invokeAfterMsg ordering.
-	chainMu sync.Mutex
-	chains  map[int64]int64 // chainID → last sent msg_id
 }
 
 // SetOnPanic sets a callback invoked when a dispatchUpdate goroutine panics.
@@ -600,7 +596,6 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 		dispatchSem:      make(chan struct{}, 64),
 		saltMgr:          newSaltManager(time.Now),
 		sm:               newStateMachine(),
-		chains:           make(map[int64]int64),
 	}
 
 	s.writeBreakerThreshold.Store(10)
@@ -1377,11 +1372,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 	if pfs != nil {
 		pfsBindEpoch = pfs.BindEpoch()
 	}
-	chainID, hasChain := ChainIDFromContext(ctx) // G13: invokeAfterMsg chain
-	if bindingTempKey {
-		hasChain = false
-	}
-
 	var lastErr error
 	var backoff time.Duration
 	maxAttempts := retries
@@ -1407,9 +1397,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			if err != nil {
 				return nil, fmt.Errorf("prepare %s: %w", methodName, err)
 			}
-		}
-		if hasChain {
-			sendQuery = s.wrapChain(chainID, query)
 		}
 		obj, err := s.Send(ctx, msgID, uint32(seqNo), sendQuery, timeout)
 		if err != nil {
@@ -1486,20 +1473,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			if rpcErr.ErrorCode == 420 {
 				return obj, nil
 			}
-			// G13: MSG_WAIT_FAILED — the referenced msg in an invokeAfterMsg
-			// chain failed. Clear the chain dependency and resend unwrapped
-			// so the query is not permanently blocked.
-			if hasChain && tgerr.Is(parsed, tgerr.ErrMSGWaitFailed) {
-				s.ClearChain(chainID)
-				if s.log != nil {
-					s.log.Warnf("chain msg wait failed method=%s chain_id=%d, retrying unwrapped", methodName, chainID)
-				}
-				lastErr = fmt.Errorf("chain msg wait failed")
-				backoff = 100 * time.Millisecond
-				maxAttempts++
-				continue
-			}
-
 			// G12: CONNECTION_NOT_INITED / CONNECTION_LAYER_INVALID (400) —
 			// the server lost track of the connection init state. Retry; the
 			// caller (client layer) wraps in initConnection which
@@ -1571,9 +1544,6 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 			continue
 		}
 
-		if hasChain {
-			s.SetChain(msgID, chainID)
-		}
 		s.noWorkersStreak.Store(0)
 		return obj, nil
 	}
@@ -1696,7 +1666,6 @@ func (s *Session) runInitWithCtx(pingCtx, groupCtx context.Context) error {
 	s.pingCbs = make(map[int64]chan struct{})
 	s.done = make(chan struct{})
 	s.stateReqs = make(map[int64]*pendingStateReq)
-	s.chains = make(map[int64]int64)
 	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.consecWriteFailures.Store(0)
 	s.writeBreakerOpen.Store(false)
