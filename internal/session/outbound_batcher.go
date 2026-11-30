@@ -40,8 +40,10 @@ type OutboundBatcher struct {
 	low    []batchItem
 	notify chan struct{}
 
-	done chan struct{}
-	wg   sync.WaitGroup
+	done      chan struct{}
+	closeOnce sync.Once
+	closed    bool // guarded by mu; set before done is closed
+	wg        sync.WaitGroup
 
 	// Metrics
 	containersSent atomic.Int64
@@ -98,13 +100,13 @@ func (b *OutboundBatcher) Submit(ctx context.Context, msgID int64, seqNo uint32,
 	}
 
 	b.mu.Lock()
-	// Reject items after Close to prevent leaking pending handles (#5).
-	select {
-	case <-b.done:
+	if b.closed {
+		// Closing: reject here so the handle does not leak (#5). Checked
+		// under the lock Close drains under, so an item can neither slip
+		// into a queue that will never be flushed nor miss the rejection.
 		b.mu.Unlock()
 		b.session.pending.Cancel(msgID)
 		return nil, ErrBatcherClosed
-	default:
 	}
 	if priority == PriorityHigh {
 		b.high = append(b.high, item)
@@ -134,37 +136,52 @@ func (b *OutboundBatcher) flushLoop() {
 	}
 }
 
+// flush drains the queue and sends what it finds. A lone RPC, or a queue that
+// built up while nothing was being sent, goes out at once: FR-009 forbids
+// adding latency to a lone RPC. The coalescing window engages only when the
+// previous send was still running while more than one RPC queued behind it,
+// the one case where a short wait can merge work.
 func (b *OutboundBatcher) flush() {
-	// Adaptive: if this is the first flush and the coalescing window would let
-	// more items arrive, wait briefly. But never delay a lone item beyond the
-	// window.
-	if b.coalesceWindow > 0 {
-		// Check if there might be more items coming (i.e., notify channel still
-		// has signal or we're under load). For simplicity, always wait the short
-		// window — it's microseconds and only when the flush goroutine wakes.
-		timer := time.NewTimer(b.coalesceWindow)
-		select {
-		case <-b.done:
-			timer.Stop()
+	sendInFlight := false
+	for {
+		b.mu.Lock()
+		queued := len(b.high) + len(b.low)
+		b.mu.Unlock()
+		if queued == 0 {
 			return
-		case <-timer.C:
 		}
+		if sendInFlight && queued > 1 && b.coalesceWindow > 0 {
+			timer := time.NewTimer(b.coalesceWindow)
+			select {
+			case <-b.done:
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+
+		// Drain all queued items: high priority first, then low.
+		b.mu.Lock()
+		items := make([]batchItem, 0, len(b.high)+len(b.low))
+		items = append(items, b.high...)
+		items = append(items, b.low...)
+		// Drop the references, so a burst of large bodies does not stay
+		// reachable until the slots are reused.
+		clear(b.high)
+		clear(b.low)
+		b.high = b.high[:0]
+		b.low = b.low[:0]
+		b.mu.Unlock()
+		if len(items) == 0 {
+			return
+		}
+		b.send(items)
+		sendInFlight = true
 	}
+}
 
-	// Drain all queued items: high priority first, then low.
-	b.mu.Lock()
-	items := make([]batchItem, 0, len(b.high)+len(b.low))
-	items = append(items, b.high...)
-	items = append(items, b.low...)
-	b.high = b.high[:0]
-	b.low = b.low[:0]
-	b.mu.Unlock()
-
-	if len(items) == 0 {
-		return
-	}
-
-	// Build MTProtoMessages for each item.
+// send packs items into as few containers as maxContainerBytes allows.
+func (b *OutboundBatcher) send(items []batchItem) {
 	msgs := make([]*tg.MTProtoMessage, 0, len(items))
 	totalSize := 0
 	for _, item := range items {
@@ -278,18 +295,36 @@ func (b *OutboundBatcher) Snapshot() OutboundSnapshot {
 	}
 }
 
-// ErrBatcherClosed is returned when Submit is called after Close.
+// ErrBatcherClosed is returned by Submit after Close, and is the error every
+// caller still queued when Close ran is released with.
 var ErrBatcherClosed = errors.New("session: outbound batcher is closed")
 
-// Close stops the flush goroutine. Pending items are NOT flushed (the caller
-// should drain before closing). Idempotent.
-
+// Close stops the flush loop. Items still queued are not sent: each is
+// rejected with ErrBatcherClosed, so its caller returns at once instead of
+// waiting for its timeout. A batch already being written is finished.
+// Idempotent.
 func (b *OutboundBatcher) Close() error {
-	close(b.done)
-	b.wg.Wait()
+	b.closeOnce.Do(func() {
+		b.mu.Lock()
+		b.closed = true
+		queued := make([]batchItem, 0, len(b.high)+len(b.low))
+		queued = append(queued, b.high...)
+		queued = append(queued, b.low...)
+		clear(b.high)
+		clear(b.low)
+		b.high, b.low = nil, nil
+		b.mu.Unlock()
+
+		close(b.done)
+		b.wg.Wait()
+		for _, item := range queued {
+			b.session.pending.Reject(item.msgID, ErrBatcherClosed)
+		}
+	})
 	return nil
 }
 
+// encodeBufPool recycles bytes.Buffer allocations across TL-object
 // encodeBufPool recycles bytes.Buffer allocations across TL-object
 // serialization calls in the hot path (InvokeRaw, OutboundBatcher.Submit).
 var encodeBufPool = sync.Pool{

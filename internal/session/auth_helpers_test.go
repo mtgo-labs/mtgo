@@ -271,3 +271,38 @@ func TestAuthUnpackNonZeroAuthKeyID(t *testing.T) {
 		t.Error("expected error for non-zero auth_key_id")
 	}
 }
+
+// A 20-byte handshake frame with a length near 2^32 made 20+msgLen wrap in
+// uint32, pass the bounds check, and panic on the slice. Handshake frames are
+// plaintext, so anyone on the path could send one.
+func TestUnpackUnencryptedRejectsWrappedLength(t *testing.T) {
+	frame := func(length uint32, size int) []byte {
+		data := make([]byte, size)
+		binary.LittleEndian.PutUint32(data[16:20], length)
+		return data
+	}
+	for _, length := range []uint32{0xFFFFFFFF, 0xFFFFFFEC, 0x7FFFFFFF, 21} {
+		if _, err := unpackUnencrypted(frame(length, 20)); err == nil {
+			t.Errorf("20-byte frame declaring length %d was accepted", length)
+		}
+	}
+	// A frame that really holds its payload still passes.
+	got, err := unpackUnencrypted(frame(4, 24))
+	if err != nil || len(got) != 4 {
+		t.Errorf("24-byte frame declaring length 4: body %d bytes, err %v", len(got), err)
+	}
+}
+
+// pq is server-supplied before any key exists. A prime has no factor: the
+// search must be refused up front rather than run to its budget.
+func TestFactorPQRejectsPrime(t *testing.T) {
+	for _, prime := range []int64{1000003, 2147483647, 9223372036854775783} {
+		if _, _, err := factorPQ(big.NewInt(prime).Bytes()); err == nil {
+			t.Errorf("factorPQ accepted the prime %d", prime)
+		}
+	}
+	// A product of two primes still factors.
+	if p, q, err := factorPQ(big.NewInt(1000003 * 1000033).Bytes()); err != nil || p != 1000003 || q != 1000033 {
+		t.Errorf("factorPQ(1000003*1000033) = %d, %d, %v", p, q, err)
+	}
+}

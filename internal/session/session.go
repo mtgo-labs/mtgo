@@ -1640,18 +1640,25 @@ func (s *Session) runInitWithCtx(pingCtx, groupCtx context.Context) error {
 	s.group = g
 
 	initPingCtx, initPingCancel := context.WithTimeout(pingCtx, 60*time.Second)
-	stopGroupCancel := context.AfterFunc(groupCtx, initPingCancel)
+	// The ping is bounded by the workers' context too: when a worker fails
+	// during startup the group cancels it, so Connect reports the failure at
+	// once instead of when the ping's own timer fires.
+	stopGroupCancel := context.AfterFunc(g.ctx, initPingCancel)
 	_, err := s.Invoke(initPingCtx, &tg.PingRequest{PingID: time.Now().UnixNano()}, 3, invokeTimeout(pingCtx))
 	stopGroupCancel()
 	initPingCancel()
 	if err != nil {
-		s.recordShutdownCause(fmt.Errorf("initial ping: %w", err), "runInit")
 		g.Cancel()
 		close(s.done)
 		s.closeTransport()
-		_ = g.Wait()
+		err = fmt.Errorf("session: initial ping: %w", err)
+		// A worker that failed is the real reason the ping did not succeed.
+		if workerErr := g.Wait(); workerErr != nil && !errors.Is(workerErr, context.Canceled) && !errors.Is(workerErr, context.DeadlineExceeded) {
+			err = fmt.Errorf("session: startup failed: %w", workerErr)
+		}
+		s.recordShutdownCause(err, "runInit")
 		s.sm.transition(StateConnecting, StateClosed)
-		return fmt.Errorf("session: initial ping: %w", err)
+		return err
 	}
 	if httpTransport, ok := tp.(httpWaitTransport); ok {
 		maxDelay, waitAfter, maxWait, enabled := httpTransport.HTTPWaitParams()
@@ -1984,7 +1991,11 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 		updateFn := s.onUpdate
 		s.mu.RUnlock()
 
-		tp.SetReadDeadline(time.Now().Add(s.adaptiveReadTimeout()))
+		if timeout := s.adaptiveReadTimeout(); timeout > 0 {
+			tp.SetReadDeadline(time.Now().Add(timeout))
+		} else {
+			tp.SetReadDeadline(time.Time{})
+		}
 		data, err := tp.Recv()
 		if err != nil {
 			select {
@@ -1992,7 +2003,9 @@ func (s *Session) readLoop(ctx context.Context) (retErr error) {
 				return ctx.Err()
 			default:
 			}
-			if !s.sm.isActive() {
+			if s.stopping.Load() {
+				// Teardown closes the transport under the reader; that is a
+				// clean exit, not a failure.
 				return nil
 			}
 			if isTimeoutError(err) {
@@ -2304,6 +2317,12 @@ func (s *Session) isActive() bool {
 // scale with RTT so the connection dies quickly under half-open failures
 // instead of waiting the full pingInterval * 2.
 func (s *Session) adaptiveReadTimeout() time.Duration {
+	// With pings disabled the owner has chosen not to probe an idle
+	// connection and learns of its death on the next RPC, which carries its
+	// own timeout. A deadline here tore down every quiet session after 30s.
+	if s.pingInterval <= 0 {
+		return 0
+	}
 	idle := s.pingInterval * 2
 	if idle < 30*time.Second {
 		idle = 30 * time.Second
@@ -2555,7 +2574,25 @@ func (s *Session) handleRawPacket(msgID int64, body []byte) bool {
 			return false
 		}
 		badMsgID := int64(binary.LittleEndian.Uint64(body[4:12]))
+		badMsgSeqno := int32(binary.LittleEndian.Uint32(body[12:16]))
 		errorCode := int32(binary.LittleEndian.Uint32(body[16:20]))
+
+		if errorCode == 20 {
+			// Code 20: the server cannot tell whether it received the message.
+			// Re-sending could repeat it, so nothing is retried, but the
+			// callers learn at once that delivery is unknown rather than
+			// after their own timeouts.
+			if s.log != nil {
+				s.log.Warnf("session: bad_msg code 20 (msg_id too old, receipt unknown) for msg_id=%d", badMsgID)
+			}
+			unknown := &DeliveryError{State: DeliveryUnknown, Err: fmt.Errorf("session: bad_msg code 20: the server cannot tell whether it received msg_id=%d", badMsgID)}
+			for _, childID := range s.containerTracker.NackContainer(badMsgID) {
+				s.pending.Reject(childID, unknown)
+			}
+			s.pending.Reject(badMsgID, unknown)
+			return true
+		}
+
 		if errorCode == 16 || errorCode == 17 {
 			// Codes 16 (msg_id too low) and 17 (msg_id too high) indicate
 			// client/server clock drift. The server's current time is encoded
@@ -2568,44 +2605,25 @@ func (s *Session) handleRawPacket(msgID int64, body []byte) bool {
 			if s.log != nil {
 				s.log.Warnf("session: time corrected (code=%d) server_time=%d", errorCode, serverTime)
 			}
-			// A container rejection strands its children until their per-attempt
-			// timeouts; fail them now so their Invoke retry loops re-send
-			// immediately (the server rejected the container without executing
-			// any of them).
-			for _, childID := range s.containerTracker.NackContainer(badMsgID) {
-				s.pending.Reject(childID, fmt.Errorf("session: bad_msg code %d: container rejected (container msg_id=%d)", errorCode, badMsgID))
-			}
-			// Resolve with BadMsgNotification so Invoke's retry loop
-			// re-sends the query with the corrected time (via a fresh
-			// msg_id from the updated MsgIDGenerator).
-			s.pending.Resolve(badMsgID, &tg.BadMsgNotification{
-				BadMsgID:    badMsgID,
-				BadMsgSeqno: int32(binary.LittleEndian.Uint32(body[12:16])),
-				ErrorCode:   errorCode,
-			})
-			return true
 		}
-		if errorCode == 20 {
-			// Code 20: msg_id too old, server cannot determine whether it
-			// received the message. Log and drop — no resolution possible.
-			if s.log != nil {
-				s.log.Warnf("session: bad_msg code 20 (msg_id too old) for msg_id=%d", badMsgID)
-			}
-			return true
+
+		// A rejected message was not run, and neither was any child of a
+		// rejected container (the children are pending under their own ids).
+		// Tell each caller now, with the typed not-received error, so its
+		// Invoke retry loop re-sends at once with a fresh msg_id from the
+		// corrected generator.
+		notReceived := fmt.Errorf("%w: rejected with bad_msg code %d", ErrMsgNotReceived, errorCode)
+		for _, childID := range s.containerTracker.NackContainer(badMsgID) {
+			s.pending.Reject(childID, notReceived)
 		}
-		if errorCode == 64 {
-			// Code 64: invalid container. Mark all children as failed.
-			if s.log != nil {
-				s.log.Warnf("session: bad_msg code 64 (invalid container) for msg_id=%d", badMsgID)
-			}
-			for _, childID := range s.containerTracker.NackContainer(badMsgID) {
-				s.pending.Reject(childID, fmt.Errorf("session: bad_msg code 64: invalid container (container msg_id=%d)", badMsgID))
-			}
-			return true
+		if errorCode == 64 && s.log != nil {
+			s.log.Warnf("session: bad_msg code 64 (invalid container) for msg_id=%d", badMsgID)
 		}
+		// Resolve with BadMsgNotification so Invoke's retry loop re-sends the
+		// query.
 		s.pending.Resolve(badMsgID, &tg.BadMsgNotification{
 			BadMsgID:    badMsgID,
-			BadMsgSeqno: int32(binary.LittleEndian.Uint32(body[12:16])),
+			BadMsgSeqno: badMsgSeqno,
 			ErrorCode:   errorCode,
 		})
 	case tg.BadServerSaltTypeID:
@@ -2616,6 +2634,12 @@ func (s *Session) handleRawPacket(msgID int64, body []byte) bool {
 		newSalt := int64(binary.LittleEndian.Uint64(body[20:28]))
 		s.saltMgr.StoreSimple(newSalt)
 		s.satisfyRejectedPing(badMsgID)
+		// A container refused for its salt was not run either: its children
+		// are re-sent with the new salt by their own Invoke retry loops.
+		notReceived := fmt.Errorf("%w: rejected with bad_server_salt", ErrMsgNotReceived)
+		for _, childID := range s.containerTracker.NackContainer(badMsgID) {
+			s.pending.Reject(childID, notReceived)
+		}
 		s.pending.Resolve(badMsgID, &tg.BadServerSalt{
 			BadMsgID:      badMsgID,
 			BadMsgSeqno:   int32(binary.LittleEndian.Uint32(body[12:16])),

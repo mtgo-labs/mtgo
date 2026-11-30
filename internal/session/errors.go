@@ -158,7 +158,11 @@ func ClassifyError(err error) ErrorClass {
 	if errors.Is(err, io.EOF) {
 		return ClassClosed
 	}
-	if netErr, ok := err.(interface{ Timeout() bool }); ok && netErr.Timeout() {
+	// errors.As, not a type assertion: a transport timeout reaches here
+	// wrapped in a DeliveryError or by fmt.Errorf, and the assertion only
+	// ever saw the unwrapped case.
+	var netErr interface{ Timeout() bool }
+	if errors.As(err, &netErr) && netErr.Timeout() {
 		return ClassTransient
 	}
 	return ClassUnknown

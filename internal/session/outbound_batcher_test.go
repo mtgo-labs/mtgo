@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
 	"runtime"
 	"sync"
@@ -78,6 +79,7 @@ func TestSessionSendLowPriorityUsesBatcher(t *testing.T) {
 	s, mt, cleanup := newBatcherTestSession(t)
 	defer cleanup()
 
+	// A long window proves the lone RPC was not held back for it (FR-009).
 	s.EnableOutboundBatching(1<<20, 5*time.Second)
 	defer s.CloseOutboundBatching()
 
@@ -93,17 +95,13 @@ func TestSessionSendLowPriorityUsesBatcher(t *testing.T) {
 		sendDone <- err
 	}()
 
-	deadline := time.Now().Add(time.Second)
-	for s.BatcherSnapshot().LowDepth != 1 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if snap := s.BatcherSnapshot(); snap.LowDepth != 1 {
-		t.Fatalf("low-priority RPC did not enter batcher: %+v", snap)
-	}
 	select {
 	case <-mt.sendCh:
-		t.Fatal("low-priority RPC bypassed the batching window")
-	default:
+	case <-time.After(2 * time.Second):
+		t.Fatal("low-priority RPC was not sent")
+	}
+	if snap := s.BatcherSnapshot(); snap.MessagesPacked != 1 || snap.ContainersSent != 1 {
+		t.Fatalf("low-priority RPC did not go through the batcher: %+v", snap)
 	}
 
 	wantErr := errors.New("test complete")
@@ -113,11 +111,14 @@ func TestSessionSendLowPriorityUsesBatcher(t *testing.T) {
 	}
 }
 
-func TestBatcher_LoneRPCFlushesAfterWindow(t *testing.T) {
+// FR-009: a lone RPC must not wait for the coalescing window. The window is
+// set far longer than any acceptable wait, so a flush that waited for it
+// would fail the deadline below.
+func TestBatcher_LoneRPCFlushesImmediately(t *testing.T) {
 	s, mt, cleanup := newBatcherTestSession(t)
 	defer cleanup()
 
-	s.EnableOutboundBatching(1<<20, time.Millisecond)
+	s.EnableOutboundBatching(1<<20, 2*time.Second)
 	defer s.CloseOutboundBatching()
 	time.Sleep(50 * time.Millisecond) // let flush loop start
 
@@ -130,21 +131,14 @@ func TestBatcher_LoneRPCFlushesAfterWindow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Submit: %v", err)
 	}
+	defer s.pending.Cancel(msgID)
+	_ = handle
 
-	// Wait for the flush to send.
-	time.Sleep(100 * time.Millisecond)
-
-	// The mock transport should have received exactly one encrypted payload.
 	select {
 	case <-mt.sendCh:
-		// Good — data was sent.
-	default:
-		t.Fatal("no data sent for lone RPC")
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("a lone RPC waited for the coalescing window")
 	}
-
-	// Cancel the pending handle since we won't provide a server response.
-	s.pending.Cancel(msgID)
-	_ = handle
 
 	snap := s.outboundBatcher.Snapshot()
 	if snap.ContainersSent != 1 {
@@ -152,6 +146,107 @@ func TestBatcher_LoneRPCFlushesAfterWindow(t *testing.T) {
 	}
 	if snap.MessagesPacked != 1 {
 		t.Errorf("MessagesPacked = %d, want 1", snap.MessagesPacked)
+	}
+}
+
+// A batch of two is a msg_container on the wire: constructor first, then the
+// count, then the messages, which is what the server's parser expects. It
+// used to go out without the constructor and be rejected.
+func TestBatcher_ContainerIsWireCorrect(t *testing.T) {
+	s, mt, cleanup := newBatcherTestSession(t)
+	defer cleanup()
+
+	// No flush loop: the test drives flush itself, so both items are
+	// certainly in one batch.
+	b := NewOutboundBatcher(s, 1<<20, time.Hour)
+	ids := make([]int64, 2)
+	for i := range ids {
+		ids[i] = s.msgFactory.AllocateMsgID()
+		seqNo := s.msgFactory.AllocateSeqNo(true)
+		if _, err := b.Submit(
+			context.Background(), ids[i], uint32(seqNo),
+			&tg.PingRequest{PingID: int64(i)}, PriorityLow, time.Minute,
+		); err != nil {
+			t.Fatalf("Submit %d: %v", i, err)
+		}
+		defer s.pending.Cancel(ids[i])
+	}
+	b.flush()
+
+	var raw *tg.MTProtoMessageRaw
+	select {
+	case frame := <-mt.sendCh:
+		var err error
+		if raw, err = unpackClientRaw(s, frame); err != nil {
+			t.Fatalf("unpack client frame: %v", err)
+		}
+	default:
+		t.Fatal("flush sent nothing")
+	}
+	if len(raw.BodyRaw) < 4 || binary.LittleEndian.Uint32(raw.BodyRaw[:4]) != tg.MsgContainerID {
+		t.Fatalf("batch body starts with %x, want the msg_container constructor", raw.BodyRaw[:min(4, len(raw.BodyRaw))])
+	}
+	r := tg.NewReader(raw.BodyRaw)
+	defer tg.ReleaseReader(r)
+	obj, err := tg.ReadTLObject(r)
+	if err != nil {
+		t.Fatalf("decoding the batch as a peer would: %v", err)
+	}
+	container, ok := obj.(*tg.MsgContainer)
+	if !ok || len(container.Messages) != 2 {
+		t.Fatalf("batch decoded as %T with %d messages, want a container of two", obj, len(container.Messages))
+	}
+	for i, m := range container.Messages {
+		if m.MsgID != ids[i] {
+			t.Errorf("message %d has msg_id %d, want %d", i, m.MsgID, ids[i])
+		}
+	}
+	if err := b.Close(); err != nil {
+		t.Errorf("Close: %v", err)
+	}
+}
+
+// Callers still queued when Close runs are released with a typed error rather
+// than left to time out, and Close may be called more than once.
+func TestBatcher_CloseReleasesQueuedCallers(t *testing.T) {
+	s, _, cleanup := newBatcherTestSession(t)
+	defer cleanup()
+
+	b := NewOutboundBatcher(s, 1<<20, time.Hour) // never started: nothing flushes
+	handles := make([]*CallHandle, 0, 3)
+	for i := 0; i < 3; i++ {
+		msgID := s.msgFactory.AllocateMsgID()
+		handle, err := b.Submit(context.Background(), msgID, 1, &tg.PingRequest{PingID: int64(i)}, PriorityLow, time.Minute)
+		if err != nil {
+			t.Fatalf("Submit %d: %v", i, err)
+		}
+		handles = append(handles, handle)
+	}
+
+	if err := b.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if err := b.Close(); err != nil { // idempotent
+		t.Fatalf("second Close: %v", err)
+	}
+	for i, h := range handles {
+		select {
+		case <-h.Done():
+			if _, _, err := h.Result(); !errors.Is(err, ErrBatcherClosed) {
+				t.Errorf("caller %d released with %v, want ErrBatcherClosed", i, err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("caller %d is still queued after Close", i)
+		}
+	}
+	if n := s.pending.Count(); n != 0 {
+		t.Errorf("%d calls still pending after Close", n)
+	}
+	if _, err := b.Submit(context.Background(), s.msgFactory.AllocateMsgID(), 1, &tg.PingRequest{}, PriorityLow, time.Minute); !errors.Is(err, ErrBatcherClosed) {
+		t.Errorf("Submit after Close = %v, want ErrBatcherClosed", err)
+	}
+	if n := s.pending.Count(); n != 0 {
+		t.Errorf("Submit after Close left %d calls pending", n)
 	}
 }
 

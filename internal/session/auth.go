@@ -194,6 +194,12 @@ func factorPQ(pqBytes []byte) (int64, int64, error) {
 	}
 
 	pq := pqBig.Int64()
+	// The server promises pq is the product of two primes. A prime has no
+	// factor to find, and the search would spend its whole budget on it, so
+	// one unauthenticated frame could pin a core. Reject it up front.
+	if pqBig.ProbablyPrime(20) {
+		return 0, 0, fmt.Errorf("session: pq is prime, not a product of two primes")
+	}
 	p := crypto.Decompose(pq)
 	if p <= 1 || pq%p != 0 {
 		return 0, 0, fmt.Errorf("session: pq factorization failed")
