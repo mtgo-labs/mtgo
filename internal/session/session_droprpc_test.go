@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mtgo-labs/mtgo/internal/crypto"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
@@ -14,7 +13,10 @@ import (
 // without TL-deserializing the body. Useful for inspecting sent messages whose
 // body type is not in the decode Registry (e.g. RPCDropAnswerRequest).
 func unpackEnvelope(data []byte, s *Session) *tg.MTProtoMessageRaw {
-	msg, _, _ := crypto.UnpackEnvelope(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
+	msg, err := unpackClientRaw(s, data)
+	if err != nil {
+		return nil
+	}
 	return msg
 }
 
