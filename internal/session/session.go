@@ -94,11 +94,6 @@ func (s *Session) checkWrite() error {
 	}
 }
 
-// AuthFunc is a function that performs key generation/authentication against
-// the server using the provided transport. It returns an AuthResult containing
-// the established auth key, server salt, and server time.
-type AuthFunc func(transport Transport) (*AuthResult, error)
-
 type pfsRecoveryContextKey struct{}
 
 type messageIDBoundQuery interface {
@@ -235,8 +230,6 @@ type Session struct {
 	runCancel context.CancelFunc
 	// runDone is closed when the background run exits.
 	runDone chan struct{}
-	// setupDone covers ConnectWithAuth work before runDone is published.
-	setupDone chan struct{}
 	// group holds the errgroup created during runInit. runLoop adds remaining
 	// goroutines to it.
 	group *errGroup
@@ -831,8 +824,9 @@ func (s *Session) IsConnected() bool {
 	return s.sm.isActive()
 }
 
-// SetTransport replaces the underlying transport used for sending and
-// receiving encrypted payloads.
+// SetTransport installs the transport used for sending and receiving
+// encrypted payloads. Call it before Connect or Start: the session does not
+// support swapping transports mid-flight (reconnect builds a new session).
 func (s *Session) SetTransport(t Transport) {
 	s.attachTransport(t)
 }
@@ -1784,13 +1778,6 @@ func (s *Session) Start(timeout time.Duration) error {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return s.StartContext(ctx)
-}
-
-// StartContext launches the session in a background goroutine and returns
-// after the initial ping succeeds. The ctx bounds the startup ping. Use Stop
-// to terminate the background session.
-func (s *Session) StartContext(ctx context.Context) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	return s.startContextLocked(ctx)
@@ -1843,9 +1830,6 @@ func (s *Session) RequestStop() <-chan struct{} {
 	s.runMu.Lock()
 	cancel := s.runCancel
 	done := s.runDone
-	if done == nil {
-		done = s.setupDone
-	}
 	s.runMu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -3070,12 +3054,6 @@ func (s *Session) Connect(transport Transport, timeout time.Duration) error {
 		ctx, cancel = context.WithTimeout(ctx, timeout)
 		defer cancel()
 	}
-	return s.ConnectContext(ctx, transport)
-}
-
-// ConnectContext sets the transport and starts the session. It requires that an
-// auth key has already been established. The context bounds the startup ping.
-func (s *Session) ConnectContext(ctx context.Context, transport Transport) error {
 	s.lifecycleMu.Lock()
 	defer s.lifecycleMu.Unlock()
 	if !s.sm.canConnect() {
@@ -3095,105 +3073,6 @@ func (s *Session) ConnectContext(ctx context.Context, transport Transport) error
 		return ErrConnectNoAuthKey
 	}
 	return s.startContextLocked(ctx)
-}
-
-// ConnectWithAuth sets the transport and performs key generation via authFunc
-// if no auth key is currently set. The resulting auth key and server salt are
-// persisted to storage. After authentication, the session is started.
-func (s *Session) ConnectWithAuth(transport Transport, authFunc AuthFunc, timeout time.Duration) error {
-	ctx := context.Background()
-	if timeout > 0 {
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
-	}
-	return s.ConnectWithAuthContext(ctx, transport, authFunc)
-}
-
-// ConnectWithAuthContext sets the transport and performs key generation via
-// authFunc if no auth key is currently set. The context bounds authentication
-// and the startup ping.
-func (s *Session) ConnectWithAuthContext(ctx context.Context, transport Transport, authFunc AuthFunc) error {
-	s.lifecycleMu.Lock()
-	defer s.lifecycleMu.Unlock()
-	if !s.sm.canConnect() {
-		state := s.sm.State()
-		if state == StateClosed {
-			return ErrSessionClosed
-		}
-		return fmt.Errorf("session: connect: already connected (state=%s)", state)
-	}
-	if transport != nil && !s.attachTransport(transport) {
-		return ErrSessionClosed
-	}
-	if s.stopping.Load() {
-		return ErrSessionClosed
-	}
-	s.mu.RLock()
-	authKey := s.authKey
-	s.mu.RUnlock()
-	generatedKey := false
-	if len(authKey) == 0 && authFunc != nil {
-		s.mu.RLock()
-		tp := s.transport
-		s.mu.RUnlock()
-		result, err := authFunc(tp)
-		if err != nil {
-			return fmt.Errorf("session: connect with auth: %w", err)
-		}
-		// AuthFunc does not accept a context, so Stop must not wait for it. Once
-		// authentication returns, publish the short setup window before writing
-		// the key so Stop can wait for persistence and its rollback to finish.
-		setupDone := make(chan struct{})
-		s.runMu.Lock()
-		if s.stopping.Load() {
-			s.runMu.Unlock()
-			return ErrSessionClosed
-		}
-		s.setupDone = setupDone
-		s.runMu.Unlock()
-		defer func() {
-			s.runMu.Lock()
-			close(setupDone)
-			if s.setupDone == setupDone {
-				s.setupDone = nil
-			}
-			s.runMu.Unlock()
-		}()
-		if s.storage != nil {
-			if err := s.storage.SetAuthKey(result.AuthKey); err != nil {
-				return fmt.Errorf("session: save auth key: %w", err)
-			}
-		}
-		if s.stopping.Load() {
-			if s.storage != nil {
-				if err := s.storage.SetAuthKey(nil); err != nil {
-					return errors.Join(ErrSessionClosed, fmt.Errorf("session: clear canceled auth key: %w", err))
-				}
-			}
-			return ErrSessionClosed
-		}
-		s.mu.Lock()
-		s.authKey = result.AuthKey
-		s.authKeyID = computeAuthKeyID(result.AuthKey)
-		s.mu.Unlock()
-		s.saltMgr.StoreSimple(result.ServerSalt)
-		s.msgFactory.UpdateServerTime(time.Unix(int64(result.ServerTime), 0))
-		generatedKey = true
-	}
-	err := s.startContextLocked(ctx)
-	if generatedKey && errors.Is(err, ErrSessionClosed) {
-		s.mu.Lock()
-		s.authKey = nil
-		s.authKeyID = nil
-		s.mu.Unlock()
-		if s.storage != nil {
-			if clearErr := s.storage.SetAuthKey(nil); clearErr != nil {
-				return errors.Join(err, fmt.Errorf("session: clear canceled auth key: %w", clearErr))
-			}
-		}
-	}
-	return err
 }
 
 func unpackIncomingMessageEnvelope(data, sessionID, authKey, authKeyID []byte) (*tg.MTProtoMessageRaw, []byte, error) {

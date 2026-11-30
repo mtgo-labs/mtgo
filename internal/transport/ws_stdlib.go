@@ -348,40 +348,6 @@ func wsDial(conn net.Conn, addr string) (*wsConn, error) {
 	return newWSConn(conn, br), nil
 }
 
-// wsAccept performs a server-side WebSocket upgrade handshake.
-func wsAccept(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
-	if r.Header.Get("Upgrade") != "websocket" {
-		http.Error(w, "not a websocket request", http.StatusBadRequest)
-		return nil, errors.New("ws: not a websocket request")
-	}
-
-	key := r.Header.Get("Sec-WebSocket-Key")
-	if key == "" {
-		http.Error(w, "missing Sec-WebSocket-Key", http.StatusBadRequest)
-		return nil, errors.New("ws: missing key")
-	}
-
-	hj, ok := w.(http.Hijacker)
-	if !ok {
-		return nil, errors.New("ws: server does not support hijacking")
-	}
-
-	conn, bufrw, err := hj.Hijack()
-	if err != nil {
-		return nil, fmt.Errorf("ws: hijack: %w", err)
-	}
-
-	acceptKey := computeAcceptKey(key)
-	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\n" +
-		"Upgrade: websocket\r\n" +
-		"Connection: Upgrade\r\n" +
-		"Sec-WebSocket-Accept: " + acceptKey + "\r\n" +
-		"Sec-WebSocket-Protocol: binary\r\n\r\n")
-	_ = bufrw.Flush()
-
-	return newWSConn(conn, bufrw.Reader), nil
-}
-
 func computeAcceptKey(key string) string {
 	h := sha1.New()
 	h.Write([]byte(key))

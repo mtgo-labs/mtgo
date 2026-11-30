@@ -37,20 +37,6 @@ type testStorage struct {
 	apiID   int32
 }
 
-type blockingAuthStorage struct {
-	*testStorage
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (s *blockingAuthStorage) SetAuthKey(v []byte) error {
-	if len(v) != 0 {
-		close(s.entered)
-		<-s.release
-	}
-	return s.testStorage.SetAuthKey(v)
-}
-
 func newTestStorage() *testStorage {
 	return &testStorage{}
 }
@@ -1386,7 +1372,7 @@ func TestRequestStopSynchronouslyClosesAndDetachesTransport(t *testing.T) {
 	}
 	late := newMockTransport()
 	lateConnectDone := make(chan error, 1)
-	go func() { lateConnectDone <- s.ConnectContext(context.Background(), late) }()
+	go func() { lateConnectDone <- s.Connect(late, 0) }()
 	select {
 	case <-returned:
 		t.Fatal("RequestStop returned before transport Close completed")
@@ -1519,10 +1505,8 @@ func TestSessionStopAfterStartFailure(t *testing.T) {
 	mt := newMockTransport()
 	s.SetTransport(mt)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
-	defer cancel()
-	if err := s.StartContext(ctx); err == nil {
-		t.Fatal("StartContext unexpectedly succeeded")
+	if err := s.Start(20 * time.Millisecond); err == nil {
+		t.Fatal("Start unexpectedly succeeded")
 	}
 
 	stopped := make(chan struct{})
@@ -1543,154 +1527,12 @@ func TestSessionStopAfterStartFailure(t *testing.T) {
 	}
 }
 
-func TestConnectWithAuthContextSerializesAuthentication(t *testing.T) {
-	s, err := NewSession(DataCenter{ID: 2}, newTestStorage(), "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	firstEntered := make(chan struct{})
-	firstRelease := make(chan struct{})
-	secondEntered := make(chan struct{})
-	firstDone := make(chan error, 1)
-	secondDone := make(chan error, 1)
-	go func() {
-		firstDone <- s.ConnectWithAuthContext(t.Context(), newMockTransport(), func(Transport) (*AuthResult, error) {
-			close(firstEntered)
-			<-firstRelease
-			return nil, errors.New("first auth failed")
-		})
-	}()
-	<-firstEntered
-	go func() {
-		secondDone <- s.ConnectWithAuthContext(t.Context(), newMockTransport(), func(Transport) (*AuthResult, error) {
-			close(secondEntered)
-			return nil, errors.New("second auth failed")
-		})
-	}()
-	select {
-	case <-secondEntered:
-		t.Fatal("concurrent ConnectWithAuthContext entered authFunc")
-	case <-time.After(50 * time.Millisecond):
-	}
-	close(firstRelease)
-	if err := <-firstDone; err == nil {
-		t.Fatal("first ConnectWithAuthContext unexpectedly succeeded")
-	}
-	select {
-	case <-secondEntered:
-	case <-time.After(time.Second):
-		t.Fatal("second ConnectWithAuthContext did not enter after first returned")
-	}
-	if err := <-secondDone; err == nil {
-		t.Fatal("second ConnectWithAuthContext unexpectedly succeeded")
-	}
-}
-
-func TestStopDuringConnectWithAuthPreventsStartupAndPersistence(t *testing.T) {
-	st := newTestStorage()
-	s, err := NewSession(DataCenter{ID: 2}, st, "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	tp := newMockTransport()
-	authEntered := make(chan struct{})
-	authRelease := make(chan struct{})
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- s.ConnectWithAuthContext(context.Background(), tp, func(Transport) (*AuthResult, error) {
-			close(authEntered)
-			<-authRelease
-			return &AuthResult{AuthKey: make([]byte, 256), ServerTime: int32(time.Now().Unix())}, nil
-		})
-	}()
-	<-authEntered
-
-	stopDone := make(chan struct{})
-	go func() {
-		s.Stop()
-		close(stopDone)
-	}()
-	select {
-	case <-stopDone:
-	case <-time.After(time.Second):
-		t.Fatal("Stop blocked during authentication")
-	}
-	select {
-	case <-tp.done:
-	case <-time.After(time.Second):
-		t.Fatal("Stop did not close authentication transport")
-	}
-	close(authRelease)
-	select {
-	case err := <-connectDone:
-		if !errors.Is(err, ErrSessionClosed) {
-			t.Fatalf("ConnectWithAuthContext() = %v, want ErrSessionClosed", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("ConnectWithAuthContext did not return after Stop")
-	}
-	if len(st.authKey) != 0 {
-		t.Fatalf("persisted auth key length = %d, want 0", len(st.authKey))
-	}
-	if s.IsConnected() {
-		t.Fatal("session became active after Stop")
-	}
-}
-
-func TestStopWaitsForInFlightAuthKeyPersistence(t *testing.T) {
-	st := &blockingAuthStorage{
-		testStorage: newTestStorage(),
-		entered:     make(chan struct{}),
-		release:     make(chan struct{}),
-	}
-	s, err := NewSession(DataCenter{ID: 2}, st, "test", "1", "en", "en")
-	if err != nil {
-		t.Fatalf("NewSession() = %v", err)
-	}
-	tp := newMockTransport()
-	connectDone := make(chan error, 1)
-	go func() {
-		connectDone <- s.ConnectWithAuthContext(context.Background(), tp, func(Transport) (*AuthResult, error) {
-			return &AuthResult{AuthKey: make([]byte, 256), ServerTime: int32(time.Now().Unix())}, nil
-		})
-	}()
-	<-st.entered
-
-	stopDone := make(chan struct{})
-	go func() {
-		s.Stop()
-		close(stopDone)
-	}()
-	select {
-	case <-stopDone:
-		t.Fatal("Stop returned while auth key persistence was in flight")
-	case <-time.After(30 * time.Millisecond):
-	}
-	close(st.release)
-	select {
-	case err := <-connectDone:
-		if !errors.Is(err, ErrSessionClosed) {
-			t.Fatalf("ConnectWithAuthContext() = %v, want ErrSessionClosed", err)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("ConnectWithAuthContext did not return")
-	}
-	select {
-	case <-stopDone:
-	case <-time.After(time.Second):
-		t.Fatal("Stop did not finish after auth persistence completed")
-	}
-	if len(st.authKey) != 0 {
-		t.Fatalf("persisted auth key length = %d, want 0", len(st.authKey))
-	}
-}
-
 func TestStopCancelsStartupPing(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	mt := newMockTransport()
 	connectDone := make(chan error, 1)
 	go func() {
-		connectDone <- s.ConnectContext(context.Background(), mt)
+		connectDone <- s.Connect(mt, 0)
 	}()
 	select {
 	case <-mt.sendCh:
