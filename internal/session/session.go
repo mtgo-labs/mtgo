@@ -245,6 +245,13 @@ type Session struct {
 	// prevent goroutine explosion under message flood (#23).
 	updateSem   chan struct{}
 	dispatchSem chan struct{}
+	// updateQueue decouples the receive loop from update handlers: the read
+	// loop only ever enqueues and returns. updateLoop drains the queue and
+	// runs handlers with at most updateSem concurrency; past the queue's
+	// capacity an update is dropped and counted instead of stalling the loop.
+	updateQueue chan tg.TLObject
+	// updateDropped counts updates dropped because the queue was full.
+	updateDropped atomic.Uint64
 	// onPanic is called (if non-nil) when a dispatch goroutine panics.
 	onPanic func(panicValue any)
 	// onNewSession is called when the server sends a new_session_created
@@ -415,6 +422,10 @@ func (s *Session) HealthSnapshot() SessionHealthSnapshot {
 // failing an integrity, shape or msg_id check. A rising count on a healthy
 // connection means the key state or the clock reference is wrong.
 func (s *Session) DroppedFrames() uint64 { return s.droppedFrames.Load() }
+
+// DroppedUpdates returns how many updates the session has dropped because
+// the update queue was full. Every drop is logged too, rate-limited.
+func (s *Session) DroppedUpdates() uint64 { return s.updateDropped.Load() }
 
 func (s *Session) SetLogger(l sessionLogger) {
 	s.mu.Lock()
@@ -602,6 +613,7 @@ func NewSession(dc DataCenter, st storage.Storage, deviceModel, appVersion, syst
 		pingInterval:     60 * time.Second,
 		pongTimeout:      30 * time.Second,
 		updateSem:        make(chan struct{}, 128),
+		updateQueue:      make(chan tg.TLObject, updateQueueCapacity),
 		dispatchSem:      make(chan struct{}, 64),
 		saltMgr:          newSaltManager(time.Now),
 		sm:               newStateMachine(),
@@ -640,6 +652,10 @@ func (s *Session) addAck(msgID int64) {
 
 // dropLogInterval spaces the log lines for dropped frames.
 const dropLogInterval = 10 * time.Second
+
+// updateQueueCapacity is how many undelivered updates dispatchUpdate may
+// hold before it starts dropping.
+const updateQueueCapacity = 1024
 
 // logDropf logs a dropped frame at most once per dropLogInterval. Every drop
 // is counted in DroppedFrames regardless.
@@ -1151,27 +1167,55 @@ func (s *Session) handlePacket(msgID int64, seqNo uint32, body tg.TLObject) {
 	}
 }
 
-// dispatchUpdate spawns a goroutine to deliver an update to the handler,
-// bounded by the updateSem semaphore. Saturation applies backpressure to the
-// receive loop so an acknowledged update is never silently dropped.
+// dispatchUpdate enqueues an update for delivery and returns at once: the
+// receive loop never waits on user code (a handler stuck in an RPC used to
+// saturate updateSem here and park the loop). updateLoop runs the registered
+// handler with at most updateSem concurrency; past the queue's capacity the
+// update is dropped, counted in DroppedUpdates and logged rate-limited.
 func (s *Session) dispatchUpdate(obj tg.TLObject) {
 	s.mu.RLock()
 	handlerFn := s.onUpdate
-	panicFn := s.onPanic
 	s.mu.RUnlock()
 	if handlerFn == nil {
 		return
 	}
 	select {
-	case s.updateSem <- struct{}{}:
-	case <-s.done:
-		return
+	case s.updateQueue <- obj:
+	default:
+		s.logDropf("session: update queue full; dropped an update (%d dropped so far)", s.updateDropped.Add(1))
 	}
-	go func() {
-		defer func() { <-s.updateSem }()
-		defer s.recoverPanic("dispatchUpdate", panicFn)
-		handlerFn(obj)
-	}()
+}
+
+// updateLoop delivers queued updates to the handler, at most updateSem at a
+// time. A handler stuck in user code backs the queue up until updates start
+// dropping — visible in DroppedUpdates instead of a silent stall — and is
+// never waited on by the receive loop. It is an errgroup goroutine and exits
+// with the session's context.
+func (s *Session) updateLoop(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case obj := <-s.updateQueue:
+			s.mu.RLock()
+			handlerFn := s.onUpdate
+			panicFn := s.onPanic
+			s.mu.RUnlock()
+			if handlerFn == nil {
+				continue
+			}
+			select {
+			case s.updateSem <- struct{}{}:
+			case <-ctx.Done():
+				return nil
+			}
+			go func() {
+				defer func() { <-s.updateSem }()
+				defer s.recoverPanic("dispatchUpdate", panicFn)
+				handlerFn(obj)
+			}()
+		}
+	}
 }
 
 // recoverPanic catches panics from a dispatch goroutine, routes them to the
@@ -1671,6 +1715,7 @@ func (s *Session) runInitWithCtx(pingCtx, groupCtx context.Context) error {
 	s.done = make(chan struct{})
 	s.stateReqs = make(map[int64]*pendingStateReq)
 	s.chains = make(map[int64]int64)
+	s.updateQueue = make(chan tg.TLObject, updateQueueCapacity)
 	s.consecWriteFailures.Store(0)
 	s.writeBreakerOpen.Store(false)
 	s.connectedAt.Store(nil)
@@ -1743,6 +1788,7 @@ func (s *Session) runLoop(ctx context.Context) error {
 	g.Go(s.wrapGoroutine("stateCheckLoop", s.stateCheckLoop))
 	g.Go(s.wrapGoroutine("pingLoop", s.pingLoop))
 	g.Go(s.wrapGoroutine("saltLoop", s.saltLoop))
+	g.Go(s.wrapGoroutine("updateLoop", s.updateLoop))
 	g.Go(s.handleClose)
 	if pfs := s.PFS(); pfs != nil && pfs.IsEnabled() {
 		g.Go(s.wrapGoroutine("pfsRenewalLoop", s.pfsRenewalLoop))
