@@ -86,8 +86,8 @@ func (c *wsConn) Read(p []byte) (int, error) {
 			c.readErr = err
 			return 0, err
 		}
-		switch {
-		case op == wsOpBinary || op == wsOpText:
+		switch op {
+		case wsOpBinary, wsOpText:
 			if c.fragBuf != nil {
 				c.readErr = errors.New("ws: new data frame while a message is still fragmented")
 				return 0, c.readErr
@@ -99,7 +99,7 @@ func (c *wsConn) Read(p []byte) (int, error) {
 			// First fragment of a split message: copy out of the reused
 			// frame buffer.
 			c.fragBuf = append([]byte(nil), payload...)
-		case op == wsOpContinuation:
+		case wsOpContinuation:
 			if c.fragBuf == nil {
 				c.readErr = errors.New("ws: continuation frame without a fragmented message")
 				return 0, c.readErr
@@ -113,12 +113,12 @@ func (c *wsConn) Read(p []byte) (int, error) {
 				c.readBuf = c.fragBuf
 				c.fragBuf = nil
 			}
-		case op == wsOpClose:
+		case wsOpClose:
 			c.readErr = io.EOF
 			return 0, io.EOF
-		case op == wsOpPing:
+		case wsOpPing:
 			c.writeControl(wsOpPong, payload)
-		case op == wsOpPong:
+		case wsOpPong:
 			// ignore
 		}
 	}
