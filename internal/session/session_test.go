@@ -3,6 +3,7 @@ package session
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -397,8 +398,17 @@ func (t *closeGateTransport) Close() error {
 	return t.mockTransport.Close()
 }
 
+// makeAuthKey returns a fixed, non-uniform 256-byte authorization key. Every
+// offset holds a different byte, so the client-to-server (x=0) and
+// server-to-client (x=8) derivations are distinct: a direction mix-up in
+// crypto.Pack or crypto.UnpackEnvelope fails to decrypt instead of passing.
+// An all-zero key made the two directions identical and hid exactly that.
 func makeAuthKey() []byte {
-	return make([]byte, 256)
+	key := make([]byte, 256)
+	for i := range key {
+		key[i] = byte(i*7 + 3)
+	}
+	return key
 }
 
 var serverMsgIDCounter int64
@@ -407,25 +417,95 @@ func makeServerMsgID() int64 {
 	return (time.Now().Unix()<<32 | 1) + atomic.AddInt64(&serverMsgIDCounter, 1)<<2
 }
 
-func makeEncryptedResponse(s *Session, msgID int64, seqNo uint32, body tg.TLObject) []byte {
-	message := &tg.MTProtoMessage{
-		MsgID: msgID,
-		SeqNo: seqNo,
-		Body:  body,
+// frameMsgKey is the MTProto 2.0 message key: bytes 8..24 of
+// SHA256(authKey slice || plaintext).
+func frameMsgKey(authKeyPart, plaintext []byte) []byte {
+	h := sha256.New()
+	h.Write(authKeyPart)
+	h.Write(plaintext)
+	return h.Sum(nil)[8:24]
+}
+
+// packServerFrame builds a server-to-client frame straight from the spec
+// (https://core.telegram.org/mtproto/description#encrypted-message, x = 8),
+// independently of crypto.Pack, which only produces the other direction.
+// Inbound frames must come from here: one encrypted with crypto.Pack is a
+// client frame and is rejected by the session's decrypt path.
+func packServerFrame(s *Session, msgID int64, seqNo uint32, body []byte) []byte {
+	plaintext := make([]byte, 0, 48+len(body))
+	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(s.saltMgr.Load()))
+	plaintext = append(plaintext, s.sessionIDBytes()...)
+	plaintext = binary.LittleEndian.AppendUint64(plaintext, uint64(msgID))
+	plaintext = binary.LittleEndian.AppendUint32(plaintext, seqNo)
+	plaintext = binary.LittleEndian.AppendUint32(plaintext, uint32(len(body)))
+	plaintext = append(plaintext, body...)
+	// 12..1024 bytes of padding, block aligned.
+	pad := 16 - len(plaintext)%16
+	if pad < 12 {
+		pad += 16
 	}
-	encrypted, err := crypto.Pack(message, s.saltMgr.Load(), s.sessionIDBytes(), s.authKey, s.authKeyID)
+	plaintext = append(plaintext, make([]byte, pad+16*5)...)
+
+	msgKey := frameMsgKey(s.authKey[96:128], plaintext)
+	key, iv := crypto.KDF(s.authKey, msgKey, false)
+	encrypted, err := crypto.IGEEncrypt(plaintext, key[:], iv[:])
 	if err != nil {
+		panic("packServerFrame: " + err.Error())
+	}
+	defer crypto.ReleaseAESBuf(encrypted)
+	frame := make([]byte, 0, 24+len(encrypted))
+	frame = append(frame, s.authKeyID...)
+	frame = append(frame, msgKey...)
+	frame = append(frame, encrypted...)
+	return frame
+}
+
+// unpackClientRaw is what the server does with a frame crypto.Pack produced
+// (x = 0): decrypt, verify msg_key and read the envelope without decoding the
+// body.
+func unpackClientRaw(s *Session, frame []byte) (*tg.MTProtoMessageRaw, error) {
+	if len(frame) < 24 || len(frame[24:])%16 != 0 {
+		return nil, fmt.Errorf("test: malformed client frame of %d bytes", len(frame))
+	}
+	key, iv := crypto.KDF(s.authKey, frame[8:24], true)
+	plaintext, err := crypto.IGEDecrypt(frame[24:], key[:], iv[:])
+	if err != nil {
+		return nil, err
+	}
+	defer crypto.ReleaseAESBuf(plaintext)
+	if !bytes.Equal(frameMsgKey(s.authKey[88:120], plaintext), frame[8:24]) {
+		return nil, errors.New("test: client frame msg_key mismatch")
+	}
+	r := tg.NewReader(plaintext[16:])
+	defer tg.ReleaseReader(r)
+	return tg.DecodeMTProtoMessageRaw(r)
+}
+
+// unpackClientFrame is unpackClientRaw with the body decoded.
+func unpackClientFrame(s *Session, frame []byte) (*tg.MTProtoMessage, error) {
+	raw, err := unpackClientRaw(s, frame)
+	if err != nil {
+		return nil, err
+	}
+	r := tg.NewReader(raw.BodyRaw)
+	defer tg.ReleaseReader(r)
+	body, err := tg.ReadTLObject(r)
+	if err != nil {
+		return nil, err
+	}
+	return &tg.MTProtoMessage{MsgID: raw.MsgID, SeqNo: raw.SeqNo, Body: body}, nil
+}
+
+func makeEncryptedResponse(s *Session, msgID int64, seqNo uint32, body tg.TLObject) []byte {
+	var buf bytes.Buffer
+	if err := body.Encode(&buf); err != nil {
 		panic("makeEncryptedResponse: " + err.Error())
 	}
-	return encrypted
+	return packServerFrame(s, msgID, seqNo, buf.Bytes())
 }
 
 func makeEncryptedRawResponse(s *Session, msgID int64, seqNo uint32, body []byte) []byte {
-	encrypted, err := crypto.PackRaw(msgID, seqNo, body, s.saltMgr.Load(), s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if err != nil {
-		panic("makeEncryptedRawResponse: " + err.Error())
-	}
-	return encrypted
+	return packServerFrame(s, msgID, seqNo, body)
 }
 
 func encodeTLObject(t *testing.T, obj tg.TLObject) []byte {
@@ -1799,17 +1879,18 @@ func TestSessionConnectNoAuthKey(t *testing.T) {
 	}
 }
 
+// unpackIncoming decodes a frame the client sent, the way the server would.
+// It returns nil for anything the client did not encrypt correctly.
 func unpackIncoming(data []byte, s *Session) *tg.MTProtoMessage {
-	msg, _, _ := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
+	msg, err := unpackClientFrame(s, data)
+	if err != nil {
+		return nil
+	}
 	return msg
 }
 
 func unpackTestOutgoing(s *Session, data []byte) (*tg.MTProtoMessage, error) {
-	msg, decrypted, err := crypto.Unpack(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if decrypted != nil {
-		crypto.ReleaseAESBuf(decrypted)
-	}
-	return msg, err
+	return unpackClientFrame(s, data)
 }
 
 func TestQuickAck(t *testing.T) {

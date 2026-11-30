@@ -75,10 +75,7 @@ func nextOutgoingRPCMessage(t *testing.T, s *Session, mt *mockTransport) *tg.MTP
 
 func outgoingConstructor(t *testing.T, s *Session, data []byte) (int64, uint32) {
 	t.Helper()
-	raw, decrypted, err := unpackIncomingMessageEnvelope(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if decrypted != nil {
-		defer crypto.ReleaseAESBuf(decrypted)
-	}
+	raw, err := unpackClientRaw(s, data)
 	if err != nil {
 		t.Fatalf("unpack outgoing envelope: %v", err)
 	}
@@ -113,10 +110,7 @@ type decodedBindEnvelope struct {
 
 func decodeBindEnvelope(t *testing.T, s *Session, permKey, data []byte) decodedBindEnvelope {
 	t.Helper()
-	raw, decrypted, err := unpackIncomingMessageEnvelope(data, s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if decrypted != nil {
-		defer crypto.ReleaseAESBuf(decrypted)
-	}
+	raw, err := unpackClientRaw(s, data)
 	if err != nil {
 		t.Fatalf("unpack bind envelope: %v", err)
 	}
@@ -431,10 +425,7 @@ func TestInvokeAuthKeyPermEmptyOnBindDoesNotRecurse(t *testing.T) {
 		done <- err
 	}()
 	first := <-mt.sendCh
-	firstMsg, decrypted, err := unpackIncomingMessageEnvelope(first, s.sessionIDBytes(), s.authKey, s.authKeyID)
-	if decrypted != nil {
-		defer crypto.ReleaseAESBuf(decrypted)
-	}
+	firstMsg, err := unpackClientRaw(s, first)
 	if err != nil {
 		t.Fatalf("unpack bind message: %v", err)
 	}

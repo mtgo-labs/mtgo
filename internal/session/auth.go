@@ -66,6 +66,10 @@ type Auth struct {
 	// Session exists to learn the server time, so a skewed host clock can only
 	// be corrected here. nil means the system clock.
 	clock Clock
+	// rsaEncrypt seals p_q_inner_data with the server's public key. nil selects
+	// crypto.RSAEncrypt; tests substitute it so a mock server can hold the
+	// matching private key and drive the whole handshake.
+	rsaEncrypt func(data []byte, fingerprint int64) ([]byte, error)
 }
 
 // SetKeySet injects a custom trusted-key set for DH fingerprint verification
@@ -310,7 +314,11 @@ func (a *Auth) createKey(conn authTransport, tempExpiresIn int32) (*AuthResult, 
 		return nil, fmt.Errorf("step 6: PQInnerData too large (%d bytes)", len(pqInnerBytes))
 	}
 
-	encData, err := crypto.RSAEncrypt(pqInnerBytes, fp)
+	rsaEncrypt := a.rsaEncrypt
+	if rsaEncrypt == nil {
+		rsaEncrypt = crypto.RSAEncrypt
+	}
+	encData, err := rsaEncrypt(pqInnerBytes, fp)
 	if err != nil {
 		return nil, fmt.Errorf("step 6: RSA encrypt: %w", err)
 	}
