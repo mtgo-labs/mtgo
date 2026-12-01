@@ -477,7 +477,7 @@ payments, stars, gifts — `*PaymentMethods`
 | `ConvertGift` | `ConvertGift(ctx context.Context, gift tg.InputSavedStarGiftClass) (error)` |  |
 | `CraftGift` | `CraftGift(ctx context.Context, gifts []tg.InputSavedStarGiftClass) (*types.CraftGiftResult, error)` | CraftGift crafts several upgraded gifts into a new one. |
 | `CreateGiftCollection` | `CreateGiftCollection(ctx context.Context, chatID int64, title string, gifts []tg.InputSavedStarGiftClass) (*tg.StarGiftCollection, error)` | CreateGiftCollection groups owned gifts into a named showcase collection on the giver's profile. |
-| `CreateInvoiceLink` | `CreateInvoiceLink(ctx context.Context, invoice *tg.InputMediaInvoice) (string, error)` |  |
+| `CreateInvoiceLink` | `CreateInvoiceLink(ctx context.Context, invoice *tg.InputMediaInvoice) (string, error)` | CreateInvoiceLink exports an invoice to a payment link. |
 | `DeleteGift` | `DeleteGift(ctx context.Context, gift tg.InputSavedStarGiftClass) (error)` | DeleteGift deletes a gift from the gifts page of the logged-in user. |
 | `DeleteGiftCollection` | `DeleteGiftCollection(ctx context.Context, chatID int64, collectionID int32) (error)` | DeleteGiftCollection deletes a gift collection. |
 | `DropGiftOriginalDetails` | `DropGiftOriginalDetails(ctx context.Context, gift tg.InputSavedStarGiftClass, starCount int64) (error)` | DropGiftOriginalDetails removes the original sender and recipient from an upgraded gift, paying starCount Stars for it (0 accepts the server's price). |
@@ -530,7 +530,7 @@ payments, stars, gifts — `*PaymentMethods`
 | `ResolveStarGiftOffer` | `ResolveStarGiftOffer(ctx context.Context, offerMessageID int32, decline bool) (*types.Message, error)` | ResolveStarGiftOffer accepts or declines a star-gift purchase offer message and returns the updated message. |
 | `SendGift` | `SendGift(ctx context.Context, userID int64, giftID int64, message string, opts ...*params.GiftSend) (*types.Message, error)` |  |
 | `SendGiftOffer` | `SendGiftOffer(ctx context.Context, peerID int64, slug string, price int64, duration int32) (*types.Message, error)` |  |
-| `SendInvoice` | `SendInvoice(ctx context.Context, chatID int64, invoice *tg.InputMediaInvoice, caption string, opts ...*params.SendMessage) (*types.Message, error)` |  |
+| `SendInvoice` | `SendInvoice(ctx context.Context, chatID int64, invoice *tg.InputMediaInvoice, caption string, opts ...*params.SendMessage) (*types.Message, error)` | SendInvoice sends an invoice to a chat and returns the invoice message. |
 | `SendPaymentForm` | `SendPaymentForm(ctx context.Context, formID int64, chatID int64, messageID int32, creds tg.InputPaymentCredentialsClass, opts ...*SendPaymentFormOption) (tg.PaymentResultClass, error)` | SendPaymentForm submits payment credentials for a previously retrieved payment form. |
 | `SetGiftChatNotifications` | `SetGiftChatNotifications(ctx context.Context, chatID int64, enabled bool) (error)` | SetGiftChatNotifications enables or disable notifications about new gifts in a chat. |
 | `SetGiftResalePrice` | `SetGiftResalePrice(ctx context.Context, gift tg.InputSavedStarGiftClass, stars int64) (error)` |  |

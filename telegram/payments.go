@@ -9,6 +9,24 @@ import (
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
+// SendInvoice sends an invoice to a chat and returns the invoice message.
+//
+// ProviderData is mandatory on the wire even though a Telegram Stars invoice
+// has no payment provider, so a nil ProviderData is sent as the empty JSON
+// object "{}". Provider stays empty for Stars: price the invoice in "XTR" and
+// leave Provider unset.
+//
+// Example:
+//
+//	msg, err := client.SendInvoice(ctx, chatID, &tg.InputMediaInvoice{
+//	    Title:       "Pro",
+//	    Description: "One month of Pro",
+//	    Invoice: &tg.Invoice{
+//	        Currency: "XTR",
+//	        Prices:   []*tg.LabeledPrice{{Label: "Pro", Amount: 25}},
+//	    },
+//	    Payload: []byte("pro-1m"),
+//	}, "Upgrade to Pro")
 func (c *PaymentMethods) SendInvoice(ctx context.Context, chatID int64, invoice *tg.InputMediaInvoice, caption string, opts ...*params.SendMessage) (*types.Message, error) {
 	c.Log.Debugf("SendInvoice chat_id=%d", chatID)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
@@ -50,7 +68,7 @@ func (c *PaymentMethods) SendInvoice(ctx context.Context, chatID int64, invoice 
 		Noforwards:  opt.NoForwards,
 		Peer:        peer,
 		ReplyTo:     replyTo,
-		Media:       invoice,
+		Media:       invoiceForWire(invoice),
 		RandomID:    c.RandomID(),
 		Message:     caption,
 		ReplyMarkup: opt.ReplyMarkup,
@@ -67,11 +85,26 @@ func (c *PaymentMethods) SendInvoice(ctx context.Context, chatID int64, invoice 
 	return extractSingleMessage(result, c)
 }
 
+// invoiceForWire returns invoice as it goes on the wire. provider_data is a
+// mandatory field of inputMediaInvoice with no flag bit to omit it, so a nil
+// ProviderData cannot be encoded; it defaults to the empty JSON object, which
+// is all a Telegram Stars invoice needs. The caller's invoice is left as is.
+func invoiceForWire(invoice *tg.InputMediaInvoice) *tg.InputMediaInvoice {
+	if invoice == nil || invoice.ProviderData != nil {
+		return invoice
+	}
+	wire := *invoice
+	wire.ProviderData = &tg.DataJSON{Data: "{}"}
+	return &wire
+}
+
+// CreateInvoiceLink exports an invoice to a payment link. It applies the same
+// nil ProviderData default as [SendInvoice].
 func (c *PaymentMethods) CreateInvoiceLink(ctx context.Context, invoice *tg.InputMediaInvoice) (string, error) {
 	c.Log.Debug("CreateInvoiceLink")
 	rpc := c.Raw()
 	result, err := rpc.PaymentsExportInvoice(ctx, &tg.PaymentsExportInvoiceRequest{
-		InvoiceMedia: invoice,
+		InvoiceMedia: invoiceForWire(invoice),
 	})
 	if err != nil {
 		return "", err
