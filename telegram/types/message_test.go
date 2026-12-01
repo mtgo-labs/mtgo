@@ -83,6 +83,53 @@ func TestParseServiceActionHistoryClear(t *testing.T) {
 	}
 }
 
+func TestParseServiceActionSuccessfulPayment(t *testing.T) {
+	svc := parseServiceAction(&tg.MessageActionPaymentSentMe{})
+	if svc.Type != ServiceActionSuccessfulPayment {
+		t.Errorf("type = %d, want ServiceActionSuccessfulPayment", svc.Type)
+	}
+}
+
+// Regression test for #126: messageActionPaymentSentMe must surface as a typed
+// service action and fill Message.SuccessfulPayment instead of arriving as
+// ServiceActionUnknown with no payment details.
+func TestParseMessageSuccessfulPayment(t *testing.T) {
+	raw := &tg.MessageService{
+		ID:     100,
+		Date:   1700000000,
+		FromID: &tg.PeerUser{UserID: 7},
+		PeerID: &tg.PeerUser{UserID: 7},
+		Action: &tg.MessageActionPaymentSentMe{
+			Currency:    "XTR",
+			TotalAmount: 250,
+			Payload:     []byte("order-42"),
+			Charge:      &tg.PaymentCharge{ID: "charge_1", ProviderChargeID: "prov_1"},
+		},
+	}
+	pm := NewPeerMapFromClasses([]tg.UserClass{&tg.User{ID: 7, FirstName: "Ada"}}, nil)
+
+	message := ParseMessage(raw, pm)
+	if message == nil {
+		t.Fatal("ParseMessage returned nil")
+	}
+	if message.Service == nil || message.Service.Type != ServiceActionSuccessfulPayment {
+		t.Fatalf("Service = %+v, want Type ServiceActionSuccessfulPayment", message.Service)
+	}
+	pay := message.SuccessfulPayment
+	if pay == nil {
+		t.Fatal("SuccessfulPayment = nil, want populated from messageActionPaymentSentMe")
+	}
+	if pay.Currency != "XTR" || pay.TotalAmount != 250 || string(pay.Payload) != "order-42" {
+		t.Errorf("SuccessfulPayment = %+v, want 250 XTR with payload order-42", pay)
+	}
+	if pay.ChargeID != "charge_1" || pay.ProviderPaymentChargeID != "prov_1" {
+		t.Errorf("charge = %q/%q, want charge_1/prov_1", pay.ChargeID, pay.ProviderPaymentChargeID)
+	}
+	if pay.OrderInfo != nil || pay.IsRecurring || pay.IsFirstRecurring || !pay.SubscriptionExpirationDate.IsZero() {
+		t.Errorf("Stars payment has no optional fields, got %+v", pay)
+	}
+}
+
 func TestParseMessageMetadata(t *testing.T) {
 	raw := &tg.Message{
 		Out:                    true,
