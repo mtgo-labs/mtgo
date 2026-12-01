@@ -945,6 +945,9 @@ func (s *Session) Send(ctx context.Context, msgID int64, seqNo uint32, body tg.T
 	if b != nil && RoutePriority(body) == PriorityLow {
 		handle, err := b.Submit(ctx, msgID, seqNo, body, PriorityLow, timeout)
 		if err != nil {
+			if errors.Is(err, ErrEncodeQuery) {
+				return nil, err
+			}
 			return nil, fmt.Errorf("session: send (batched): %w", err)
 		}
 		return s.waitResponse(ctx, handle, msgID, timeout)
@@ -963,7 +966,7 @@ func (s *Session) Send(ctx context.Context, msgID int64, seqNo uint32, body tg.T
 
 	encrypted, err := crypto.Pack(message, salt, s.sessionIDBytes(), authKey, authKeyID)
 	if err != nil {
-		return nil, fmt.Errorf("session: pack message: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrEncodeQuery, err)
 	}
 
 	handle, err := s.packAndWrite(ctx, msgID, encrypted, false, timeout)
@@ -1242,13 +1245,14 @@ func (s *Session) SendRaw(ctx context.Context, msgID int64, seqNo uint32, bodyBy
 
 // InvokeRaw sends a TLObject query and returns the matching rpc_result's raw
 // result:Object payload bytes without gzip unpacking or TL decoding. It retries
-// the request up to retries times with the given per-attempt timeout.
+// the request up to retries times with the given per-attempt timeout; a query
+// that cannot be serialized fails first, as [ErrEncodeQuery].
 func (s *Session) InvokeRaw(ctx context.Context, query tg.TLObject, retries int, timeout time.Duration) ([]byte, error) {
 	buf := encodeBufPool.Get().(*bytes.Buffer)
 	buf.Reset()
 	if err := query.Encode(buf); err != nil {
 		encodeBufPool.Put(buf)
-		return nil, fmt.Errorf("encode query: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrEncodeQuery, err)
 	}
 	bodyBytes := make([]byte, buf.Len())
 	copy(bodyBytes, buf.Bytes())
@@ -1356,6 +1360,8 @@ func checkRawRPCErrorDepth(data []byte, depth int) error {
 // Invoke sends an RPC query and decodes the response into a TLObject.
 // It retries the request up to retries times with the given per-attempt
 // timeout. Returns the decoded response object or the last error encountered.
+// A query that cannot be serialized is returned at once, wrapped in
+// [ErrEncodeQuery]: nothing was sent, and another attempt cannot succeed.
 func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, timeout time.Duration) (tg.TLObject, error) {
 	methodName := typeName(query)
 	boundQuery, messageIDBound := query.(messageIDBoundQuery)
@@ -1396,6 +1402,9 @@ func (s *Session) Invoke(ctx context.Context, query tg.TLObject, retries int, ti
 		if err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
+			}
+			if errors.Is(err, ErrEncodeQuery) {
+				return nil, err
 			}
 			lastErr = fmt.Errorf("send: %w", err)
 			var deliveryErr *DeliveryError

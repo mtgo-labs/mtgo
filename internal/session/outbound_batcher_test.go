@@ -111,6 +111,38 @@ func TestSessionSendLowPriorityUsesBatcher(t *testing.T) {
 	}
 }
 
+// Issue #127: a low-priority query that cannot be encoded is rejected before
+// the batcher queues it, and Invoke returns ErrEncodeQuery at once — the
+// caller never waits for the coalescing window or spends a retry on it.
+func TestBatcher_EncodeFailureIsNotRetried(t *testing.T) {
+	s, mt, cleanup := newBatcherTestSession(t)
+	defer cleanup()
+
+	s.EnableOutboundBatching(1<<20, 5*time.Second)
+	defer s.CloseOutboundBatching()
+
+	// upload.getFileHashes needs a location; nil never encodes.
+	_, err := s.Invoke(context.Background(), &tg.UploadGetFileHashesRequest{}, 3, time.Second)
+	if !errors.Is(err, ErrEncodeQuery) || !errors.Is(err, tg.ErrNilTLObject) {
+		t.Fatalf("Invoke() error = %v, want ErrEncodeQuery wrapping tg.ErrNilTLObject", err)
+	}
+	// Each attempt advances the content-related sequence number once.
+	if got, want := s.msgFactory.AllocateSeqNo(false), int32(2); got != want {
+		t.Errorf("seq_no after Invoke() = %d, want %d: more than one attempt", got, want)
+	}
+	select {
+	case <-mt.sendCh:
+		t.Fatal("Invoke() wrote an unencodable query to the transport")
+	default:
+	}
+	if snap := s.BatcherSnapshot(); snap.MessagesPacked != 0 {
+		t.Errorf("unencodable query entered the batcher: %+v", snap)
+	}
+	if n := s.pending.Count(); n != 0 {
+		t.Errorf("pending.Count() = %d, want 0: the rejected handle leaked", n)
+	}
+}
+
 // FR-009: a lone RPC must not wait for the coalescing window. The window is
 // set far longer than any acceptable wait, so a flush that waited for it
 // would fail the deadline below.
