@@ -835,16 +835,18 @@ var VideoChatMembersInvited Filter = func(ctx *Context) bool {
 	return ctx.Message != nil && ctx.Message.VideoChatMembersInvited != nil
 }
 
-// SuccessfulPayment matches messages confirming a completed payment.
-// Contains the transaction details in the invoice media.
+// SuccessfulPayment matches service messages confirming that a user paid an
+// invoice sent by this account. The transaction details are available in
+// Message.SuccessfulPayment.
 //
 // Example:
 //
 //	client.OnMessage(func(ctx *telegram.Context) {
-//	    log.Print("payment confirmed")
+//		pay := ctx.Message.SuccessfulPayment
+//		log.Printf("payment confirmed: %d %s", pay.TotalAmount, pay.Currency)
 //	}, telegram.SuccessfulPayment)
 var SuccessfulPayment Filter = func(ctx *Context) bool {
-	return mediaTypeIs(ctx, types.MessageMediaTypeInvoice)
+	return ctx.Message != nil && ctx.Message.SuccessfulPayment != nil
 }
 
 // ReplyKeyboard matches messages that carry a reply keyboard markup.

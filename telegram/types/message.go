@@ -428,6 +428,9 @@ const (
 	// ServiceActionRequestedPeer indicates the user shared a chat/user via
 	// a keyboardButtonRequestPeer button.
 	ServiceActionRequestedPeer
+	// ServiceActionSuccessfulPayment indicates a user paid an invoice sent by
+	// this account. Details are in Message.SuccessfulPayment.
+	ServiceActionSuccessfulPayment
 	// ServiceActionUnknown represents an unrecognized service action.
 	ServiceActionUnknown
 )
@@ -870,6 +873,8 @@ func (m *Message) setDirectServiceFields(raw tg.MessageActionClass, pm *PeerMap)
 		m.ChecklistTasksAdded = &ChecklistTasksAdded{
 			Tasks: checklistTasksFromTodoItems(action.List),
 		}
+	case *tg.MessageActionPaymentSentMe:
+		m.SuccessfulPayment = ParseSuccessfulPayment(action)
 	case *tg.MessageActionPaymentRefunded:
 		m.RefundedPayment = &RefundedPayment{
 			Currency:    action.Currency,
@@ -1042,6 +1047,8 @@ func parseServiceAction(raw tg.MessageActionClass) *ServiceMessage {
 		return &ServiceMessage{Type: ServiceActionGiftPremium}
 	case *tg.MessageActionBoostApply:
 		return &ServiceMessage{Type: ServiceActionBoostApply}
+	case *tg.MessageActionPaymentSentMe:
+		return &ServiceMessage{Type: ServiceActionSuccessfulPayment}
 	case *tg.MessageActionRequestedPeer:
 		return &ServiceMessage{
 			Type:           ServiceActionRequestedPeer,

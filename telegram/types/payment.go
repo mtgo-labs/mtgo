@@ -141,9 +141,11 @@ func ParseSuccessfulPayment(raw *tg.MessageActionPaymentSentMe) *SuccessfulPayme
 		return nil
 	}
 	out := &SuccessfulPayment{
-		Currency:    raw.Currency,
-		TotalAmount: raw.TotalAmount,
-		Payload:     raw.Payload,
+		Currency:         raw.Currency,
+		TotalAmount:      raw.TotalAmount,
+		Payload:          raw.Payload,
+		IsRecurring:      raw.RecurringUsed,
+		IsFirstRecurring: raw.RecurringInit,
 	}
 	if raw.ShippingOptionID != "" {
 		out.ShippingOptionID = raw.ShippingOptionID
@@ -151,6 +153,12 @@ func ParseSuccessfulPayment(raw *tg.MessageActionPaymentSentMe) *SuccessfulPayme
 	if raw.Charge != nil {
 		out.ChargeID = raw.Charge.ID
 		out.ProviderPaymentChargeID = raw.Charge.ProviderChargeID
+	}
+	if raw.Info != nil {
+		out.OrderInfo = ParseOrderInfo(raw.Info)
+	}
+	if raw.SubscriptionUntilDate != 0 {
+		out.SubscriptionExpirationDate = time.Unix(int64(raw.SubscriptionUntilDate), 0)
 	}
 	return out
 }

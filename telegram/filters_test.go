@@ -15,6 +15,25 @@ func (m fakeMedia) MediaType() types.MessageMediaType { return m.t }
 // mkCtx returns a Context whose Message is set.
 func mkCtx(m *types.Message) *Context { return &Context{Message: m} }
 
+// Regression test for #126: the SuccessfulPayment filter must match the payment
+// confirmation service message, not the invoice media it previously keyed on.
+func TestFilters_SuccessfulPayment(t *testing.T) {
+	paid := mkCtx(&types.Message{
+		SuccessfulPayment: &types.SuccessfulPayment{Currency: "XTR", TotalAmount: 250},
+	})
+	invoice := mkCtx(&types.Message{Media: fakeMedia{t: types.MessageMediaTypeInvoice}})
+
+	if !SuccessfulPayment(paid) {
+		t.Error("SuccessfulPayment did not match a payment confirmation")
+	}
+	if SuccessfulPayment(invoice) {
+		t.Error("SuccessfulPayment matched an invoice message; it must only match payment confirmations")
+	}
+	if SuccessfulPayment(&Context{}) {
+		t.Error("SuccessfulPayment matched a nil message")
+	}
+}
+
 func TestFilters_MessageBoolean(t *testing.T) {
 	cases := []struct {
 		name   string
