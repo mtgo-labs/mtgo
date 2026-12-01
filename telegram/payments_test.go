@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"testing"
@@ -133,5 +134,100 @@ func TestPayMessageVerificationNeeded(t *testing.T) {
 	}
 	if verify.URL != "https://verify.example" {
 		t.Fatalf("url = %q", verify.URL)
+	}
+}
+
+// starsInvoice is a Telegram Stars invoice built the obvious way: priced in
+// XTR with no payment provider and no provider data.
+func starsInvoice() *tg.InputMediaInvoice {
+	return &tg.InputMediaInvoice{
+		Title:       "Pro",
+		Description: "One month of Pro",
+		Invoice: &tg.Invoice{
+			Currency: "XTR",
+			Prices:   []*tg.LabeledPrice{{Label: "Pro", Amount: 25}},
+		},
+		Payload: []byte("pro-1m"),
+	}
+}
+
+// sentInvoice returns the invoice carried by the call the mock recorded last,
+// after checking that the whole request encodes for the wire.
+func sentInvoice(t *testing.T, inv *mockMessagesInvoker) *tg.InputMediaInvoice {
+	t.Helper()
+	call := inv.lastCall()
+	var buf bytes.Buffer
+	if err := call.Encode(&buf); err != nil {
+		t.Fatalf("recorded %T does not encode: %v", call, err)
+	}
+	switch req := call.(type) {
+	case *tg.MessagesSendMediaRequest:
+		media, _ := req.Media.(*tg.InputMediaInvoice)
+		return media
+	case *tg.PaymentsExportInvoiceRequest:
+		media, _ := req.InvoiceMedia.(*tg.InputMediaInvoice)
+		return media
+	}
+	t.Fatalf("recorded call = %T", call)
+	return nil
+}
+
+// Issue #127: provider_data is mandatory in inputMediaInvoice, so a nil
+// ProviderData is sent as the empty JSON object instead of failing inside the
+// encoder.
+func TestSendInvoiceDefaultsNilProviderData(t *testing.T) {
+	c, inv := newClientWithMock(t)
+	c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
+
+	invoice := starsInvoice()
+	msg, err := c.SendInvoice(t.Context(), 10, invoice, "Upgrade to Pro")
+	if err != nil {
+		t.Fatalf("SendInvoice: %v", err)
+	}
+	if msg == nil || msg.ID != 1 {
+		t.Fatalf("msg = %+v", msg)
+	}
+	sent := sentInvoice(t, inv)
+	if sent == nil || sent.ProviderData == nil || sent.ProviderData.Data != "{}" {
+		t.Fatalf("sent provider_data = %#v, want {}", sent)
+	}
+	if sent.Provider != "" {
+		t.Errorf("sent provider = %q, want empty for Stars", sent.Provider)
+	}
+	if invoice.ProviderData != nil {
+		t.Error("SendInvoice mutated the caller's invoice")
+	}
+}
+
+func TestSendInvoiceKeepsProviderData(t *testing.T) {
+	c, inv := newClientWithMock(t)
+	c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
+
+	invoice := starsInvoice()
+	invoice.Provider = "tok_live"
+	invoice.ProviderData = &tg.DataJSON{Data: `{"order":"42"}`}
+	if _, err := c.SendInvoice(t.Context(), 10, invoice, ""); err != nil {
+		t.Fatalf("SendInvoice: %v", err)
+	}
+	sent := sentInvoice(t, inv)
+	if sent == nil || sent.Provider != "tok_live" || sent.ProviderData != invoice.ProviderData {
+		t.Fatalf("sent invoice = %#v, want the provider and provider_data the caller set", sent)
+	}
+}
+
+func TestCreateInvoiceLinkDefaultsNilProviderData(t *testing.T) {
+	c, inv := newClientWithMock(t)
+	inv.setResult(tg.PaymentsExportInvoiceTypeID, &tg.PaymentsExportedInvoice{URL: "https://t.me/$example"})
+
+	link, err := c.CreateInvoiceLink(t.Context(), starsInvoice())
+	if err != nil {
+		t.Fatalf("CreateInvoiceLink: %v", err)
+	}
+	if link != "https://t.me/$example" {
+		t.Fatalf("link = %q", link)
+	}
+	sent := sentInvoice(t, inv)
+	if sent == nil || sent.ProviderData == nil || sent.ProviderData.Data != "{}" {
+		t.Fatalf("sent provider_data = %#v, want {}", sent)
 	}
 }

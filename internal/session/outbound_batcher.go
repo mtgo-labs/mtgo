@@ -86,7 +86,7 @@ func (b *OutboundBatcher) Submit(ctx context.Context, msgID int64, seqNo uint32,
 	bodyRaw, err := encodeBuf(body)
 	if err != nil {
 		b.session.pending.Cancel(msgID)
-		return nil, fmt.Errorf("session: encode batched message: %w", err)
+		return nil, fmt.Errorf("%w: %w", ErrEncodeQuery, err)
 	}
 	handle.StoreResendMessage(seqNo, bodyRaw)
 

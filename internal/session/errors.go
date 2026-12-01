@@ -84,6 +84,14 @@ var (
 	// ErrRPCDropped indicates the pending RPC was dropped by the client via
 	// rpc_drop_answer. The original caller receives this error.
 	ErrRPCDropped = errors.New("session: rpc dropped by client")
+
+	// ErrEncodeQuery is returned when a query cannot be serialized locally,
+	// before anything is written to the transport. The same query fails the
+	// same way on every attempt, so Invoke returns it at once instead of
+	// retrying; fix the request rather than resending it. The cause is
+	// wrapped and names the offending field, for example
+	// "encode field provider_data: tg: cannot encode nil TLObject".
+	ErrEncodeQuery = errors.New("session: encode query")
 )
 
 // DeliveryState describes what is known about an RPC when its connection dies.

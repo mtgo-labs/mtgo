@@ -1185,6 +1185,56 @@ func TestSessionInvokeRawZeroRetriesDoesNotSend(t *testing.T) {
 	close(s.done)
 }
 
+// Issue #127: a query that cannot be encoded fails the same way on every
+// attempt, so Invoke returns it at once instead of spending its retries.
+func TestSessionInvokeEncodeFailureIsNotRetried(t *testing.T) {
+	s := newSessionWithAuthKey(t)
+	mt := newMockTransport()
+	s.SetTransport(mt)
+	s.done = make(chan struct{})
+	defer close(s.done)
+	s.sm.forceSetState(StateActive)
+
+	// provider_data is mandatory in inputMediaInvoice, so this never encodes.
+	_, err := s.Invoke(context.Background(), &tg.MessagesSendMediaRequest{
+		Media: &tg.InputMediaInvoice{},
+	}, 3, time.Second)
+	if !errors.Is(err, ErrEncodeQuery) || !errors.Is(err, tg.ErrNilTLObject) {
+		t.Fatalf("Invoke() error = %v, want ErrEncodeQuery wrapping tg.ErrNilTLObject", err)
+	}
+	// Each attempt advances the content-related sequence number once.
+	if got, want := s.msgFactory.AllocateSeqNo(false), int32(2); got != want {
+		t.Errorf("seq_no after Invoke() = %d, want %d: more than one attempt", got, want)
+	}
+	select {
+	case <-mt.sendCh:
+		t.Fatal("Invoke() wrote an unencodable query to the transport")
+	default:
+	}
+}
+
+func TestSessionInvokeRawEncodeFailureIsNotRetried(t *testing.T) {
+	s := newSessionWithAuthKey(t)
+	mt := newMockTransport()
+	s.SetTransport(mt)
+	s.done = make(chan struct{})
+	defer close(s.done)
+	s.sm.forceSetState(StateActive)
+
+	_, err := s.InvokeRaw(context.Background(), &tg.UploadGetFileHashesRequest{}, 3, time.Second)
+	if !errors.Is(err, ErrEncodeQuery) || !errors.Is(err, tg.ErrNilTLObject) {
+		t.Fatalf("InvokeRaw() error = %v, want ErrEncodeQuery wrapping tg.ErrNilTLObject", err)
+	}
+	if got, want := s.msgFactory.AllocateSeqNo(false), int32(0); got != want {
+		t.Errorf("seq_no after InvokeRaw() = %d, want %d: an attempt was made", got, want)
+	}
+	select {
+	case <-mt.sendCh:
+		t.Fatal("InvokeRaw() wrote an unencodable query to the transport")
+	default:
+	}
+}
+
 func TestSessionInvokeRawRetriesShortRPCResult(t *testing.T) {
 	s := newSessionWithAuthKey(t)
 	mt := newMockTransport()
