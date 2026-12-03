@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mtgo-labs/mtgo/internal/session"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
@@ -294,11 +293,11 @@ func (c *Client) createUploadSession(ctx context.Context) (*dcSessionEntry, erro
 		return nil, errors.New("upload pool: main session has no auth key")
 	}
 	serverSalt := mainSess.ServerSalt()
-	dc := session.DataCenter{
-		ID:       homeDC,
-		TestMode: c.config().TestMode,
-		IPv6:     c.config().IPv6,
-	}.TransferDataCenter()
+	baseDC, err := c.resolveDataCenter(homeDC)
+	if err != nil {
+		return nil, fmt.Errorf("upload pool: %w", err)
+	}
+	dc := baseDC.TransferDataCenter()
 
 	// Dial the home DC's media-only endpoint when available: bulk transfers
 	// on the main API endpoint get throttled and culled by the frontends

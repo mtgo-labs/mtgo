@@ -820,17 +820,15 @@ func (c *Client) createDCSession(
 	mainSess *session.Session,
 	creation *dcSessionCreation,
 ) (*dcSessionEntry, error) {
-	base := session.DataCenter{
-		ID:       dcID,
-		TestMode: c.config().TestMode,
-		IPv6:     c.config().IPv6,
+	base, err := c.resolveDataCenter(dcID)
+	if err != nil {
+		return nil, fmt.Errorf("download: %w", err)
 	}
 	candidates := c.dcTransferCandidates(dcID, base)
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("download: %w: %d", ErrUnknownDC, dcID)
 	}
 
-	var err error
 	for i, dc := range candidates {
 		var entry *dcSessionEntry
 		entry, err = c.createDCSessionEndpoint(ctx, dc, dcID, generation, mainSess, creation)
