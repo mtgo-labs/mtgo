@@ -330,6 +330,11 @@ func NewClient(apiID int32, apiHash string, cfg *Config) (*Client, error) {
 		dialer = newProxyDialer(c.Proxy, dialer)
 	}
 
+	poolDC := 2
+	if c.DC > 0 {
+		poolDC = c.DC
+	}
+
 	client := &Client{
 		cfg:               c,
 		state:             newConnectionState(),
@@ -339,7 +344,7 @@ func NewClient(apiID int32, apiHash string, cfg *Config) (*Client, error) {
 		handlerDispatcher: NewHandlerDispatcher(),
 		connChanged:       make(chan struct{}),
 		dcSessions:        newDCSessions(),
-		dcOptionPool:      session.NewDCOptionPool(2, c.EndpointCoolDown),
+		dcOptionPool:      session.NewDCOptionPool(poolDC, c.EndpointCoolDown),
 		connPool:          session.NewConnectionPool(c.ConnPoolTTL),
 		connMetrics:       newConnectionMetrics(c.Telemetry),
 		Log:               logger,
@@ -604,6 +609,9 @@ func (c *Config) mergeConfig(src *Config) {
 	}
 	if src.DC != 0 {
 		c.DC = src.DC
+	}
+	if src.OverrideDC {
+		c.OverrideDC = true
 	}
 	if src.ServerAddr != "" {
 		c.ServerAddr = src.ServerAddr
@@ -1282,10 +1290,61 @@ func (c *Client) Idle() {
 	<-stopCh
 }
 
+// hasOverrideDC reports whether Client Config explicitly specifies an
+// authoritative DC ID that must bypass any DC persisted in Storage.
+func (c Config) hasOverrideDC() bool {
+	return c.OverrideDC && c.DC > 0
+}
+
+// resolveDataCenter constructs the DataCenter target for dcID, applying any
+// configured ServerAddr override so callers across initial connect, reconnect,
+// HTTP, upload pool, and auxiliary DC paths resolve endpoints uniformly.
+func (c *Client) resolveDataCenter(dcID int) (session.DataCenter, error) {
+	if dcID <= 0 {
+		return session.DataCenter{}, fmt.Errorf("%w: %d", ErrUnknownDC, dcID)
+	}
+	cfg := c.config()
+	dc := session.DataCenter{
+		ID:       dcID,
+		TestMode: cfg.TestMode,
+		IPv6:     cfg.IPv6,
+	}
+	if cfg.ServerAddr != "" {
+		if host, portStr, err := net.SplitHostPort(cfg.ServerAddr); err == nil && host != "" {
+			if port, err := strconv.Atoi(portStr); err == nil && port > 0 && port <= 65535 {
+				dc.IPAddress = host
+				dc.PortValue = port
+				if ip := net.ParseIP(host); ip != nil {
+					dc.IPv6 = ip.To4() == nil
+				}
+			}
+		}
+		if dc.IPAddress == "" {
+			dc.IPAddress = cfg.ServerAddr
+		}
+	}
+	if dc.Address() == "" {
+		return session.DataCenter{}, fmt.Errorf("%w: %d", ErrUnknownDC, dc.ID)
+	}
+	return dc, nil
+}
+
 func (c *Client) initialDCID(st storage.Storage) (int, error) {
-	configuredDC := c.config().DC
+	cfg := c.config()
+	if cfg.OverrideDC {
+		if cfg.DC < 0 {
+			return 0, fmt.Errorf("%w: %d", ErrUnknownDC, cfg.DC)
+		}
+		if cfg.DC > 0 {
+			return cfg.DC, nil
+		}
+	}
+	configuredDC := cfg.DC
+	if configuredDC < 0 {
+		return 0, fmt.Errorf("%w: %d", ErrUnknownDC, configuredDC)
+	}
 	if st == nil {
-		if configuredDC != 0 {
+		if configuredDC > 0 {
 			return configuredDC, nil
 		}
 		return 2, nil
@@ -1301,18 +1360,18 @@ func (c *Client) initialDCID(st storage.Storage) (int, error) {
 		if len(authKey) != 0 {
 			return 0, dcErr
 		}
-		if configuredDC != 0 {
+		if configuredDC > 0 {
 			return configuredDC, nil
 		}
 		return 2, nil
 	}
 	if configuredDC == 0 {
-		if storedDC != 0 {
+		if storedDC > 0 {
 			return storedDC, nil
 		}
 		return 2, nil
 	}
-	if storedDC != 0 && storedDC != configuredDC && !c.migratingDC.Load() {
+	if storedDC > 0 && storedDC != configuredDC && !c.migratingDC.Load() {
 		authKey, err := st.AuthKey()
 		if err != nil {
 			return 0, fmt.Errorf("read auth key for dc_id validation: %w", err)
@@ -1555,7 +1614,15 @@ func (c *Client) connectTransportLocked(timeout time.Duration) (retErr error) {
 // returns the storage, whether a DC migration is in progress, and any error.
 func (c *Client) initStorage() (st storage.Storage, migratingDC bool, retErr error) {
 	c.mu.Lock()
-	dcID, err := c.initialDCID(c.testStorage)
+	knownStorage := c.testStorage
+	if knownStorage == nil {
+		if c.storage != nil {
+			knownStorage = c.storage
+		} else {
+			knownStorage = c.config().Storage
+		}
+	}
+	dcID, err := c.initialDCID(knownStorage)
 	if err != nil {
 		c.mu.Unlock()
 		return nil, false, err
@@ -1618,7 +1685,7 @@ func (c *Client) importSessionString(st storage.Storage) error {
 	if err != nil {
 		return fmt.Errorf("telegram: decode session string: %w", err)
 	}
-	if src.DCID > 0 {
+	if src.DCID > 0 && !c.config().hasOverrideDC() {
 		if err := st.SetDCID(src.DCID); err != nil {
 			return fmt.Errorf("telegram: import session dc_id: %w", err)
 		}
@@ -1670,20 +1737,18 @@ func (c *Client) initSession(st storage.Storage, testSession *session.Session) (
 	if err != nil {
 		return nil, err
 	}
-	dc := session.DataCenter{
-		ID:       dcID,
-		TestMode: c.config().TestMode,
-		IPv6:     c.config().IPv6,
-	}
-	if dc.Address() == "" {
-		return nil, fmt.Errorf("%w: %d", ErrUnknownDC, dc.ID)
+	dc, err := c.resolveDataCenter(dcID)
+	if err != nil {
+		return nil, err
 	}
 	sess, err := c.newSession(dc, st)
 	if err != nil {
 		return nil, fmt.Errorf("create session: %w", err)
 	}
-	if err := st.SetDCID(dcID); err != nil {
-		return nil, fmt.Errorf("save dc_id: %w", err)
+	if !c.config().hasOverrideDC() {
+		if err := st.SetDCID(dcID); err != nil {
+			return nil, fmt.Errorf("save dc_id: %w", err)
+		}
 	}
 	configureSessionDispatch(sess, c)
 	return sess, nil
@@ -1708,7 +1773,7 @@ func (c *Client) dialTransportContext(
 		return nil, err
 	}
 	c.dcOptionPool.AddOption(dc)
-	if dc.Address() != "" {
+	if c.config().ServerAddr == "" && dc.Address() != "" {
 		c.dcOptionPool.AddOption(session.DataCenter{ID: dc.ID, TestMode: dc.TestMode, IPv6: !dc.IPv6})
 	}
 	if cfg := c.config(); cfg.HTTPTransport != nil {
@@ -1794,7 +1859,7 @@ func (c *Client) dialTransportContext(
 		return c.dialRacedTCPTransportContext(ctx, dc, timeout)
 	}
 
-	addr := fmt.Sprintf("%s:%d", dc.Address(), dc.Port())
+	addr := net.JoinHostPort(dc.Address(), strconv.Itoa(dc.Port()))
 	if c.config().ServerAddr != "" {
 		addr = c.config().ServerAddr
 	}
@@ -1842,6 +1907,20 @@ func (c *Client) dialTransportContext(
 
 func (c *Client) newHTTPTransport(dc session.DataCenter, timeout time.Duration, cfg *HTTPTransportConfig, dialer transport.Dialer) (*sessionTransport, error) {
 	urls := append([]string(nil), cfg.URLs...)
+	if len(urls) == 0 && c.config().ServerAddr != "" {
+		scheme := "http"
+		port := 80
+		if cfg.TLS {
+			scheme = "https"
+			port = 443
+		}
+		serverAddr := c.config().ServerAddr
+		if host, portStr, err := net.SplitHostPort(serverAddr); err == nil && host != "" && portStr != "" {
+			urls = append(urls, scheme+"://"+net.JoinHostPort(host, portStr)+"/api")
+		} else {
+			urls = append(urls, scheme+"://"+net.JoinHostPort(serverAddr, strconv.Itoa(port))+"/api")
+		}
+	}
 	if len(urls) == 0 {
 		candidates, err := c.dcOptionPool.CandidatesForDC(dc.ID, 0)
 		if err != nil || len(candidates) == 0 {
@@ -2130,6 +2209,9 @@ func (c *Client) performDHExchange(sess *session.Session, st storage.Storage, dc
 	c.mainAuthKeyOrigin.Store(authKeyOriginFresh)
 	sess.SetServerSalt(result.ServerSalt)
 	sess.SetServerTime(time.Unix(int64(result.ServerTime), 0))
+	if err := st.SetDCID(dc.ID); err != nil {
+		return fmt.Errorf("save dc_id: %w", err)
+	}
 	if err := st.SetAuthKey(result.AuthKey); err != nil {
 		return fmt.Errorf("save auth key: %w", err)
 	}
@@ -2667,6 +2749,11 @@ func (c *Client) refreshDCOptionsRPC(ctx context.Context, rpc *tg.RPCClient) err
 		c.connMetrics.recordDCConfigRefresh(err)
 		c.Log.Warnf("help.getConfig: %v (continuing with existing DC options)", err)
 		return err
+	}
+
+	if c.config().ServerAddr != "" {
+		c.connMetrics.recordDCConfigRefresh(nil)
+		return nil
 	}
 
 	dcID, err := c.initialDCID(c.storage)
@@ -3827,10 +3914,20 @@ func (c *Client) GetSession(ctx context.Context, dcID int, isMedia bool, isCDN b
 	mainStorage := c.storage
 	mainSess := c.session
 	c.mu.RUnlock()
-	if mainStorage != nil && !isCDN {
-		storedDC, err := mainStorage.DCID()
-		if err == nil && storedDC == dcID && mainSess != nil {
-			return mainSess, nil
+	if mainSess != nil && !isCDN {
+		if mainDC := mainSess.DC().ID; mainDC != 0 {
+			if mainDC == dcID {
+				return mainSess, nil
+			}
+		} else if cfg := c.config(); cfg.hasOverrideDC() {
+			if cfg.DC == dcID {
+				return mainSess, nil
+			}
+		} else if mainStorage != nil {
+			storedDC, err := mainStorage.DCID()
+			if err == nil && storedDC == dcID {
+				return mainSess, nil
+			}
 		}
 	}
 
@@ -3851,11 +3948,31 @@ func (c *Client) GetSession(ctx context.Context, dcID int, isMedia bool, isCDN b
 		return nil, err
 	}
 
-	addr := ResolveDCAddress(dcID, c.config().TestMode)
-	if addr == "" {
-		return nil, fmt.Errorf("%w: %d", ErrUnknownDC, dcID)
+	var (
+		addr string
+		port int
+		dc   session.DataCenter
+	)
+	if c.config().ServerAddr != "" {
+		var resolveErr error
+		dc, resolveErr = c.resolveDataCenter(dcID)
+		if resolveErr != nil {
+			return nil, resolveErr
+		}
+		addr = dc.Address()
+		port = dc.Port()
+	} else {
+		addr = ResolveDCAddress(dcID, c.config().TestMode)
+		if addr == "" {
+			return nil, fmt.Errorf("%w: %d", ErrUnknownDC, dcID)
+		}
+		port = DefaultDCPort(c.config().TestMode)
+		dc = session.DataCenter{
+			ID:       dcID,
+			TestMode: c.config().TestMode,
+			IPv6:     c.config().IPv6,
+		}
 	}
-	port := DefaultDCPort(c.config().TestMode)
 
 	var sess *session.Session
 	var err error
@@ -3863,11 +3980,6 @@ func (c *Client) GetSession(ctx context.Context, dcID int, isMedia bool, isCDN b
 	if testFactory != nil {
 		sess, err = testFactory(ctx, dcID, addr, port, nil)
 	} else {
-		dc := session.DataCenter{
-			ID:       dcID,
-			TestMode: c.config().TestMode,
-			IPv6:     c.config().IPv6,
-		}
 		// Never load the main DC's permanent key into an auxiliary session.
 		// Cross-DC authorization must be established independently.
 		st := NewMemoryStorage()
@@ -3924,9 +4036,14 @@ func (c *Client) ExportSessionString() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("telegram: export session api_id: %w", err)
 	}
-	dcID, err := st.DCID()
-	if err != nil {
-		return "", fmt.Errorf("telegram: export session dc_id: %w", err)
+	var dcID int
+	if cfg := c.config(); cfg.hasOverrideDC() {
+		dcID = cfg.DC
+	} else {
+		dcID, err = st.DCID()
+		if err != nil {
+			return "", fmt.Errorf("telegram: export session dc_id: %w", err)
+		}
 	}
 	userID, err := st.UserID()
 	if err != nil {
@@ -3956,6 +4073,12 @@ func (c *Client) ExportSessionString() (string, error) {
 	}
 	if encoded, encodeErr := tgconv.EncodeSession(s); encodeErr == nil {
 		return encoded, nil
+	}
+	if c.config().hasOverrideDC() {
+		if apiID == 0 {
+			return "", fmt.Errorf("telegram: cannot export session: api_id not stored")
+		}
+		return tgconv.EncodePyrogram(s)
 	}
 	return st.ExportSessionString()
 }
@@ -4041,6 +4164,9 @@ func (c *Client) APIHash() string { return c.config().APIHash }
 
 // DC returns the configured preferred data center ID, or zero when automatic.
 func (c *Client) DC() int { return c.config().DC }
+
+// OverrideDC reports whether the configured DC overrides any DC stored in storage.
+func (c *Client) OverrideDC() bool { return c.config().OverrideDC }
 
 // ServerAddr returns the manually configured server address, or empty for auto-resolution.
 func (c *Client) ServerAddr() string { return c.config().ServerAddr }

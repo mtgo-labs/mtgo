@@ -809,13 +809,9 @@ func (c *Client) reconnectOnce() (retErr error) {
 		return err
 	}
 
-	dc := session.DataCenter{
-		ID:       dcID,
-		TestMode: c.config().TestMode,
-		IPv6:     c.config().IPv6,
-	}
-	if dc.Address() == "" {
-		return fmt.Errorf("%w: %d", ErrUnknownDC, dcID)
+	dc, err := c.resolveDataCenter(dcID)
+	if err != nil {
+		return err
 	}
 
 	sess, err := c.newSession(dc, st)

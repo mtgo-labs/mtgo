@@ -142,7 +142,23 @@ type Config struct {
 	APIHash string
 	// DC specifies the datacenter number to connect to initially. When zero,
 	// the client resolves the nearest DC automatically during authorization.
+	// When Storage already holds an auth key bound to a different DC, the
+	// client fails closed unless OverrideDC is true.
 	DC int
+	// OverrideDC makes the DC configured in Client Config authoritative over
+	// any DC ID persisted in Storage or embedded in SessionString.
+	//
+	// When OverrideDC is true and DC > 0, DC takes strict precedence across
+	// DC resolution, session initialization, reconnects, DC option refresh,
+	// session lookup, and session export: Storage's DC ID is completely
+	// bypassed and ignored rather than merged, fallen back to, or rejected
+	// on mismatch or read error.
+	//
+	// When OverrideDC is false (the default), a non-zero DC still fails closed
+	// if Storage already holds an auth key bound to a different DC ID. When
+	// OverrideDC is true and DC is zero, no DC override is active and the
+	// client falls back to Storage's DC ID and then the default DC (2).
+	OverrideDC bool
 	// SessionName is a unique label identifying this session. It is stored
 	// via Storage.SetSessionID and used by backends to scope queries.
 	// When InMemory is true and Storage is nil, the name is only kept
@@ -442,8 +458,9 @@ type Config struct {
 	// Has no effect unless WebSocket is true.
 	WSDialer func(ctx context.Context, addr string) (net.Conn, error)
 	// ServerAddr is an optional override for the DC address to connect to.
-	// When set, the client dials this address directly instead of resolving
-	// the DC address from the built-in datacenter map. Format: "host:port".
+	// When set, the client treats this endpoint as authoritative instead of
+	// resolving addresses from the built-in datacenter map, Storage, or
+	// server-returned help.getConfig options. Format: "host:port".
 	//
 	// Example:
 	//

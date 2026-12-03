@@ -18,6 +18,7 @@
 | `ParseMode` | `params.ParseMode` | | Default parse mode |
 | `WorkDir` | `string` | cwd | Session file directory |
 | `DC` | `int` | 0 (auto) | Datacenter number |
+| `OverrideDC` | `bool` | false | Force `DC` over any DC stored in Storage or `SessionString` |
 | `ServerAddr` | `string` | | Override DC address |
 | `LocalAddr` | `string` | | Local bind address |
 | `AutoConnect` | `bool` | false | Lazy connect on first use |
