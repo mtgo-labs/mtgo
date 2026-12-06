@@ -154,3 +154,103 @@ func TestUpdateDedupKeyDistinctChannels(t *testing.T) {
 		t.Error("same pts on different channels produced same key")
 	}
 }
+
+// TestDedupCacheNewMessageKnownByIdentity is the shape of issue #131: the
+// push carries a message with its pts, a difference page returns it bare.
+func TestDedupCacheNewMessageKnownByIdentity(t *testing.T) {
+	msg := &tg.Message{ID: 200, PeerID: &tg.PeerChannel{ChannelID: 10}}
+	push := &tg.UpdateNewChannelMessage{Message: msg, PTS: 5000, PTSCount: 1}
+	recovered := &tg.UpdateNewChannelMessage{Message: msg}
+
+	d := newDedupCache()
+	if !d.checkAndAddNewMessage(push) {
+		t.Fatal("pushed message = false, want true")
+	}
+	if d.checkAndAddNewMessage(recovered) {
+		t.Error("recovered copy of a pushed message = true, want false")
+	}
+
+	// The two can also arrive the other way round.
+	d = newDedupCache()
+	if !d.checkAndAddNewMessage(recovered) {
+		t.Fatal("recovered message = false, want true")
+	}
+	if d.checkAndAddNewMessage(push) {
+		t.Error("pushed copy of a recovered message = true, want false")
+	}
+}
+
+// TestDedupCacheNewMessageKeepsOthersNew checks that only a repeat of one
+// message's arrival is held back.
+func TestDedupCacheNewMessageKeepsOthersNew(t *testing.T) {
+	d := newDedupCache()
+	message := func(id int32, peer tg.PeerClass) *tg.UpdateNewMessage {
+		return &tg.UpdateNewMessage{Message: &tg.Message{ID: id, PeerID: peer}}
+	}
+	user := &tg.PeerUser{UserID: 7}
+	channel := &tg.PeerChannel{ChannelID: 7}
+	if !d.checkAndAddNewMessage(message(1, user)) {
+		t.Fatal("first message = false, want true")
+	}
+	for name, upd := range map[string]*tg.UpdateNewMessage{
+		"next message of the peer": message(2, user),
+		"same ID in a channel":     message(1, channel),
+	} {
+		if !d.checkAndAddNewMessage(upd) {
+			t.Errorf("%s = false, want true", name)
+		}
+	}
+
+	// Each edit is its own event, and edits keep their pts to be told apart.
+	edit := &tg.UpdateEditMessage{Message: message(1, user).Message, PTS: 8, PTSCount: 1}
+	for n := range 2 {
+		if !d.checkAndAddNewMessage(edit) {
+			t.Errorf("edit %d of a known message = false, want true", n+1)
+		}
+	}
+	// A service message is a message's arrival too.
+	service := &tg.UpdateNewChannelMessage{Message: &tg.MessageService{ID: 5, PeerID: channel}}
+	if !d.checkAndAddNewMessage(service) {
+		t.Error("first service message = false, want true")
+	}
+	if d.checkAndAddNewMessage(service) {
+		t.Error("repeat of a service message = true, want false")
+	}
+	// Without a peer a message has no identity.
+	empty := &tg.UpdateNewMessage{Message: &tg.MessageEmpty{ID: 1}}
+	for n := range 2 {
+		if !d.checkAndAddNewMessage(empty) {
+			t.Errorf("message without a peer %d = false, want true", n+1)
+		}
+	}
+	if !d.checkAndAddNewMessage(nil) {
+		t.Error("nil update = false, want true")
+	}
+}
+
+// TestDedupCacheNewMessageRemembersTheLatest checks the bound: once full, the
+// newest message displaces the oldest and nothing else.
+func TestDedupCacheNewMessageRemembersTheLatest(t *testing.T) {
+	d := newDedupCache()
+	message := func(id int32) *tg.UpdateNewChannelMessage {
+		return &tg.UpdateNewChannelMessage{Message: &tg.Message{ID: id, PeerID: &tg.PeerChannel{ChannelID: 10}}}
+	}
+	full := int32(messageDedupCapacity)
+	for id := int32(1); id <= full; id++ {
+		if !d.checkAndAddNewMessage(message(id)) {
+			t.Fatalf("message %d = false, want true", id)
+		}
+	}
+	if !d.checkAndAddNewMessage(message(full + 1)) {
+		t.Fatal("message beyond capacity = false, want true")
+	}
+	if !d.checkAndAddNewMessage(message(1)) {
+		t.Error("oldest message still remembered once the set is full")
+	}
+	if d.checkAndAddNewMessage(message(3)) {
+		t.Error("message 3 forgotten: only the oldest makes room")
+	}
+	if got := len(d.messages); got != messageDedupCapacity {
+		t.Errorf("len(messages) = %d, want %d", got, messageDedupCapacity)
+	}
+}
