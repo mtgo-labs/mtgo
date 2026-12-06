@@ -5,25 +5,43 @@ import (
 	"sync"
 	"time"
 
+	"github.com/mtgo-labs/mtgo/internal/peerid"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
 const (
 	dedupTTL        = 5 * time.Second
 	dedupMaxEntries = 1000
+
+	// messageDedupCapacity is how many dispatched new messages are remembered
+	// by identity.
+	messageDedupCapacity = 4096
 )
 
 // dedupCache prevents the same update from being dispatched twice when it
 // arrives both from an RPC response (e.g. updatesrecovery's
 // dispatchRecovered) and from the server push stream. It is a bounded map of
 // update signatures keyed by pts/qts/channelID values, with a short TTL.
+//
+// New messages are also remembered by identity: a difference page returns
+// them bare, so their rewrapped update carries no pts to match the push by
+// (#131).
 type dedupCache struct {
 	mu   sync.Mutex
 	seen map[int64]time.Time
+
+	messages map[messageKey]struct{}
+	// order lists the remembered messages oldest first, so making room for a
+	// new one is a single eviction instead of a sweep.
+	order []messageKey
+	next  int // order index replaced once order is full
 }
 
 func newDedupCache() *dedupCache {
-	return &dedupCache{seen: make(map[int64]time.Time)}
+	return &dedupCache{
+		seen:     make(map[int64]time.Time),
+		messages: make(map[messageKey]struct{}),
+	}
 }
 
 // checkAndAdd returns true if key is new (should dispatch), false if it was
@@ -52,6 +70,69 @@ func (d *dedupCache) cleanupLocked(now time.Time) {
 			delete(d.seen, k)
 		}
 	}
+}
+
+// messageKey names the arrival of one message in one peer. A peer gives a
+// message ID to one message only, so it identifies a new-message update
+// however the update was carried.
+type messageKey struct {
+	peer int64 // marked peer ID
+	id   int32
+}
+
+// newMessageKey returns the identity of a new-message update. ok is false for
+// every other update, and for a message without a peer (messageEmpty): they
+// stay known by their pts signature alone.
+func newMessageKey(upd tg.UpdateClass) (messageKey, bool) {
+	var msg tg.MessageClass
+	switch v := upd.(type) {
+	case *tg.UpdateNewMessage:
+		msg = v.Message
+	case *tg.UpdateNewChannelMessage:
+		msg = v.Message
+	default:
+		return messageKey{}, false
+	}
+	var (
+		id   int32
+		peer tg.PeerClass
+	)
+	switch m := msg.(type) {
+	case *tg.Message:
+		id, peer = m.ID, m.PeerID
+	case *tg.MessageService:
+		id, peer = m.ID, m.PeerID
+	}
+	marked := peerid.MarkFromPeer(peer)
+	if id <= 0 || marked == 0 {
+		return messageKey{}, false
+	}
+	return messageKey{peer: marked, id: id}, true
+}
+
+// checkAndAddNewMessage is checkAndAdd for a message's arrival. It returns
+// false when that arrival was dispatched earlier and is still remembered;
+// updates that are not a new message are always new. Only new messages can be
+// told apart by identity: two edits of one message are two events.
+func (d *dedupCache) checkAndAddNewMessage(upd tg.UpdateClass) bool {
+	key, ok := newMessageKey(upd)
+	if !ok {
+		return true
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if _, seen := d.messages[key]; seen {
+		return false
+	}
+	if len(d.order) < messageDedupCapacity {
+		d.order = append(d.order, key)
+	} else {
+		delete(d.messages, d.order[d.next])
+		d.order[d.next] = key
+		d.next = (d.next + 1) % len(d.order)
+	}
+	d.messages[key] = struct{}{}
+	return true
 }
 
 // updateDedupKey extracts a dedup signature from a single update. The key

@@ -3474,8 +3474,10 @@ func (c *Client) HandleUpdates(updates tg.UpdatesClass) {
 		upd := c.toUpdate(rawUpd, userMap, chatMap, pm)
 
 		// Dedup: skip updates whose signature was dispatched recently
-		// (e.g. arrived both from an RPC response and the push stream).
-		if !c.dedup.checkAndAdd(updateDedupKey(rawUpd)) {
+		// (e.g. arrived both from an RPC response and the push stream), and
+		// a new message whose arrival was dispatched before: a difference
+		// page returns it bare, without the pts the push carried (#131).
+		if !c.dedup.checkAndAdd(updateDedupKey(rawUpd)) || !c.dedup.checkAndAddNewMessage(rawUpd) {
 			upd.reset()
 			updatePool.Put(upd)
 			continue

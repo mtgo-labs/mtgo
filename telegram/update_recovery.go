@@ -27,25 +27,43 @@ const updateRecoveryBackoffMax = 60 * time.Second
 // waste bandwidth.
 const differencePageLimit = 100
 
+// updateStateFlushDelay is how long an advance made by live tracking waits
+// before it is written to storage. Live tracking runs on the receive
+// goroutine, where a backend write does not belong, so the advance is only
+// queued there and the recovery loop writes it after this delay. It is the
+// most an abrupt exit loses: a restart then asks for the difference from the
+// last written pts, replaying what arrived since.
+const updateStateFlushDelay = 3 * time.Second
+
 // updateRecovery recovers updates missed across gaps, reconnects, and
 // restarts via updates.getDifference / updates.getChannelDifference, backed
 // by the persistent UpdateStateStore. It is the gap-recovery engine the
 // new-session and reconnect hooks feed: every observed update advances the
 // tracked pts/seq/qts state; a jump past the expected value schedules a
 // recovery pass that fetches and dispatches the missing updates through the
-// normal HandleUpdates path (ingest, dedup, handlers).
+// normal HandleUpdates path (ingest, dedup, handlers). The tracked state is
+// written back to storage as it advances, so a restart's difference starts
+// where the previous process stopped (#131).
 type updateRecovery struct {
 	client *Client
 
 	mu       sync.Mutex
 	started  bool
 	hasState bool
+	loaded   bool // loadPersisted ran
 	state    storage.UpdateState
 	channels map[int64]int32 // channel ID → last applied pts
 	pending  map[int64]bool  // channels with a detected gap
 	backoff  time.Duration
+	// What live tracking changed since storage last held it, for the loop to
+	// write.
+	dirtyState    bool
+	dirtyChannels map[int64]bool
+
+	flushDelay time.Duration // updateStateFlushDelay; a field so tests can shorten it
 
 	wake     chan struct{}
+	flush    chan struct{} // live tracking queued a write
 	stop     chan struct{}
 	stopped  chan struct{}
 	stopOnce sync.Once
@@ -53,12 +71,15 @@ type updateRecovery struct {
 
 func newUpdateRecovery(c *Client) *updateRecovery {
 	return &updateRecovery{
-		client:   c,
-		channels: make(map[int64]int32),
-		pending:  make(map[int64]bool),
-		wake:     make(chan struct{}, 1),
-		stop:     make(chan struct{}),
-		stopped:  make(chan struct{}),
+		client:        c,
+		channels:      make(map[int64]int32),
+		pending:       make(map[int64]bool),
+		dirtyChannels: make(map[int64]bool),
+		flushDelay:    updateStateFlushDelay,
+		wake:          make(chan struct{}, 1),
+		flush:         make(chan struct{}, 1),
+		stop:          make(chan struct{}),
+		stopped:       make(chan struct{}),
 	}
 }
 
@@ -92,11 +113,14 @@ func (r *updateRecovery) shutdown() {
 		r.mu.Lock()
 		started := r.started
 		r.mu.Unlock()
-		if !started {
+		if started {
+			<-r.stopped
+		} else {
 			close(r.stopped)
-			return
 		}
-		<-r.stopped
+		// No loop is left to write what live tracking queued: do the last
+		// write here, so the next process resumes from the pts this one did.
+		r.flushTracked()
 	})
 }
 
@@ -110,12 +134,24 @@ func (r *updateRecovery) loop() {
 	defer close(r.stopped)
 	idle := time.NewTicker(updateRecoveryIdle)
 	defer idle.Stop()
+	var due <-chan time.Time // non-nil while a write of tracked state is pending
 	for {
 		select {
 		case <-r.stop:
 			return
 		case <-r.wake:
 		case <-idle.C:
+		case <-r.flush:
+			// One write covers every advance made until it is due, so a
+			// steady stream of updates cannot keep postponing it.
+			if due == nil {
+				due = time.After(r.flushDelay)
+			}
+			continue
+		case <-due:
+			due = nil
+			r.flushTracked()
+			continue
 		}
 		r.pass()
 	}
@@ -164,14 +200,13 @@ func (r *updateRecovery) seedFromServer(st *tg.UpdatesState) {
 		Seq:       st.Seq,
 	}
 	r.hasState = true
-	if us := r.client.UpdateState(); us != nil {
-		cp := r.state
-		_ = us.SaveUpdateState(&cp)
-	}
+	r.markStateDirtyLocked()
 }
 
 // loadPersisted restores the tracked state and channel points at session
-// load. Called before any updates can arrive.
+// load. Called before any updates can arrive, once per engine: postConnect
+// runs again after a DC migration, and a second load would pull values live
+// tracking advanced back to what storage holds.
 func (r *updateRecovery) loadPersisted() {
 	us := r.client.UpdateState()
 	if us == nil {
@@ -180,6 +215,10 @@ func (r *updateRecovery) loadPersisted() {
 	key := r.client.config().SessionName
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.loaded {
+		return
+	}
+	r.loaded = true
 	if st, err := us.LoadUpdateState(key); err == nil && st != nil {
 		r.state = *st
 		r.hasState = true
@@ -467,15 +506,19 @@ func (r *updateRecovery) adoptState(st *tg.UpdatesState) {
 	r.persist()
 }
 
+// applyState takes the date and seq of a short message, or of a difference
+// that reports the client caught up. Like the rest of live tracking it only
+// queues its write: sent from the receive goroutine, a write could land after
+// a newer one of the loop's.
 func (r *updateRecovery) applyState(date, seq int32) {
 	r.mu.Lock()
-	changed := r.state.Date != date || r.state.Seq != seq
+	defer r.mu.Unlock()
+	if r.state.Date == date && r.state.Seq == seq {
+		return
+	}
 	r.state.Date = date
 	r.state.Seq = seq
-	r.mu.Unlock()
-	if changed {
-		r.persist()
-	}
+	r.markStateDirtyLocked()
 }
 
 func (r *updateRecovery) setPTS(pts int32) {
@@ -497,6 +540,8 @@ func (r *updateRecovery) channelPTS(channelID int64) int32 {
 func (r *updateRecovery) setChannelPTS(channelID int64, pts int32) {
 	r.mu.Lock()
 	r.channels[channelID] = pts
+	// The write below covers what live tracking queued for the channel.
+	delete(r.dirtyChannels, channelID)
 	r.mu.Unlock()
 	if us := r.client.UpdateState(); us != nil {
 		_ = us.SaveChannelUpdateState(&storage.ChannelUpdateState{
@@ -511,6 +556,7 @@ func (r *updateRecovery) dropChannel(channelID int64) {
 	r.mu.Lock()
 	delete(r.channels, channelID)
 	delete(r.pending, channelID)
+	delete(r.dirtyChannels, channelID)
 	r.mu.Unlock()
 	if us := r.client.UpdateState(); us != nil {
 		// Backends without a delete API simply leave the row; it is
@@ -524,18 +570,85 @@ func (r *updateRecovery) dropChannel(channelID int64) {
 }
 
 func (r *updateRecovery) persist() {
+	r.mu.Lock()
+	cp := r.state
+	cp.SessionID = r.stateKeyLocked()
+	// The write below covers what live tracking queued.
+	r.dirtyState = false
+	r.mu.Unlock()
 	us := r.client.UpdateState()
 	if us == nil {
 		return
 	}
-	r.mu.Lock()
-	cp := r.state
-	cp.SessionID = r.stateKeyLocked()
-	r.mu.Unlock()
 	_ = us.SaveUpdateState(&cp)
 }
 
 // ---- live tracking ----
+
+// markStateDirtyLocked queues the account state for the loop's next write.
+func (r *updateRecovery) markStateDirtyLocked() {
+	r.dirtyState = true
+	r.signalFlushLocked()
+}
+
+// markChannelDirtyLocked queues a channel's pts for the loop's next write.
+func (r *updateRecovery) markChannelDirtyLocked(channelID int64) {
+	r.dirtyChannels[channelID] = true
+	r.signalFlushLocked()
+}
+
+// signalFlushLocked asks the loop for a write of the queued state. Asks made
+// before the loop gets to them are one.
+func (r *updateRecovery) signalFlushLocked() {
+	select {
+	case r.flush <- struct{}{}:
+	default:
+	}
+}
+
+// flushTracked writes to storage what live tracking changed since the last
+// write: the account state, and the pts of every channel that advanced. The
+// receive goroutine only queues those changes; the snapshot is taken under
+// the lock and written outside it.
+func (r *updateRecovery) flushTracked() {
+	us := r.client.UpdateState()
+	r.mu.Lock()
+	if !r.dirtyState && len(r.dirtyChannels) == 0 {
+		r.mu.Unlock()
+		return
+	}
+	var (
+		state    storage.UpdateState
+		stateDue = r.dirtyState && us != nil
+		channels []storage.ChannelUpdateState
+	)
+	if us != nil {
+		session := r.stateKeyLocked()
+		if stateDue {
+			state = r.state
+			state.SessionID = session
+		}
+		channels = make([]storage.ChannelUpdateState, 0, len(r.dirtyChannels))
+		for id := range r.dirtyChannels {
+			channels = append(channels, storage.ChannelUpdateState{
+				SessionID: session,
+				ChannelID: id,
+				Pts:       r.channels[id],
+			})
+		}
+	}
+	// Nothing is owed beyond this snapshot, whether or not it can be written.
+	r.dirtyState = false
+	clear(r.dirtyChannels)
+	r.mu.Unlock()
+
+	if stateDue {
+		_ = us.SaveUpdateState(&state)
+	}
+	for i := range channels {
+		_ = us.SaveChannelUpdateState(&channels[i])
+	}
+}
 
 // trackAffectedResponses returns an invoker middleware that applies the pts
 // carried by mutation responses (messages.affectedMessages,
@@ -675,10 +788,12 @@ func (r *updateRecovery) trackPTS(pts, count int32) bool {
 	case count <= 0:
 		if pts > r.state.Pts {
 			r.state.Pts = pts
+			r.markStateDirtyLocked()
 		}
 		return false
 	case pts == r.state.Pts+count:
 		r.state.Pts = pts
+		r.markStateDirtyLocked()
 		return false
 	case pts > r.state.Pts+count:
 		return true
@@ -697,6 +812,7 @@ func (r *updateRecovery) trackQTS(qts int32) bool {
 	switch {
 	case qts == r.state.Qts+1:
 		r.state.Qts = qts
+		r.markStateDirtyLocked()
 		return false
 	case qts > r.state.Qts+1:
 		return true
@@ -713,11 +829,17 @@ func (r *updateRecovery) trackSeq(seq, date int32) bool {
 		return false
 	}
 	need := seq > r.state.Seq+1
+	changed := false
 	if date > r.state.Date {
 		r.state.Date = date
+		changed = true
 	}
 	if seq > r.state.Seq {
 		r.state.Seq = seq
+		changed = true
+	}
+	if changed {
+		r.markStateDirtyLocked()
 	}
 	return need
 }
@@ -731,14 +853,17 @@ func (r *updateRecovery) trackChannelPTS(channelID int64, pts, count int32) bool
 	switch {
 	case !tracked:
 		r.channels[channelID] = pts
+		r.markChannelDirtyLocked(channelID)
 		return false
 	case count <= 0:
 		if pts > known {
 			r.channels[channelID] = pts
+			r.markChannelDirtyLocked(channelID)
 		}
 		return false
 	case pts == known+count:
 		r.channels[channelID] = pts
+		r.markChannelDirtyLocked(channelID)
 		return false
 	case pts > known+count:
 		r.pending[channelID] = true
