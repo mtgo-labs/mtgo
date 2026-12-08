@@ -1313,13 +1313,14 @@ func (m *Message) EditCaptionContext(ctx context.Context, caption string, opts .
 	return m.binder.EditMessageCaption(ctx, m.ChatID, m.ID, caption, opt)
 }
 
-// Delete removes this message from the chat.
+// Delete removes this message from the chat for all participants by default.
+// Pass &params.DeleteMessages{Revoke: false} to delete only the local copy.
 // Returns the number of messages deleted. Returns ErrNoBinder if the message was
 // not created by a client.
 //
 // Example:
 //
-//	count, err := msg.Delete(&params.DeleteMessages{Revoke: true})
+//	count, err := msg.Delete()
 //	fmt.Printf("Deleted %d message(s)\n", count)
 func (m *Message) Delete(opts ...*params.DeleteMessages) (int, error) {
 	return m.DeleteContext(context.Background(), opts...)
@@ -1329,8 +1330,7 @@ func (m *Message) DeleteContext(ctx context.Context, opts ...*params.DeleteMessa
 	if m.binder == nil {
 		return 0, ErrNoBinder
 	}
-	opt := params.GetOptDef(&params.DeleteMessages{}, opts...)
-	return m.binder.DeleteMessages(ctx, m.ChatID, []int32{m.ID}, opt)
+	return m.binder.DeleteMessages(ctx, m.ChatID, []int32{m.ID}, opts...)
 }
 
 // React adds one or more emoji reactions to this message.

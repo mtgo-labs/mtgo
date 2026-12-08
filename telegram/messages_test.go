@@ -1336,3 +1336,149 @@ func TestSortEntities(t *testing.T) {
 		t.Fatalf("last offset = %d, want 5", off)
 	}
 }
+
+func TestDeleteMessagesRevokeDefault(t *testing.T) {
+	tests := []struct {
+		name       string
+		opts       []*params.DeleteMessages
+		wantRevoke bool
+	}{
+		{name: "no options defaults to revoke", opts: nil, wantRevoke: true},
+		{name: "nil option defaults to revoke", opts: []*params.DeleteMessages{nil}, wantRevoke: true},
+		{name: "explicit true", opts: []*params.DeleteMessages{{Revoke: true}}, wantRevoke: true},
+		{name: "explicit false", opts: []*params.DeleteMessages{{Revoke: false}}, wantRevoke: false},
+		{name: "non-nil empty struct honors false", opts: []*params.DeleteMessages{{}}, wantRevoke: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, inv := newClientWithMock(t)
+			c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
+			inv.setResult(tg.MessagesDeleteMessagesTypeID, &tg.MessagesAffectedMessages{
+				PTS:      42,
+				PTSCount: 2,
+			})
+
+			ptsCount, err := c.DeleteMessages(context.Background(), 10, []int32{100, 101}, tt.opts...)
+			if err != nil {
+				t.Fatalf("DeleteMessages() error: %v", err)
+			}
+			if ptsCount != 2 {
+				t.Errorf("ptsCount = %d, want 2", ptsCount)
+			}
+			req, ok := inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+			if !ok {
+				t.Fatalf("expected *tg.MessagesDeleteMessagesRequest, got %T", inv.lastCall())
+			}
+			if req.Revoke != tt.wantRevoke {
+				t.Errorf("Revoke = %v, want %v", req.Revoke, tt.wantRevoke)
+			}
+			if len(req.ID) != 2 || req.ID[0] != 100 || req.ID[1] != 101 {
+				t.Errorf("ID = %v, want [100 101]", req.ID)
+			}
+		})
+	}
+}
+
+func TestDeleteWrappersRevokeDefault(t *testing.T) {
+	newSetup := func(t *testing.T) (*Client, *mockMessagesInvoker) {
+		t.Helper()
+		c, inv := newClientWithMock(t)
+		c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
+		inv.setResult(tg.MessagesDeleteMessagesTypeID, &tg.MessagesAffectedMessages{
+			PTS:      10,
+			PTSCount: 1,
+		})
+		return c, inv
+	}
+
+	t.Run("Message.Delete defaults to revoke", func(t *testing.T) {
+		c, inv := newSetup(t)
+		msg := &types.Message{ID: 77, ChatID: 10}
+		msg.SetBinder(c)
+
+		if _, err := msg.Delete(); err != nil {
+			t.Fatalf("msg.Delete() error: %v", err)
+		}
+		req, ok := inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+		if !ok {
+			t.Fatalf("expected *tg.MessagesDeleteMessagesRequest, got %T", inv.lastCall())
+		}
+		if !req.Revoke {
+			t.Error("msg.Delete() sent Revoke=false, want true")
+		}
+		if len(req.ID) != 1 || req.ID[0] != 77 {
+			t.Errorf("ID = %v, want [77]", req.ID)
+		}
+	})
+
+	t.Run("Message.Delete with nil option defaults to revoke", func(t *testing.T) {
+		c, inv := newSetup(t)
+		msg := &types.Message{ID: 78, ChatID: 10}
+		msg.SetBinder(c)
+
+		if _, err := msg.Delete(nil); err != nil {
+			t.Fatalf("msg.Delete(nil) error: %v", err)
+		}
+		req, ok := inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+		if !ok || !req.Revoke {
+			t.Fatalf("msg.Delete(nil) request = %#v, want Revoke=true", inv.lastCall())
+		}
+	})
+
+	t.Run("Message.Delete honors explicit Revoke=false", func(t *testing.T) {
+		c, inv := newSetup(t)
+		msg := &types.Message{ID: 79, ChatID: 10}
+		msg.SetBinder(c)
+
+		if _, err := msg.Delete(&params.DeleteMessages{Revoke: false}); err != nil {
+			t.Fatalf("msg.Delete(Revoke:false) error: %v", err)
+		}
+		req, ok := inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+		if !ok || req.Revoke {
+			t.Fatalf("msg.Delete(Revoke:false) request = %#v, want Revoke=false", inv.lastCall())
+		}
+	})
+
+	t.Run("Context.Delete defaults to revoke and honors false", func(t *testing.T) {
+		c, inv := newSetup(t)
+		ctx := &Context{
+			Ctx:     context.Background(),
+			Client:  c,
+			Message: &types.Message{ID: 80, ChatID: 10},
+		}
+
+		if _, err := ctx.Delete(); err != nil {
+			t.Fatalf("ctx.Delete() error: %v", err)
+		}
+		req, ok := inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+		if !ok || !req.Revoke {
+			t.Fatalf("ctx.Delete() request = %#v, want Revoke=true", inv.lastCall())
+		}
+
+		if _, err := ctx.Delete(&params.DeleteMessages{Revoke: false}); err != nil {
+			t.Fatalf("ctx.Delete(Revoke:false) error: %v", err)
+		}
+		req, ok = inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+		if !ok || req.Revoke {
+			t.Fatalf("ctx.Delete(Revoke:false) request = %#v, want Revoke=false", inv.lastCall())
+		}
+	})
+
+	t.Run("CallbackQuery.Delete defaults to revoke", func(t *testing.T) {
+		c, inv := newSetup(t)
+		cb := &types.CallbackQuery{ChatID: 10, MessageID: 81}
+		cb.SetBinder(c)
+
+		if _, err := cb.Delete(); err != nil {
+			t.Fatalf("cb.Delete() error: %v", err)
+		}
+		req, ok := inv.lastCall().(*tg.MessagesDeleteMessagesRequest)
+		if !ok || !req.Revoke {
+			t.Fatalf("cb.Delete() request = %#v, want Revoke=true", inv.lastCall())
+		}
+		if len(req.ID) != 1 || req.ID[0] != 81 {
+			t.Errorf("ID = %v, want [81]", req.ID)
+		}
+	})
+}

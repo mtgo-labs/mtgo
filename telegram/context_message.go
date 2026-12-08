@@ -149,10 +149,12 @@ func (c *Context) EditReplyMarkup(replyMarkup tg.ReplyMarkupClass) (*types.Messa
 	return c.Client.EditMessageReplyMarkup(c.Ctx, chatID, msgID, replyMarkup)
 }
 
-// Delete removes the message that triggered the current context.
+// Delete removes the message that triggered the current context for all
+// participants by default. Pass &params.DeleteMessages{Revoke: false} to delete
+// only the local copy.
 //
 // Parameters:
-//   - opts: optional [params.DeleteMessages] parameters (e.g. for revoke control)
+//   - opts: optional [params.DeleteMessages] parameters (defaults to Revoke: true)
 //
 // Returns:
 //   - int: the number of messages deleted

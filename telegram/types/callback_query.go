@@ -271,7 +271,8 @@ func (c *CallbackQuery) EditRichContext(ctx context.Context, rm tg.InputRichMess
 	return msg, false, err
 }
 
-// Delete removes the message that originated this callback query.
+// Delete removes the message that originated this callback query for all
+// participants (using DeleteMessages's default Revoke: true).
 func (c *CallbackQuery) Delete() (int, error) {
 	return c.DeleteContext(context.Background())
 }
