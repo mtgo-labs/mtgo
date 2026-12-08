@@ -204,7 +204,10 @@ type CopyMessage struct {
 // DeleteMessages holds options for the delete-messages Telegram API call.
 type DeleteMessages struct {
 	// Revoke deletes the messages for all chat participants, not just the
-	// caller. When false, messages are deleted locally only.
+	// caller. DeleteMessages defaults to Revoke: true when no options (or nil)
+	// are passed; pass &params.DeleteMessages{Revoke: false} to delete locally
+	// only. Whenever a non-nil DeleteMessages is passed, Revoke is honored as
+	// given.
 	Revoke bool
 }
 

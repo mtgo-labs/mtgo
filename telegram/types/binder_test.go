@@ -20,6 +20,7 @@ type mockBinder struct {
 	sendReplyTo          int32
 	deletedChatID        int64
 	deletedMsgIDs        []int32
+	deletedOpts          []*params.DeleteMessages
 	pinnedChatID         int64
 	pinnedMsgID          int32
 	mediaCaption         string
@@ -73,7 +74,7 @@ func (m *mockBinder) AnswerCallbackQuery(ctx context.Context, callbackQueryID in
 }
 
 func (m *mockBinder) DeleteMessages(ctx context.Context, chatID int64, messageIDs []int32, opts ...*params.DeleteMessages) (int, error) {
-	m.deletedChatID, m.deletedMsgIDs = chatID, messageIDs
+	m.deletedChatID, m.deletedMsgIDs, m.deletedOpts = chatID, messageIDs, opts
 	return len(messageIDs), nil
 }
 
@@ -506,6 +507,17 @@ func TestMessage_Delete(t *testing.T) {
 	}
 	if len(b.deletedMsgIDs) != 1 || b.deletedMsgIDs[0] != 5 {
 		t.Errorf("deletedMsgIDs = %v, want [5]", b.deletedMsgIDs)
+	}
+	if len(b.deletedOpts) != 0 {
+		t.Errorf("deletedOpts = %v, want empty so binder applies its default", b.deletedOpts)
+	}
+
+	opt := &params.DeleteMessages{Revoke: false}
+	if _, err := m.Delete(opt); err != nil {
+		t.Fatalf("m.Delete(opt) unexpected error: %v", err)
+	}
+	if len(b.deletedOpts) != 1 || b.deletedOpts[0] != opt {
+		t.Errorf("deletedOpts = %v, want [%v]", b.deletedOpts, opt)
 	}
 }
 

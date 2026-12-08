@@ -321,14 +321,15 @@ func (c *MessageMethods) ForwardMessages(ctx context.Context, chatID int64, from
 	return extractMessages(result, c)
 }
 
-// DeleteMessages removes the specified messages from a chat. When Revoke is true the
-// messages are deleted for all participants; otherwise only the local copy is removed.
+// DeleteMessages removes the specified messages from a chat. By default (when
+// opts is omitted or nil), messages are revoked (deleted for all participants).
+// Pass &params.DeleteMessages{Revoke: false} to delete only the local copy.
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
 //   - chatID: the chat from which messages should be deleted
 //   - messageIDs: the IDs of the messages to delete
-//   - opts: optional DeleteMessages parameters (revoke, etc.)
+//   - opts: optional DeleteMessages parameters (defaults to Revoke: true)
 //
 // Returns the number of affected pts (position tracking state) on success.
 //
@@ -339,16 +340,14 @@ func (c *MessageMethods) ForwardMessages(ctx context.Context, chatID int64, from
 // Example:
 //
 //	ctx := context.Background()
-//	pts, err := client.DeleteMessages(ctx, chatID, []int32{100, 101},
-//	    &params.DeleteMessages{Revoke: true},
-//	)
+//	pts, err := client.DeleteMessages(ctx, chatID, []int32{100, 101})
 //	if err != nil {
 //	    log.Fatal(err)
 //	}
 //	fmt.Println("affected pts:", pts)
 func (c *MessageMethods) DeleteMessages(ctx context.Context, chatID int64, messageIDs []int32, opts ...*params.DeleteMessages) (int, error) {
 	c.Log.Debugf("DeleteMessages chat_id=%d count=%d", chatID, len(messageIDs))
-	opt := params.GetOptDef(&params.DeleteMessages{}, opts...)
+	opt := params.GetOptDef(&params.DeleteMessages{Revoke: true}, opts...)
 
 	_, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
