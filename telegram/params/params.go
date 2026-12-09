@@ -1329,6 +1329,22 @@ type GiftSend struct {
 	PayForUpgrade bool
 }
 
+// GiftPremium holds options for gifting a Telegram Premium subscription.
+// ParseMode and Entities control the attached message; Entities, when set,
+// override the parsed ones. StarCount, when set, bounds the price in Telegram
+// Stars: the gift is not bought when the server asks for more.
+//
+// Example:
+//
+//	cap := int64(2500)
+//	msg, err := client.GiftPremiumWithStars(ctx, userID, 3, "Enjoy!",
+//	    &params.GiftPremium{StarCount: &cap})
+type GiftPremium struct {
+	ParseMode ParseMode
+	Entities  []tl.MessageEntityClass
+	StarCount *int64
+}
+
 // BuyGift holds options for purchasing a gift. Set Ton to true to pay with
 // TON instead of Telegram Stars.
 //

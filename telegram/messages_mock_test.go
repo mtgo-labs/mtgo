@@ -51,6 +51,17 @@ func (m *mockMessagesInvoker) callCount() int {
 	return len(m.calls)
 }
 
+// callAt returns the recorded RPC call at index i.
+func (m *mockMessagesInvoker) callAt(t testing.TB, i int) tg.TLObject {
+	t.Helper()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if i >= len(m.calls) {
+		t.Fatalf("call %d not recorded: %d calls", i, len(m.calls))
+	}
+	return m.calls[i]
+}
+
 func (m *mockMessagesInvoker) setResult(constructorID uint32, result tg.TLObject) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

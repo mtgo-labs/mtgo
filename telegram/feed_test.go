@@ -31,16 +31,6 @@ func (q *queuedInvoker) RPCInvoke(_ context.Context, input tg.TLObject, _ func(*
 	return result, nil
 }
 
-func (q *queuedInvoker) callAt(t testing.TB, i int) tg.TLObject {
-	t.Helper()
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	if i >= len(q.calls) {
-		t.Fatalf("call %d not recorded: %d calls", i, len(q.calls))
-	}
-	return q.calls[i]
-}
-
 func newClientWithQueue(t testing.TB, results ...tg.TLObject) (*Client, *queuedInvoker) {
 	t.Helper()
 	c, inv := newClientWithMock(t)
