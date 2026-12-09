@@ -22,7 +22,7 @@ methods (Reply, Edit, Answer, …) work without holding a client reference — a
 convenience method has a `NameContext` explicit-context form.
 
 Low-level needs are served by `client.Raw()` (typed raw RPC), `InvokeJSON`, and the
-`tg` generated types (TL layer 234). The full generated inventory — including the
+`tg` generated types (TL layer 237). The full generated inventory — including the
 deliberately unwrapped TL-function list — lives in [api-coverage.md](api-coverage.md).
 
 ## Quick start
@@ -126,6 +126,8 @@ bot surface — `*BotsMethods`
 | `CreateBot` | `CreateBot(ctx context.Context, managerBotUserID int64, name, username string, viaLink bool) (*types.User, error)` | CreateBot creates a bot managed by the logged-in user's manager bot and returns the new bot. |
 | `DeleteBotCommands` | `DeleteBotCommands(ctx context.Context, scope tg.BotCommandScopeClass, langCode string) (error)` | DeleteBotCommands resets (deletes) all bot commands for the given scope and language code. |
 | `DeleteEphemeralMessage` | `DeleteEphemeralMessage(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32) (bool, error)` | DeleteEphemeralMessage deletes an ephemeral message the logged-in bot sent to a user. |
+| `EditBotProfileWidgetChatData` | `EditBotProfileWidgetChatData(ctx context.Context, userID int64, chatData string) (error)` | EditBotProfileWidgetChatData updates the logged-in bot's profile widget data for one user. |
+| `EditBotProfileWidgetData` | `EditBotProfileWidgetData(ctx context.Context, publicData string, cacheTime int32) (error)` | EditBotProfileWidgetData updates the public data of the logged-in bot's profile widget. |
 | `EditEphemeralMessageCaption` | `EditEphemeralMessageCaption(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, caption string, opts ...*params.EditMessage) (*types.Message, error)` | EditEphemeralMessageCaption edits the caption of an ephemeral media message the logged-in bot sent to a user and returns the edited message. |
 | `EditEphemeralMessageMedia` | `EditEphemeralMessageMedia(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, media tg.InputMediaClass, opts ...*params.EditMessage) (*types.Message, error)` | EditEphemeralMessageMedia replaces the media of an ephemeral message the logged-in bot sent to a user; the caption comes from the options, and the edited message is returned. |
 | `EditEphemeralMessageReplyMarkup` | `EditEphemeralMessageReplyMarkup(ctx context.Context, chatID int64, receiverUserID int64, ephemeralMessageID int32, replyMarkup tg.ReplyMarkupClass) (*types.Message, error)` | EditEphemeralMessageReplyMarkup changes only the reply markup of an ephemeral message the logged-in bot sent to a user and returns the edited message. |
@@ -134,6 +136,8 @@ bot surface — `*BotsMethods`
 | `GetBotInfoDescription` | `GetBotInfoDescription(ctx context.Context, langCode string) (string, error)` | GetBotInfoDescription retrieves the bot's long description text for the specified language code. |
 | `GetBotInfoShortDescription` | `GetBotInfoShortDescription(ctx context.Context, langCode string) (string, error)` | GetBotInfoShortDescription retrieves the bot's short "about" text for the specified language code. |
 | `GetBotName` | `GetBotName(ctx context.Context, langCode string) (string, error)` | GetBotName retrieves the bot's display name for the specified language code. |
+| `GetBotProfileWidgetPublicData` | `GetBotProfileWidgetPublicData(ctx context.Context, botUserID int64, hash int64) (*WidgetPublicData, error)` | GetBotProfileWidgetPublicData fetches the public data of a bot's profile widget; call it while the widget is visible and has requested polling. |
+| `GetBotProfileWidgetQueryAnswer` | `GetBotProfileWidgetQueryAnswer(ctx context.Context, botUserID int64, queryType tg.WidgetQueryTypeClass, data []byte) (string, error)` | GetBotProfileWidgetQueryAnswer sends a profile widget query to a bot and returns its answer; an empty string when the bot returned no data. |
 | `GetBotRecommendations` | `GetBotRecommendations(ctx context.Context, botID int64) ([]*types.User, error)` | GetBotRecommendations returns bots recommended alongside the given bot. |
 | `GetBotUserMenuButton` | `GetBotUserMenuButton(ctx context.Context, userID int64) (tg.BotMenuButtonClass, error)` | GetBotUserMenuButton returns the menu button a specific user sees for the logged-in bot. |
 | `GetChatMenuButton` | `GetChatMenuButton(ctx context.Context, userID int64) (tg.BotMenuButtonClass, error)` | GetChatMenuButton returns the current menu button configured for the specified user. |
@@ -157,6 +161,7 @@ bot surface — `*BotsMethods`
 | `SetBotUserMenuButton` | `SetBotUserMenuButton(ctx context.Context, userID int64, button tg.BotMenuButtonClass) (error)` | SetBotUserMenuButton sets the menu button a specific user sees for the logged-in bot. |
 | `SetChatMenuButton` | `SetChatMenuButton(ctx context.Context, userID int64, button tg.BotMenuButtonClass) (error)` | SetChatMenuButton sets the menu button for the specified user in the bot's chat. |
 | `SetGameScore` | `SetGameScore(ctx context.Context, chatID int64, messageID int64, userID int64, score int, force bool) (*types.Message, error)` | SetGameScore sets the game score for the specified user in a game message. |
+| `SetInlineGameScore` | `SetInlineGameScore(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, userID int64, score int, force, editMessage bool) (error)` | SetInlineGameScore sets the game score for a user in a game message sent through the inline mode of the logged-in bot. |
 | `SetManagedBotAccessSettings` | `SetManagedBotAccessSettings(ctx context.Context, botUserID int64, isAccessRestricted bool, addedUserIDs []int64) (error)` | SetManagedBotAccessSettings restricts or opens a managed bot. |
 | `ToggleBotUsername` | `ToggleBotUsername(ctx context.Context, botID int64, username string, active bool) (error)` | ToggleBotUsername activates or deactivates one of an owned bot's usernames. |
 | `UpdateStarRefProgram` | `UpdateStarRefProgram(ctx context.Context, botID int64, commissionPermille int32, durationMonths int32) (*tg.StarRefProgram, error)` | UpdateStarRefProgram configures a bot's affiliate program: the commission (in thousandths) affiliates earn and, optionally, how many months the commission keeps accruing. |
@@ -234,9 +239,10 @@ chat and channel management — `*ChatMethods`
 | `ProcessChatHasProtectedContentDisableRequest` | `ProcessChatHasProtectedContentDisableRequest(ctx context.Context, chatID int64, requestMessageID int32, approve bool) (error)` | ProcessChatHasProtectedContentDisableRequest approves or declines a user's request, sent as requestMessageID, to lift the content protection of a chat: approve disables the protection, declining keeps it. |
 | `PromoteChatMember` | `PromoteChatMember(ctx context.Context, chatID int64, userID int64, adminRights *tg.ChatAdminRights) (error)` | PromoteChatMember promotes a user to administrator in a channel with the specified admin rights. |
 | `ReopenForumTopic` | `ReopenForumTopic(ctx context.Context, chatID int64, topicID int32) (error)` |  |
+| `ReorderChatUsernames` | `ReorderChatUsernames(ctx context.Context, chatID int64, order []string) (error)` | ReorderChatUsernames changes the display order of a channel's active usernames. |
 | `RestrictChatMember` | `RestrictChatMember(ctx context.Context, chatID int64, userID int64, bannedRights *tg.ChatBannedRights) (error)` | RestrictChatMember applies the given banned rights to a user in a channel or supergroup. |
 | `SetAdministratorTitle` | `SetAdministratorTitle(ctx context.Context, chatID int64, userID int64, title string) (error)` | SetAdministratorTitle sets the custom administrator title (rank) displayed next to a user's name in a channel or supergroup. |
-| `SetChatAccentColor` | `SetChatAccentColor(ctx context.Context, chatID int64, color int32, backgroundEmojiID int64, forProfile bool) (error)` | SetChatAccentColor sets the accent color palette index and background emoji of a channel. |
+| `SetChatAccentColor` | `SetChatAccentColor(ctx context.Context, chatID int64, color int32, backgroundEmojiID int64, forProfile bool) (error)` | SetChatAccentColor sets the accent color palette index and background emoji of a channel, or of the logged-in user when chatID is 0. |
 | `SetChatDescription` | `SetChatDescription(ctx context.Context, chatID int64, about string) (error)` | SetChatDescription sets the description (about text) of a chat or channel. |
 | `SetChatDirectMessagesGroup` | `SetChatDirectMessagesGroup(ctx context.Context, chatID int64, paidMessageStarCount int64, isEnabled *bool) (error)` | SetChatDirectMessagesGroup configures the direct-messages group of a channel: paidMessageStarCount is the number of Stars non-administrators pay per message there (0 for free), and isEnabled opens or closes the group. |
 | `SetChatDiscussionGroup` | `SetChatDiscussionGroup(ctx context.Context, broadcastChatID int64, groupChatID int64) (error)` |  |
@@ -277,6 +283,31 @@ contact book — `*ContactsMethods`
 | `ImportContacts` | `ImportContacts(ctx context.Context, contacts []*tg.InputPhoneContact) (*tg.ContactsImportedContacts, error)` | ImportContacts adds phone contacts to the logged-in user's contact list and returns which of them were imported, which are on Telegram, and which the server asked to retry. |
 | `SearchContacts` | `SearchContacts(ctx context.Context, query string, limit int) (*SearchResult, error)` | SearchContacts searches the user's Telegram contacts and global user database for the given query string. |
 | `SetContactNote` | `SetContactNote(ctx context.Context, userID int64, note string) (error)` | SetContactNote attaches a short private note to a contact, visible only to the logged-in user. |
+
+### Feed
+
+newsfeed — `*FeedMethods`
+
+| Operation | Signature | Purpose |
+|---|---|---|
+| `ClickNewsfeedSponsoredMessage` | `ClickNewsfeedSponsoredMessage(ctx context.Context, messageID []byte, isMediaClick, fromFullscreen bool) (error)` | ClickNewsfeedSponsoredMessage records that the user opened the advertised chat through a sponsored newsfeed message. |
+| `GetNewsfeed` | `GetNewsfeed(ctx context.Context, opts ...*NewsfeedOption) ([]*types.Message, error)` | GetNewsfeed returns channel posts from the newsfeed in reverse chronological order, fetching as many pages as needed to reach Limit. |
+| `GetNewsfeedHiddenChannels` | `GetNewsfeedHiddenChannels(ctx context.Context, q, offset string, limit int) (*NewsfeedHiddenChannelsPage, error)` | GetNewsfeedHiddenChannels lists the channels hidden from the newsfeed, newest first. |
+| `GetNewsfeedInterestCategories` | `GetNewsfeedInterestCategories(ctx context.Context) (*types.NewsfeedInterestCategories, error)` | GetNewsfeedInterestCategories returns the interest categories used for newsfeed recommendations and the IDs of the categories the current user selected. |
+| `GetNewsfeedSettings` | `GetNewsfeedSettings(ctx context.Context) (*tg.FeedSettings, error)` | GetNewsfeedSettings returns the newsfeed settings of the current user. |
+| `GetNewsfeedSponsoredMessages` | `GetNewsfeedSponsoredMessages(ctx context.Context, forRecommendations bool) (*types.NewsfeedSponsoredMessages, error)` | GetNewsfeedSponsoredMessages returns the sponsored messages of the newsfeed and where to display them. |
+| `GetRecommendedNewsfeed` | `GetRecommendedNewsfeed(ctx context.Context, limit int, refresh bool) (*types.NewsfeedRecommendations, error)` | GetRecommendedNewsfeed returns the recommended channel posts of the newsfeed. |
+| `ReadNewsfeed` | `ReadNewsfeed(ctx context.Context, position types.NewsfeedPosition, chatFolderID int32) (error)` | ReadNewsfeed marks the newsfeed as read up to the post at position. |
+| `ReportNewsfeedSponsoredMessage` | `ReportNewsfeedSponsoredMessage(ctx context.Context, messageID, optionID []byte) (*types.SponsoredMessageReportResult, error)` | ReportNewsfeedSponsoredMessage reports a sponsored newsfeed message to the Telegram moderators. |
+| `SearchRecommendedNewsfeed` | `SearchRecommendedNewsfeed(ctx context.Context, query string, limit int) (*types.NewsfeedRecommendations, error)` | SearchRecommendedNewsfeed returns the recommended channel posts of the newsfeed that match a search query. |
+| `SetNewsfeedChannelHidden` | `SetNewsfeedChannelHidden(ctx context.Context, chatID int64, hidden bool) (error)` | SetNewsfeedChannelHidden hides a channel from the newsfeed, or shows it again when hidden is false. |
+| `SetNewsfeedExpandedView` | `SetNewsfeedExpandedView(ctx context.Context, expanded bool) (*tg.FeedSettings, error)` | SetNewsfeedExpandedView switches the newsfeed between the expanded and the compact view. |
+| `SetNewsfeedForYouSettings` | `SetNewsfeedForYouSettings(ctx context.Context, translateToLang string, doNotTranslateLangs []string) (*tg.FeedSettings, error)` | SetNewsfeedForYouSettings sets the translation preferences of the recommendations feed: translateToLang is the target language (ISO 639-1) and doNotTranslateLangs lists source languages to leave untranslated. |
+| `SetNewsfeedInterestCategories` | `SetNewsfeedInterestCategories(ctx context.Context, categoryIDs []int32) (error)` | SetNewsfeedInterestCategories replaces the interest categories of the current user with the given category IDs. |
+| `SetNewsfeedMessageInterest` | `SetNewsfeedMessageInterest(ctx context.Context, chatID int64, messageID int32, isInteresting bool) (error)` | SetNewsfeedMessageInterest tells Telegram whether the user finds a recommended post interesting, to improve future recommendations. |
+| `SetNewsfeedSelectedTab` | `SetNewsfeedSelectedTab(ctx context.Context, openAdded bool) (*tg.FeedSettings, error)` | SetNewsfeedSelectedTab selects the newsfeed tab that opens by default: the feed of newly added channels (openAdded true) or the feed of subscribed channels. |
+| `TranslateNewsfeedPosts` | `TranslateNewsfeedPosts(ctx context.Context, posts []tg.InputFeedPostClass, toLang string) ([]*tg.TextWithEntities, error)` | TranslateNewsfeedPosts translates the given posts into the target language and returns the translated texts in input order. |
+| `ViewNewsfeedSponsoredMessage` | `ViewNewsfeedSponsoredMessage(ctx context.Context, messageID []byte) (error)` | ViewNewsfeedSponsoredMessage records a view of a sponsored newsfeed message. |
 
 ### Folder
 
@@ -357,6 +388,7 @@ message lifecycle — `*MessageMethods`
 | `EditInlineReplyMarkup` | `EditInlineReplyMarkup(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, replyMarkup tg.ReplyMarkupClass) (bool, error)` | EditInlineReplyMarkup replaces the inline keyboard of an inline message. |
 | `EditInlineRichMessage` | `EditInlineRichMessage(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, rm tg.InputRichMessageClass, opts ...*EditInlineOpts) (bool, error)` | EditInlineRichMessage replaces the content of an inline message with a rich message (Bot API 10.1 InputRichMessageContent editing). |
 | `EditInlineText` | `EditInlineText(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, text string, opts ...*EditInlineOpts) (bool, error)` | EditInlineText edits the text content of an inline message sent via the bot. |
+| `EditInlineWidgetData` | `EditInlineWidgetData(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, publicData, chatData string) (error)` | EditInlineWidgetData updates the public or per-chat data of a widget message sent through the inline mode of the logged-in bot. |
 | `EditLiveLocation` | `EditLiveLocation(ctx context.Context, chatID int64, messageID int32, lat, lng float64) (*types.Message, error)` | EditLiveLocation updates the coordinates of a live-location message. |
 | `EditMessageCaption` | `EditMessageCaption(ctx context.Context, chatID int64, messageID int32, caption string, opts ...*params.EditMessage) (*types.Message, error)` | EditMessageCaption changes the caption of a media message (photo, video, document, etc.). |
 | `EditMessageChecklist` | `EditMessageChecklist(ctx context.Context, chatID int64, messageID int32, checklist *types.InputChecklist, opts ...*params.EditMessage) (*types.Message, error)` | EditMessageChecklist replaces the title and tasks of a checklist message, and optionally its reply markup. |
@@ -423,6 +455,7 @@ message lifecycle — `*MessageMethods`
 | `SendRichMessageHTML` | `SendRichMessageHTML(ctx context.Context, chatID int64, html string, opts ...*params.SendMessage) (*types.Message, error)` | SendRichMessageHTML sends a rich message built from Telegram HTML markup. |
 | `SendRichMessageMarkdown` | `SendRichMessageMarkdown(ctx context.Context, chatID int64, markdown string, opts ...*params.SendMessage) (*types.Message, error)` | SendRichMessageMarkdown sends a rich message built from Telegram Markdown markup. |
 | `SendScreenshotNotification` | `SendScreenshotNotification(ctx context.Context, chatID int64, replyToMessageID int32) (error)` | SendScreenshotNotification sends the secret-chat screenshot notification service message into a chat. |
+| `SendSharedWidget` | `SendSharedWidget(ctx context.Context, chatID int64, widgetID int64, chatData, caption string, opts ...*params.SendMessage) (*types.Message, error)` | SendSharedWidget sends a shared widget the logged-in bot created earlier, identified by widgetID, to a chat. |
 | `SendSticker` | `SendSticker(ctx context.Context, chatID int64, file *InputFile, opts ...*params.SendSticker) (*types.Message, error)` |  |
 | `SendVenue` | `SendVenue(ctx context.Context, chatID int64, lat, lng float64, title, address string, opts ...*params.SendVenue) (*types.Message, error)` | SendVenue sends a venue (a named location with an address) as a message to the specified chat. |
 | `SendVideo` | `SendVideo(ctx context.Context, chatID int64, file *InputFile, caption string, opts ...*params.SendVideo) (*types.Message, error)` |  |
@@ -517,6 +550,7 @@ payments, stars, gifts — `*PaymentMethods`
 | `GetSuggestedStarRefs` | `GetSuggestedStarRefs(ctx context.Context, peerID int64, orderByRevenue bool, offset string, limit int32) (*SuggestedStarRefBots, error)` | GetSuggestedStarRefs lists affiliate programs worth joining, ordered by revenue or by recency. |
 | `GetTONBalance` | `GetTONBalance(ctx context.Context) (int64, error)` | GetTONBalance returns the logged-in user's TON balance, in whole TON. |
 | `GetUniqueGift` | `GetUniqueGift(ctx context.Context, slug string) (*tg.PaymentsUniqueStarGift, error)` |  |
+| `GiftPremiumWithStars` | `GiftPremiumWithStars(ctx context.Context, userID int64, months int32, text string, opts ...*params.GiftPremium) (*types.Message, error)` | GiftPremiumWithStars buys a Telegram Premium subscription of months months for another user, paid in Telegram Stars, and returns the sent gift message. |
 | `HideGift` | `HideGift(ctx context.Context, gift tg.InputSavedStarGiftClass) (error)` |  |
 | `IncreaseGiftAuctionBid` | `IncreaseGiftAuctionBid(ctx context.Context, giftID int64, starCount int64) (error)` | IncreaseGiftAuctionBid raises the caller's earlier bid on a gift auction to starCount Stars. |
 | `LaunchPrepaidGiveaway` | `LaunchPrepaidGiveaway(ctx context.Context, chatID int64, giveawayID int64, purpose tg.InputStorePaymentPurposeClass) (error)` | LaunchPrepaidGiveaway launches a previously prepaid giveaway in a chat, using the giveaway identifier from the purchase receipt. |
@@ -617,6 +651,7 @@ stickers and custom emoji — `*StickerMethods`
 | `SaveRecentSticker` | `SaveRecentSticker(ctx context.Context, document *tg.InputDocument, attached, unsave bool) (error)` | SaveRecentSticker adds a sticker to the recent list, or removes it when unsave is true; attached targets the attached-stickers list. |
 | `SearchStickerSets` | `SearchStickerSets(ctx context.Context, query string, excludeFeatured bool, hash int64) ([]tg.StickerSetCoveredClass, error)` | SearchStickerSets searches installed and featured sticker sets by title or short name. |
 | `SearchStickers` | `SearchStickers(ctx context.Context, emoticon string, hash int64) ([]*types.Sticker, error)` | SearchStickers returns stickers matching an emoji, such as "😀". |
+| `SearchStickersByEmoji` | `SearchStickersByEmoji(ctx context.Context, emojis []string, opts ...*SearchStickersByEmojiOption) ([]*types.Sticker, error)` | SearchStickersByEmoji searches the stickers of public sticker sets that correspond to any of the given emoji, such as "😀", fetching pages until Limit is reached. |
 | `SetCustomEmojiStickerSetThumbnail` | `SetCustomEmojiStickerSetThumbnail(ctx context.Context, set tg.InputStickerSetClass, customEmojiDocumentID int64) (*tg.MessagesStickerSet, error)` | SetCustomEmojiStickerSetThumbnail sets the thumbnail of a custom emoji sticker set to the given custom emoji document; 0 removes the thumbnail. |
 | `SetStickerEmojiList` | `SetStickerEmojiList(ctx context.Context, sticker *tg.InputDocument, emojiList []string) (*tg.MessagesStickerSet, error)` | SetStickerEmojiList replaces the emoji a sticker is found by; they are passed as a list and stored as one string. |
 | `SetStickerKeywords` | `SetStickerKeywords(ctx context.Context, sticker *tg.InputDocument, keywords []string) (*tg.MessagesStickerSet, error)` | SetStickerKeywords replaces the search keywords of a sticker with the given comma-separated list. |
@@ -625,6 +660,7 @@ stickers and custom emoji — `*StickerMethods`
 | `SuggestStickerSetShortName` | `SuggestStickerSetShortName(ctx context.Context, title string) (string, error)` | SuggestStickerSetShortName suggests an available short name derived from a sticker set title. |
 | `UnfavoriteSticker` | `UnfavoriteSticker(ctx context.Context, document *tg.InputDocument) (error)` | UnfavoriteSticker removes a sticker from the logged-in user's favorites. |
 | `UninstallStickerSet` | `UninstallStickerSet(ctx context.Context, set tg.InputStickerSetClass) (error)` | UninstallStickerSet removes a sticker set from the logged-in user's installed sets. |
+| `UploadStickerFile` | `UploadStickerFile(ctx context.Context, file *InputFile, opts ...*UploadStickerFileOption) (*tg.InputStickerSetItem, error)` | UploadStickerFile uploads a local sticker file and returns the sticker set item that [StickerMethods.AddStickerToSet], [StickerMethods.CreateStickerSet], and [StickerMethods.ReplaceSticker] take. |
 
 ### Story
 
@@ -633,6 +669,7 @@ stories — `*StoryMethods`
 | Operation | Signature | Purpose |
 |---|---|---|
 | `ActivateStealthMode` | `ActivateStealthMode(ctx context.Context, past, future bool) (error)` | ActivateStealthMode hides the logged-in user's story views from others: past hides views made during the last minutes, future hides upcoming views for a window. |
+| `CopyStory` | `CopyStory(ctx context.Context, targetChatID, sourceChatID int64, storyID int32, opts ...*CopyStoryOption) (*types.Story, error)` | CopyStory posts the story storyID of sourceChatID again as a new story of targetChatID, optionally with a new caption, privacy, and lifetime. |
 | `DeleteAlbum` | `DeleteAlbum(ctx context.Context, chatID, albumID int64) (bool, error)` | DeleteAlbum removes an album. |
 | `DeleteStories` | `DeleteStories(ctx context.Context, chatID int64, storyIDs []int32) (error)` | DeleteStories removes one or more stories from the specified chat. |
 | `EditStoryCaption` | `EditStoryCaption(ctx context.Context, chatID int64, storyID int32, caption string) (*types.Story, error)` | EditStoryCaption updates the caption of an existing story identified by storyID owned by chatID. |
@@ -652,7 +689,7 @@ stories — `*StoryMethods`
 | `GetStoryReactions` | `GetStoryReactions(ctx context.Context, chatID, storyID int64, reaction tg.ReactionClass, offset string, limit int, forwardsFirst bool) (*StoryReactionsPage, error)` | GetStoryReactions lists reactions to one story; pass a reaction to list only that reaction, and forwardsFirst to order forwards ahead. |
 | `GetStoryViewers` | `GetStoryViewers(ctx context.Context, chatID, storyID int64, q string, justContacts, reactionsFirst, forwardsFirst bool, offset string, limit int) (*StoryViewersPage, error)` | GetStoryViewers lists the viewers of one story. |
 | `GetStoryViews` | `GetStoryViews(ctx context.Context, chatID int64, storyIDs []int32) ([]*tg.StoryViews, error)` | GetStoryViews retrieves view statistics for the specified stories owned by chatID. |
-| `PinChatStories` | `PinChatStories(ctx context.Context, chatID int64, storyIDs []int32) (error)` | PinChatStories pins the specified stories to the top of the chat's story list. |
+| `PinChatStories` | `PinChatStories(ctx context.Context, chatID int64, storyIDs []int32, opts ...*PinChatStoriesOption) (error)` | PinChatStories pins the specified stories to the top of the chat's profile, or, with InList set, to the top of the current user's stories list. |
 | `ReadChatStories` | `ReadChatStories(ctx context.Context, chatID int64, storyIDs []int32) (error)` | ReadChatStories marks the specified stories as read (increments their view count) for the given chat. |
 | `ReadStories` | `ReadStories(ctx context.Context, peerID int64, maxStoryID int32) (error)` | ReadStories marks the stories of a peer as read up to the given story ID. |
 | `ReportStory` | `ReportStory(ctx context.Context, chatID int64, storyIDs []int32, option []byte, message string) (error)` | ReportStory reports stories that violate the terms of service. |
@@ -662,6 +699,7 @@ stories — `*StoryMethods`
 | `StartLiveStory` | `StartLiveStory(ctx context.Context, chatID int64, opts ...*StartLiveStoryOption) (*types.Story, error)` | StartLiveStory starts a live story on the peer's feed, returning the created story. |
 | `ToggleAllStoriesHidden` | `ToggleAllStoriesHidden(ctx context.Context, hidden bool) (error)` | ToggleAllStoriesHidden hides (or unhides) every contact's stories from the logged-in user's main feed. |
 | `ToggleStoriesHidden` | `ToggleStoriesHidden(ctx context.Context, chatID int64, hidden bool) (error)` | ToggleStoriesHidden hides (or unhides) a peer's stories from the logged-in user's main feed. |
+| `UnpinChatStories` | `UnpinChatStories(ctx context.Context, chatID int64, storyIDs []int32) (error)` | UnpinChatStories unpins the specified stories from the current user's stories list, where they were pinned with [StoryMethods.PinChatStories] and InList set. |
 | `UpdateAlbum` | `UpdateAlbum(ctx context.Context, chatID, albumID int64, opts ...*UpdateAlbumOption) (*tg.StoryAlbum, error)` | UpdateAlbum renames an album and/or rewrites its story membership (add, delete, full reorder) in one call, returning the updated album. |
 
 ### User
@@ -734,10 +772,13 @@ TON wallet — `*WalletMethods`
 | `GetGaslessInfo` | `GetGaslessInfo(ctx context.Context) (tg.UpdatesClass, error)` | GetGaslessInfo fetches the current gasless-transfer parameters. |
 | `GetProofChallenge` | `GetProofChallenge(ctx context.Context) (*tg.WalletProofChallenge, error)` | GetProofChallenge fetches the challenge to sign when a wallet operation demands proof of ownership. |
 | `GetWalletNFTs` | `GetWalletNFTs(ctx context.Context, offset string, limit int) (*WalletNFTs, error)` | GetWalletNFTs lists the NFTs held by the wallet. |
+| `GetWalletStakeTransaction` | `GetWalletStakeTransaction(ctx context.Context, amount int64, stakeAll bool) (*tg.WalletStakingPrepared, error)` | GetWalletStakeTransaction prepares a transaction that stakes amount of the wallet's balance, in the smallest units of the Gram; stakeAll stakes the whole available balance, reserving funds for a future withdrawal, and ignores amount. |
+| `GetWalletStakingInfo` | `GetWalletStakingInfo(ctx context.Context) (*tg.WalletStakingInfo, error)` | GetWalletStakingInfo returns the staking information of the logged-in user's wallet: whether staking is halted or closed to new deposits, the estimated annual rate as a fraction, the staked, immediately withdrawable, and pending amounts, and when the current staking round closes. |
 | `GetWalletState` | `GetWalletState(ctx context.Context) (*tg.WalletState, error)` | GetWalletState returns the TON wallet state of the logged-in user: address, balance, and backup capability. |
 | `GetWalletTransactions` | `GetWalletTransactions(ctx context.Context, inbound, outbound bool, offset string, limit int) (*WalletTransactions, error)` | GetWalletTransactions lists the wallet's transaction history. |
 | `GetWalletTransactionsByIDs` | `GetWalletTransactionsByIDs(ctx context.Context, ids []string) ([]*tg.WalletTransaction, error)` | GetWalletTransactionsByIDs fetches specific wallet transactions by their identifiers. |
 | `GetWalletTransactionsByMessageHash` | `GetWalletTransactionsByMessageHash(ctx context.Context, hashes []string) ([]*tg.WalletTransaction, error)` | GetWalletTransactionsByMessageHash fetches wallet transactions referenced by external message hashes. |
+| `GetWalletUnstakeTransaction` | `GetWalletUnstakeTransaction(ctx context.Context, amount int64, withdrawAll bool) (*tg.WalletStakingPrepared, error)` | GetWalletUnstakeTransaction prepares a transaction that withdraws amount of the staked balance, in the smallest units of the Gram; withdrawAll withdraws the entire staked balance and ignores amount. |
 | `GetWalletUserAddresses` | `GetWalletUserAddresses(ctx context.Context, userIDs []int64, addresses []string, force bool) ([]*tg.WalletUserAddress, error)` | GetWalletUserAddresses resolves wallet addresses for users, or users for addresses. |
 | `ReplaceWallet` | `ReplaceWallet(ctx context.Context, wallet tg.InputWalletReplacementClass, password string) (*tg.WalletState, error)` | ReplaceWallet replaces the wallet with a new one (for example when importing an external wallet). |
 | `SendWalletTransfer` | `SendWalletTransfer(ctx context.Context, userID int64, dataNormal, dataGasless []byte) (error)` | SendWalletTransfer submits a signed TON transfer to the wallet. |
@@ -775,5 +816,5 @@ Optional parameters live in `telegram/params` structs passed as trailing variadi
 (for example `&params.SendMessage{ReplyToMessageID: 42}`); there are no `With*` helpers.
 
 ```
-AnswerCallback, AnswerInlineQueryOption, AnswerPreCheckout, AnswerShipping, BuyGift, CopyMessage, DeleteMessages, Download, EditCaption, EditInlineOpts, EditMessage, EditPrivacy, Entity, ForwardMessages, GetGifts, GetPaymentFormOption, GetStarsTransactionsOption, GiftPurchaseOffer, GiftSend, InlineQuery, KeyboardButton, Pay, PinMessage, ProgressInfo, React, SendAnimation, SendAudio, SendChecklist, SendContact, SendDice, SendDiceOption, SendDocument, SendGame, SendInlineBotResult, SendInlineBotResultOption, SendLocation, SendMediaGroup, SendMessage, SendPaidReactionOption, SendPaymentFormOption, SendPhoto, SendPoll, SendReactionOption, SendSticker, SendVenue, SendVideo, SendVideoNote, SendVoice, SendWidget, StoryCopy, StoryForward, WebView
+AnswerCallback, AnswerInlineQueryOption, AnswerPreCheckout, AnswerShipping, BuyGift, CopyMessage, DeleteMessages, Download, EditCaption, EditInlineOpts, EditMessage, EditPrivacy, Entity, ForwardMessages, GetGifts, GetPaymentFormOption, GetStarsTransactionsOption, GiftPremium, GiftPurchaseOffer, GiftSend, InlineQuery, KeyboardButton, Pay, PinMessage, ProgressInfo, React, SendAnimation, SendAudio, SendChecklist, SendContact, SendDice, SendDiceOption, SendDocument, SendGame, SendInlineBotResult, SendInlineBotResultOption, SendLocation, SendMediaGroup, SendMessage, SendPaidReactionOption, SendPaymentFormOption, SendPhoto, SendPoll, SendReactionOption, SendSticker, SendVenue, SendVideo, SendVideoNote, SendVoice, SendWidget, StoryCopy, StoryForward, WebView
 ```
