@@ -154,6 +154,7 @@ func scanGroups(dir string, tlFuncs map[string]string) []group {
 		"ChatMethods":       "chat and channel management",
 		"UserMethods":       "user-profile operations",
 		"ContactsMethods":   "contact book",
+		"FeedMethods":       "newsfeed",
 		"AccountMethods":    "account-level settings",
 		"AuthMethods":       "authorization",
 		"PasswordMethods":   "cloud password",

@@ -311,6 +311,9 @@ var (
 	// ErrRestrictSupergroupOnly is returned when RestrictChatMember is called
 	// on a peer that is not a channel or supergroup.
 	ErrRestrictSupergroupOnly = errors.New("restrict member: only channels/supergroups supported")
+	// ErrNewsfeedNotChannel is returned when a newsfeed position names a peer
+	// that is not a channel.
+	ErrNewsfeedNotChannel = errors.New("newsfeed: position peer is not a channel")
 	// ErrGroupNoInfo is returned when creating a group succeeds but the group
 	// information cannot be extracted from the response.
 	ErrGroupNoInfo = errors.New("created group but could not extract info")

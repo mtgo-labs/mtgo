@@ -459,6 +459,15 @@ func parsePhoto(raw *tg.Photo) *Photo {
 	return p
 }
 
+// ParsePhoto converts an MTProto PhotoClass into a Photo. Returns nil when raw
+// is nil, empty, or not a Photo.
+func ParsePhoto(raw tg.PhotoClass) *Photo {
+	if p, ok := raw.(*tg.Photo); ok {
+		return parsePhoto(p)
+	}
+	return nil
+}
+
 func parseDocument(raw *tg.MessageMediaDocument) *Document {
 	m := &Document{
 		IsSpoiler: raw.Spoiler,
