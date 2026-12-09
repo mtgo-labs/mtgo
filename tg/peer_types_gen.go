@@ -15074,6 +15074,9 @@ const WalletTransactionPeerTelegramGiftTypeID = 0xf4729499
 // WalletTransactionPeerOnchainGiftTypeID is the constructor ID for TL type walletTransactionPeerOnchainGift.
 const WalletTransactionPeerOnchainGiftTypeID = 0x4af4aff8
 
+// WalletTransactionPeerStakingTypeID is the constructor ID for TL type walletTransactionPeerStaking.
+const WalletTransactionPeerStakingTypeID = 0x9f7783f7
+
 // isWalletTransactionPeer marks WalletTransactionPeerUser as implementing the WalletTransactionPeerClass interface.
 func (*WalletTransactionPeerUser) isWalletTransactionPeer() {}
 
@@ -15094,6 +15097,9 @@ func (*WalletTransactionPeerTelegramGift) isWalletTransactionPeer() {}
 
 // isWalletTransactionPeer marks WalletTransactionPeerOnchainGift as implementing the WalletTransactionPeerClass interface.
 func (*WalletTransactionPeerOnchainGift) isWalletTransactionPeer() {}
+
+// isWalletTransactionPeer marks WalletTransactionPeerStaking as implementing the WalletTransactionPeerClass interface.
+func (*WalletTransactionPeerStaking) isWalletTransactionPeer() {}
 
 // WalletTransactionPeerUser represents the TL constructor walletTransactionPeerUser (0xd4ea706d).
 //
@@ -15499,6 +15505,51 @@ func DecodeWalletTransactionPeerOnchainGift(r *Reader) (*WalletTransactionPeerOn
 func init() {
 	Registry[WalletTransactionPeerOnchainGiftTypeID] = func(r *Reader) (TLObject, error) {
 		return DecodeWalletTransactionPeerOnchainGift(r)
+	}
+}
+
+// WalletTransactionPeerStaking represents the TL constructor walletTransactionPeerStaking (0x9f7783f7).
+//
+// See https://core.telegram.org/constructor/walletTransactionPeerStaking for reference.
+type WalletTransactionPeerStaking struct {
+	Action WalletStakingActionClass `json:"action,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x9f7783f7.
+func (v *WalletTransactionPeerStaking) ConstructorID() uint32 {
+	return WalletTransactionPeerStakingTypeID
+}
+
+// Encode serializes WalletTransactionPeerStaking to a bytes.Buffer using the TL binary protocol.
+func (v *WalletTransactionPeerStaking) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletTransactionPeerStakingTypeID)
+	if _err := EncodeTLObject(b, v.Action); _err != nil {
+		return fmt.Errorf("encode field action: %w", _err)
+	}
+	return nil
+}
+
+// DecodeWalletTransactionPeerStaking deserializes a WalletTransactionPeerStaking from a reader using the TL binary protocol.
+func DecodeWalletTransactionPeerStaking(r *Reader) (*WalletTransactionPeerStaking, error) {
+	v := &WalletTransactionPeerStaking{}
+	_objAction, _errAction := ReadTLObject(r)
+	if _errAction != nil {
+		return nil, _errAction
+	}
+	_cAction, _okAction := _objAction.(WalletStakingActionClass)
+	if !_okAction {
+		return nil, fmt.Errorf("decode: field action: unexpected type %T", _objAction)
+	}
+	v.Action = _cAction
+	return v, nil
+}
+
+func init() {
+	Registry[WalletTransactionPeerStakingTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletTransactionPeerStaking(r)
 	}
 }
 

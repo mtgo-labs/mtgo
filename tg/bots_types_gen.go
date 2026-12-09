@@ -4423,3 +4423,109 @@ func init() {
 		return DecodeKeyboardInlineButtonRow(r)
 	}
 }
+
+// BotProfileWidgetTypeID is the constructor ID for TL type botProfileWidget.
+const BotProfileWidgetTypeID = 0x7c1a8022
+
+// BotProfileWidget represents the TL constructor botProfileWidget (0x7c1a8022).
+//
+// See https://core.telegram.org/constructor/botProfileWidget for reference.
+type BotProfileWidget struct {
+	Flags           Fields `json:"-"`
+	CanQuery        bool   `json:"can_query,omitempty"`
+	BackgroundQuery bool   `json:"background_query,omitempty"`
+	Payload         []byte `json:"payload,omitempty"`
+	PublicData      string `json:"public_data,omitempty"`
+	PublicDataHash  int64  `json:"public_data_hash,omitempty"`
+	ChatData        string `json:"chat_data,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *BotProfileWidget) SetFlags() {
+	if v.CanQuery {
+		v.Flags.Set(0)
+	}
+	if v.BackgroundQuery {
+		v.Flags.Set(1)
+	}
+	if v.PublicData != "" {
+		v.Flags.Set(2)
+	}
+	if v.PublicDataHash != 0 {
+		v.Flags.Set(2)
+	}
+	if v.ChatData != "" {
+		v.Flags.Set(3)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x7c1a8022.
+func (v *BotProfileWidget) ConstructorID() uint32 {
+	return BotProfileWidgetTypeID
+}
+
+// Encode serializes BotProfileWidget to a bytes.Buffer using the TL binary protocol.
+func (v *BotProfileWidget) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, BotProfileWidgetTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteBytes(b, v.Payload)
+	if v.Flags.Has(2) {
+		WriteString(b, v.PublicData)
+	}
+	if v.Flags.Has(2) {
+		WriteLong(b, v.PublicDataHash)
+	}
+	if v.Flags.Has(3) {
+		WriteString(b, v.ChatData)
+	}
+	return nil
+}
+
+// DecodeBotProfileWidget deserializes a BotProfileWidget from a reader using the TL binary protocol.
+func DecodeBotProfileWidget(r *Reader) (*BotProfileWidget, error) {
+	v := &BotProfileWidget{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.CanQuery = v.Flags.Has(0)
+	v.BackgroundQuery = v.Flags.Has(1)
+	_rPayload, _ePayload := r.ReadBytes()
+	if _ePayload != nil {
+		return nil, _ePayload
+	}
+	v.Payload = _rPayload
+	if v.Flags.Has(2) {
+		_rPublicData, _ePublicData := r.ReadString()
+		if _ePublicData != nil {
+			return nil, _ePublicData
+		}
+		v.PublicData = _rPublicData
+	}
+	if v.Flags.Has(2) {
+		_rPublicDataHash, _ePublicDataHash := r.ReadInt64()
+		if _ePublicDataHash != nil {
+			return nil, _ePublicDataHash
+		}
+		v.PublicDataHash = _rPublicDataHash
+	}
+	if v.Flags.Has(3) {
+		_rChatData, _eChatData := r.ReadString()
+		if _eChatData != nil {
+			return nil, _eChatData
+		}
+		v.ChatData = _rChatData
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[BotProfileWidgetTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeBotProfileWidget(r)
+	}
+}

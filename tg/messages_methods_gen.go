@@ -16068,3 +16068,139 @@ func (c *RPCClient) MessagesGetTranscriptionModels(ctx context.Context, req *Mes
 	}
 	return result, nil
 }
+
+// MessagesReportFeedEventsTypeID is the constructor ID for the RPC function messages.reportFeedEvents.
+const MessagesReportFeedEventsTypeID = 0xe4a2d5d0
+
+// MessagesReportFeedEventsRequest represents TL type `messages.reportFeedEvents#e4a2d5d0`.
+//
+// See https://core.telegram.org/method/messages/reportFeedEvents for reference.
+type MessagesReportFeedEventsRequest struct {
+	Events []*InputFeedEvent `json:"events,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xe4a2d5d0.
+func (v *MessagesReportFeedEventsRequest) ConstructorID() uint32 {
+	return MessagesReportFeedEventsTypeID
+}
+
+// Encode serializes MessagesReportFeedEventsRequest to a bytes.Buffer using the TL binary protocol.
+func (v *MessagesReportFeedEventsRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessagesReportFeedEventsTypeID)
+	WriteInt(b, 0x1cb5c415)
+	WriteInt(b, uint32(len(v.Events)))
+	for _, _item := range v.Events {
+		if _err := EncodeTLObject(b, _item); _err != nil {
+			return fmt.Errorf("encode field events: %w", _err)
+		}
+	}
+	return nil
+}
+
+// MessagesReportFeedEvents invokes the messages.reportFeedEvents RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) MessagesReportFeedEvents(ctx context.Context, req *MessagesReportFeedEventsRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}
+
+// MessagesReportNotSpamTypeID is the constructor ID for the RPC function messages.reportNotSpam.
+const MessagesReportNotSpamTypeID = 0xcbc097bb
+
+// MessagesReportNotSpamRequest represents TL type `messages.reportNotSpam#cbc097bb`.
+//
+// See https://core.telegram.org/method/messages/reportNotSpam for reference.
+type MessagesReportNotSpamRequest struct {
+	Peer InputPeerClass `json:"peer,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xcbc097bb.
+func (v *MessagesReportNotSpamRequest) ConstructorID() uint32 {
+	return MessagesReportNotSpamTypeID
+}
+
+// Encode serializes MessagesReportNotSpamRequest to a bytes.Buffer using the TL binary protocol.
+func (v *MessagesReportNotSpamRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessagesReportNotSpamTypeID)
+	if _err := EncodeTLObject(b, v.Peer); _err != nil {
+		return fmt.Errorf("encode field peer: %w", _err)
+	}
+	return nil
+}
+
+// MessagesReportNotSpam invokes the messages.reportNotSpam RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) MessagesReportNotSpam(ctx context.Context, req *MessagesReportNotSpamRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}
+
+// MessagesGetVoipModelsTypeID is the constructor ID for the RPC function messages.getVoipModels.
+const MessagesGetVoipModelsTypeID = 0x208de40b
+
+// MessagesGetVoipModelsRequest represents TL type `messages.getVoipModels#208de40b`.
+//
+// See https://core.telegram.org/method/messages/getVoipModels for reference.
+type MessagesGetVoipModelsRequest struct {
+	Version int32 `json:"version,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x208de40b.
+func (v *MessagesGetVoipModelsRequest) ConstructorID() uint32 {
+	return MessagesGetVoipModelsTypeID
+}
+
+// Encode serializes MessagesGetVoipModelsRequest to a bytes.Buffer using the TL binary protocol.
+func (v *MessagesGetVoipModelsRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, MessagesGetVoipModelsTypeID)
+	WriteInt(b, uint32(v.Version))
+	return nil
+}
+
+// MessagesGetVoipModels invokes the messages.getVoipModels RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) MessagesGetVoipModels(ctx context.Context, req *MessagesGetVoipModelsRequest) (TLObject, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}

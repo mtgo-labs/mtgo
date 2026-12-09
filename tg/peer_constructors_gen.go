@@ -230,5 +230,6 @@ var ConstructorMapPeer = map[uint32]func() TLObject{
 	0x54e70c31: func() TLObject { return &WalletTransactionPeerChannel{} },
 	0xf4729499: func() TLObject { return &WalletTransactionPeerTelegramGift{} },
 	0x4af4aff8: func() TLObject { return &WalletTransactionPeerOnchainGift{} },
+	0x9f7783f7: func() TLObject { return &WalletTransactionPeerStaking{} },
 	0x454d2737: func() TLObject { return &UserWallet{} },
 }

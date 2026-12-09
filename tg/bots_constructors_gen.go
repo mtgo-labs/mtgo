@@ -63,4 +63,5 @@ var ConstructorMapBots = map[uint32]func() TLObject{
 	0xa438619d: func() TLObject { return &InlineButtonTypeDisabled{} },
 	0x11c1a322: func() TLObject { return &KeyboardInlineButton{} },
 	0x19420af6: func() TLObject { return &KeyboardInlineButtonRow{} },
+	0x7c1a8022: func() TLObject { return &BotProfileWidget{} },
 }

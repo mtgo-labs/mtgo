@@ -773,16 +773,25 @@ func (c *RPCClient) ChannelsUpdateUsername(ctx context.Context, req *ChannelsUpd
 }
 
 // ChannelsJoinChannelTypeID is the constructor ID for the RPC function channels.joinChannel.
-const ChannelsJoinChannelTypeID = 0x7f6a1e22
+const ChannelsJoinChannelTypeID = 0x416cb50c
 
-// ChannelsJoinChannelRequest represents TL type `channels.joinChannel#7f6a1e22`.
+// ChannelsJoinChannelRequest represents TL type `channels.joinChannel#416cb50c`.
 //
 // See https://core.telegram.org/method/channels/joinChannel for reference.
 type ChannelsJoinChannelRequest struct {
+	Flags   Fields            `json:"-"`
+	ForNews bool              `json:"for_news,omitempty"`
 	Channel InputChannelClass `json:"channel,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x7f6a1e22.
+// SetFlags computes flags from non-zero optional fields.
+func (v *ChannelsJoinChannelRequest) SetFlags() {
+	if v.ForNews {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x416cb50c.
 func (v *ChannelsJoinChannelRequest) ConstructorID() uint32 {
 	return ChannelsJoinChannelTypeID
 }
@@ -793,6 +802,8 @@ func (v *ChannelsJoinChannelRequest) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, ChannelsJoinChannelTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
 	if _err := EncodeTLObject(b, v.Channel); _err != nil {
 		return fmt.Errorf("encode field channel: %w", _err)
 	}
@@ -3122,4 +3133,53 @@ func (c *RPCClient) ChannelsSetMainProfileTab(ctx context.Context, req *Channels
 	}
 	_ = result
 	return true, nil
+}
+
+// ChannelsEditChannelNewsTypeID is the constructor ID for the RPC function channels.editChannelNews.
+const ChannelsEditChannelNewsTypeID = 0xd704f985
+
+// ChannelsEditChannelNewsRequest represents TL type `channels.editChannelNews#d704f985`.
+//
+// See https://core.telegram.org/method/channels/editChannelNews for reference.
+type ChannelsEditChannelNewsRequest struct {
+	Channel InputChannelClass `json:"channel,omitempty"`
+	News    bool              `json:"news,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xd704f985.
+func (v *ChannelsEditChannelNewsRequest) ConstructorID() uint32 {
+	return ChannelsEditChannelNewsTypeID
+}
+
+// Encode serializes ChannelsEditChannelNewsRequest to a bytes.Buffer using the TL binary protocol.
+func (v *ChannelsEditChannelNewsRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, ChannelsEditChannelNewsTypeID)
+	if _err := EncodeTLObject(b, v.Channel); _err != nil {
+		return fmt.Errorf("encode field channel: %w", _err)
+	}
+	WriteBool(b, v.News)
+	return nil
+}
+
+// ChannelsEditChannelNews invokes the channels.editChannelNews RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) ChannelsEditChannelNews(ctx context.Context, req *ChannelsEditChannelNewsRequest) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
 }

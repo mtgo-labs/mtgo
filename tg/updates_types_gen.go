@@ -543,6 +543,24 @@ const UpdateMessageWidgetDataTypeID = 0xbbb078dd
 // UpdateTranscribedAudioFileTypeID is the constructor ID for TL type updateTranscribedAudioFile.
 const UpdateTranscribedAudioFileTypeID = 0x734c2e7b
 
+// UpdateBotProfileWidgetQueryTypeID is the constructor ID for TL type updateBotProfileWidgetQuery.
+const UpdateBotProfileWidgetQueryTypeID = 0xa9e0f526
+
+// UpdateBotProfileWidgetDataTypeID is the constructor ID for TL type updateBotProfileWidgetData.
+const UpdateBotProfileWidgetDataTypeID = 0xe8c61aa8
+
+// UpdateBotProfileWidgetTypeID is the constructor ID for TL type updateBotProfileWidget.
+const UpdateBotProfileWidgetTypeID = 0x8ecbfbed
+
+// UpdateReadFeedTypeID is the constructor ID for TL type updateReadFeed.
+const UpdateReadFeedTypeID = 0x74585fb1
+
+// UpdateSimBindStateTypeID is the constructor ID for TL type updateSimBindState.
+const UpdateSimBindStateTypeID = 0xc5adbac5
+
+// UpdateForYouSettingsTypeID is the constructor ID for TL type updateForYouSettings.
+const UpdateForYouSettingsTypeID = 0xb61725ae
+
 // isUpdate marks UpdateNewMessage as implementing the UpdateClass interface.
 func (*UpdateNewMessage) isUpdate() {}
 
@@ -1070,6 +1088,24 @@ func (*UpdateMessageWidgetData) isUpdate() {}
 
 // isUpdate marks UpdateTranscribedAudioFile as implementing the UpdateClass interface.
 func (*UpdateTranscribedAudioFile) isUpdate() {}
+
+// isUpdate marks UpdateBotProfileWidgetQuery as implementing the UpdateClass interface.
+func (*UpdateBotProfileWidgetQuery) isUpdate() {}
+
+// isUpdate marks UpdateBotProfileWidgetData as implementing the UpdateClass interface.
+func (*UpdateBotProfileWidgetData) isUpdate() {}
+
+// isUpdate marks UpdateBotProfileWidget as implementing the UpdateClass interface.
+func (*UpdateBotProfileWidget) isUpdate() {}
+
+// isUpdate marks UpdateReadFeed as implementing the UpdateClass interface.
+func (*UpdateReadFeed) isUpdate() {}
+
+// isUpdate marks UpdateSimBindState as implementing the UpdateClass interface.
+func (*UpdateSimBindState) isUpdate() {}
+
+// isUpdate marks UpdateForYouSettings as implementing the UpdateClass interface.
+func (*UpdateForYouSettings) isUpdate() {}
 
 // UpdateNewMessage represents the TL constructor updateNewMessage (0x1f2b0afd).
 //
@@ -12723,6 +12759,403 @@ func DecodeUpdateTranscribedAudioFile(r *Reader) (*UpdateTranscribedAudioFile, e
 func init() {
 	Registry[UpdateTranscribedAudioFileTypeID] = func(r *Reader) (TLObject, error) {
 		return DecodeUpdateTranscribedAudioFile(r)
+	}
+}
+
+// UpdateBotProfileWidgetQuery represents the TL constructor updateBotProfileWidgetQuery (0xa9e0f526).
+//
+// See https://core.telegram.org/constructor/updateBotProfileWidgetQuery for reference.
+type UpdateBotProfileWidgetQuery struct {
+	Flags      Fields               `json:"-"`
+	QueryID    int64                `json:"query_id,omitempty"`
+	QueryType  WidgetQueryTypeClass `json:"query_type,omitempty"`
+	UserID     int64                `json:"user_id,omitempty"`
+	Data       []byte               `json:"data,omitempty"`
+	WalletCard *WalletCard          `json:"wallet_card,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *UpdateBotProfileWidgetQuery) SetFlags() {
+	if v.WalletCard != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xa9e0f526.
+func (v *UpdateBotProfileWidgetQuery) ConstructorID() uint32 {
+	return UpdateBotProfileWidgetQueryTypeID
+}
+
+// Encode serializes UpdateBotProfileWidgetQuery to a bytes.Buffer using the TL binary protocol.
+func (v *UpdateBotProfileWidgetQuery) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, UpdateBotProfileWidgetQueryTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteLong(b, v.QueryID)
+	if _err := EncodeTLObject(b, v.QueryType); _err != nil {
+		return fmt.Errorf("encode field query_type: %w", _err)
+	}
+	WriteLong(b, v.UserID)
+	WriteBytes(b, v.Data)
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.WalletCard); _err != nil {
+			return fmt.Errorf("encode field wallet_card: %w", _err)
+		}
+	}
+	return nil
+}
+
+// DecodeUpdateBotProfileWidgetQuery deserializes a UpdateBotProfileWidgetQuery from a reader using the TL binary protocol.
+func DecodeUpdateBotProfileWidgetQuery(r *Reader) (*UpdateBotProfileWidgetQuery, error) {
+	v := &UpdateBotProfileWidgetQuery{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rQueryID, _eQueryID := r.ReadInt64()
+	if _eQueryID != nil {
+		return nil, _eQueryID
+	}
+	v.QueryID = _rQueryID
+	_objQueryType, _errQueryType := ReadTLObject(r)
+	if _errQueryType != nil {
+		return nil, _errQueryType
+	}
+	_cQueryType, _okQueryType := _objQueryType.(WidgetQueryTypeClass)
+	if !_okQueryType {
+		return nil, fmt.Errorf("decode: field query_type: unexpected type %T", _objQueryType)
+	}
+	v.QueryType = _cQueryType
+	_rUserID, _eUserID := r.ReadInt64()
+	if _eUserID != nil {
+		return nil, _eUserID
+	}
+	v.UserID = _rUserID
+	_rData, _eData := r.ReadBytes()
+	if _eData != nil {
+		return nil, _eData
+	}
+	v.Data = _rData
+	if v.Flags.Has(0) {
+		_objWalletCard, _errWalletCard := ReadTLObject(r)
+		if _errWalletCard != nil {
+			return nil, _errWalletCard
+		}
+		_cWalletCard, _okWalletCard := _objWalletCard.(*WalletCard)
+		if !_okWalletCard {
+			return nil, fmt.Errorf("decode: field wallet_card: unexpected type %T", _objWalletCard)
+		}
+		v.WalletCard = _cWalletCard
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[UpdateBotProfileWidgetQueryTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeUpdateBotProfileWidgetQuery(r)
+	}
+}
+
+// UpdateBotProfileWidgetData represents the TL constructor updateBotProfileWidgetData (0xe8c61aa8).
+//
+// See https://core.telegram.org/constructor/updateBotProfileWidgetData for reference.
+type UpdateBotProfileWidgetData struct {
+	BotID    int64  `json:"bot_id,omitempty"`
+	ChatData string `json:"chat_data,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xe8c61aa8.
+func (v *UpdateBotProfileWidgetData) ConstructorID() uint32 {
+	return UpdateBotProfileWidgetDataTypeID
+}
+
+// Encode serializes UpdateBotProfileWidgetData to a bytes.Buffer using the TL binary protocol.
+func (v *UpdateBotProfileWidgetData) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, UpdateBotProfileWidgetDataTypeID)
+	WriteLong(b, v.BotID)
+	WriteString(b, v.ChatData)
+	return nil
+}
+
+// DecodeUpdateBotProfileWidgetData deserializes a UpdateBotProfileWidgetData from a reader using the TL binary protocol.
+func DecodeUpdateBotProfileWidgetData(r *Reader) (*UpdateBotProfileWidgetData, error) {
+	v := &UpdateBotProfileWidgetData{}
+	_rBotID, _eBotID := r.ReadInt64()
+	if _eBotID != nil {
+		return nil, _eBotID
+	}
+	v.BotID = _rBotID
+	_rChatData, _eChatData := r.ReadString()
+	if _eChatData != nil {
+		return nil, _eChatData
+	}
+	v.ChatData = _rChatData
+	return v, nil
+}
+
+func init() {
+	Registry[UpdateBotProfileWidgetDataTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeUpdateBotProfileWidgetData(r)
+	}
+}
+
+// UpdateBotProfileWidget represents the TL constructor updateBotProfileWidget (0x8ecbfbed).
+//
+// See https://core.telegram.org/constructor/updateBotProfileWidget for reference.
+type UpdateBotProfileWidget struct {
+	Flags  Fields            `json:"-"`
+	BotID  int64             `json:"bot_id,omitempty"`
+	Widget *BotProfileWidget `json:"widget,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *UpdateBotProfileWidget) SetFlags() {
+	if v.Widget != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x8ecbfbed.
+func (v *UpdateBotProfileWidget) ConstructorID() uint32 {
+	return UpdateBotProfileWidgetTypeID
+}
+
+// Encode serializes UpdateBotProfileWidget to a bytes.Buffer using the TL binary protocol.
+func (v *UpdateBotProfileWidget) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, UpdateBotProfileWidgetTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteLong(b, v.BotID)
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.Widget); _err != nil {
+			return fmt.Errorf("encode field widget: %w", _err)
+		}
+	}
+	return nil
+}
+
+// DecodeUpdateBotProfileWidget deserializes a UpdateBotProfileWidget from a reader using the TL binary protocol.
+func DecodeUpdateBotProfileWidget(r *Reader) (*UpdateBotProfileWidget, error) {
+	v := &UpdateBotProfileWidget{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rBotID, _eBotID := r.ReadInt64()
+	if _eBotID != nil {
+		return nil, _eBotID
+	}
+	v.BotID = _rBotID
+	if v.Flags.Has(0) {
+		_objWidget, _errWidget := ReadTLObject(r)
+		if _errWidget != nil {
+			return nil, _errWidget
+		}
+		_cWidget, _okWidget := _objWidget.(*BotProfileWidget)
+		if !_okWidget {
+			return nil, fmt.Errorf("decode: field widget: unexpected type %T", _objWidget)
+		}
+		v.Widget = _cWidget
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[UpdateBotProfileWidgetTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeUpdateBotProfileWidget(r)
+	}
+}
+
+// UpdateReadFeed represents the TL constructor updateReadFeed (0x74585fb1).
+//
+// See https://core.telegram.org/constructor/updateReadFeed for reference.
+type UpdateReadFeed struct {
+	Flags            Fields        `json:"-"`
+	FilterID         int32         `json:"filter_id,omitempty"`
+	MaxPosition      *FeedPosition `json:"max_position,omitempty"`
+	UnreadCount      int32         `json:"unread_count,omitempty"`
+	UnreadMutedCount int32         `json:"unread_muted_count,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *UpdateReadFeed) SetFlags() {
+	if v.UnreadCount != 0 {
+		v.Flags.Set(0)
+	}
+	if v.UnreadMutedCount != 0 {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x74585fb1.
+func (v *UpdateReadFeed) ConstructorID() uint32 {
+	return UpdateReadFeedTypeID
+}
+
+// Encode serializes UpdateReadFeed to a bytes.Buffer using the TL binary protocol.
+func (v *UpdateReadFeed) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, UpdateReadFeedTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteInt(b, uint32(v.FilterID))
+	if _err := EncodeTLObject(b, v.MaxPosition); _err != nil {
+		return fmt.Errorf("encode field max_position: %w", _err)
+	}
+	if v.Flags.Has(0) {
+		WriteInt(b, uint32(v.UnreadCount))
+	}
+	if v.Flags.Has(0) {
+		WriteInt(b, uint32(v.UnreadMutedCount))
+	}
+	return nil
+}
+
+// DecodeUpdateReadFeed deserializes a UpdateReadFeed from a reader using the TL binary protocol.
+func DecodeUpdateReadFeed(r *Reader) (*UpdateReadFeed, error) {
+	v := &UpdateReadFeed{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rFilterID, _eFilterID := r.ReadInt32()
+	if _eFilterID != nil {
+		return nil, _eFilterID
+	}
+	v.FilterID = _rFilterID
+	_objMaxPosition, _errMaxPosition := ReadTLObject(r)
+	if _errMaxPosition != nil {
+		return nil, _errMaxPosition
+	}
+	_cMaxPosition, _okMaxPosition := _objMaxPosition.(*FeedPosition)
+	if !_okMaxPosition {
+		return nil, fmt.Errorf("decode: field max_position: unexpected type %T", _objMaxPosition)
+	}
+	v.MaxPosition = _cMaxPosition
+	if v.Flags.Has(0) {
+		_rUnreadCount, _eUnreadCount := r.ReadInt32()
+		if _eUnreadCount != nil {
+			return nil, _eUnreadCount
+		}
+		v.UnreadCount = _rUnreadCount
+	}
+	if v.Flags.Has(0) {
+		_rUnreadMutedCount, _eUnreadMutedCount := r.ReadInt32()
+		if _eUnreadMutedCount != nil {
+			return nil, _eUnreadMutedCount
+		}
+		v.UnreadMutedCount = _rUnreadMutedCount
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[UpdateReadFeedTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeUpdateReadFeed(r)
+	}
+}
+
+// UpdateSimBindState represents the TL constructor updateSimBindState (0xc5adbac5).
+//
+// See https://core.telegram.org/constructor/updateSimBindState for reference.
+type UpdateSimBindState struct {
+	State *AccountSimBindState `json:"state,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xc5adbac5.
+func (v *UpdateSimBindState) ConstructorID() uint32 {
+	return UpdateSimBindStateTypeID
+}
+
+// Encode serializes UpdateSimBindState to a bytes.Buffer using the TL binary protocol.
+func (v *UpdateSimBindState) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, UpdateSimBindStateTypeID)
+	if _err := EncodeTLObject(b, v.State); _err != nil {
+		return fmt.Errorf("encode field state: %w", _err)
+	}
+	return nil
+}
+
+// DecodeUpdateSimBindState deserializes a UpdateSimBindState from a reader using the TL binary protocol.
+func DecodeUpdateSimBindState(r *Reader) (*UpdateSimBindState, error) {
+	v := &UpdateSimBindState{}
+	_objState, _errState := ReadTLObject(r)
+	if _errState != nil {
+		return nil, _errState
+	}
+	_cState, _okState := _objState.(*AccountSimBindState)
+	if !_okState {
+		return nil, fmt.Errorf("decode: field state: unexpected type %T", _objState)
+	}
+	v.State = _cState
+	return v, nil
+}
+
+func init() {
+	Registry[UpdateSimBindStateTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeUpdateSimBindState(r)
+	}
+}
+
+// UpdateForYouSettings represents the TL constructor updateForYouSettings (0xb61725ae).
+//
+// See https://core.telegram.org/constructor/updateForYouSettings for reference.
+type UpdateForYouSettings struct {
+	Settings *FeedSettings `json:"settings,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xb61725ae.
+func (v *UpdateForYouSettings) ConstructorID() uint32 {
+	return UpdateForYouSettingsTypeID
+}
+
+// Encode serializes UpdateForYouSettings to a bytes.Buffer using the TL binary protocol.
+func (v *UpdateForYouSettings) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, UpdateForYouSettingsTypeID)
+	if _err := EncodeTLObject(b, v.Settings); _err != nil {
+		return fmt.Errorf("encode field settings: %w", _err)
+	}
+	return nil
+}
+
+// DecodeUpdateForYouSettings deserializes a UpdateForYouSettings from a reader using the TL binary protocol.
+func DecodeUpdateForYouSettings(r *Reader) (*UpdateForYouSettings, error) {
+	v := &UpdateForYouSettings{}
+	_objSettings, _errSettings := ReadTLObject(r)
+	if _errSettings != nil {
+		return nil, _errSettings
+	}
+	_cSettings, _okSettings := _objSettings.(*FeedSettings)
+	if !_okSettings {
+		return nil, fmt.Errorf("decode: field settings: unexpected type %T", _objSettings)
+	}
+	v.Settings = _cSettings
+	return v, nil
+}
+
+func init() {
+	Registry[UpdateForYouSettingsTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeUpdateForYouSettings(r)
 	}
 }
 

@@ -6438,3 +6438,362 @@ func (c *RPCClient) AccountDeleteWebBrowserSettingsExceptions(ctx context.Contex
 	}
 	return nil, fmt.Errorf("unexpected result type %T", result)
 }
+
+// AccountRequestSimBindTypeID is the constructor ID for the RPC function account.requestSimBind.
+const AccountRequestSimBindTypeID = 0x8fc93f87
+
+// AccountRequestSimBindRequest represents TL type `account.requestSimBind#8fc93f87`.
+//
+// See https://core.telegram.org/method/account/requestSimBind for reference.
+type AccountRequestSimBindRequest struct {
+	Settings *CodeSettings `json:"settings,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x8fc93f87.
+func (v *AccountRequestSimBindRequest) ConstructorID() uint32 {
+	return AccountRequestSimBindTypeID
+}
+
+// Encode serializes AccountRequestSimBindRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountRequestSimBindRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountRequestSimBindTypeID)
+	if _err := EncodeTLObject(b, v.Settings); _err != nil {
+		return fmt.Errorf("encode field settings: %w", _err)
+	}
+	return nil
+}
+
+// AccountRequestSimBind invokes the account.requestSimBind RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountRequestSimBind(ctx context.Context, req *AccountRequestSimBindRequest) (SentCodeClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(SentCodeClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// AccountConfirmSimBindTypeID is the constructor ID for the RPC function account.confirmSimBind.
+const AccountConfirmSimBindTypeID = 0x6dbb3e3e
+
+// AccountConfirmSimBindRequest represents TL type `account.confirmSimBind#6dbb3e3e`.
+//
+// See https://core.telegram.org/method/account/confirmSimBind for reference.
+type AccountConfirmSimBindRequest struct {
+	Flags         Fields        `json:"-"`
+	PhoneCodeHash string        `json:"phone_code_hash,omitempty"`
+	PhoneCode     string        `json:"phone_code,omitempty"`
+	Sim           *InputSimInfo `json:"sim,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *AccountConfirmSimBindRequest) SetFlags() {
+	if v.Sim != nil {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x6dbb3e3e.
+func (v *AccountConfirmSimBindRequest) ConstructorID() uint32 {
+	return AccountConfirmSimBindTypeID
+}
+
+// Encode serializes AccountConfirmSimBindRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountConfirmSimBindRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountConfirmSimBindTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.PhoneCodeHash)
+	WriteString(b, v.PhoneCode)
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.Sim); _err != nil {
+			return fmt.Errorf("encode field sim: %w", _err)
+		}
+	}
+	return nil
+}
+
+// AccountConfirmSimBind invokes the account.confirmSimBind RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountConfirmSimBind(ctx context.Context, req *AccountConfirmSimBindRequest) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// AccountRequestSimBindOutboundTypeID is the constructor ID for the RPC function account.requestSimBindOutbound.
+const AccountRequestSimBindOutboundTypeID = 0xe4c9dede
+
+// AccountRequestSimBindOutboundRequest represents TL type `account.requestSimBindOutbound#e4c9dede`.
+//
+// See https://core.telegram.org/method/account/requestSimBindOutbound for reference.
+type AccountRequestSimBindOutboundRequest struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0xe4c9dede.
+func (v *AccountRequestSimBindOutboundRequest) ConstructorID() uint32 {
+	return AccountRequestSimBindOutboundTypeID
+}
+
+// Encode serializes AccountRequestSimBindOutboundRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountRequestSimBindOutboundRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountRequestSimBindOutboundTypeID)
+	return nil
+}
+
+// AccountRequestSimBindOutbound invokes the account.requestSimBindOutbound RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountRequestSimBindOutbound(ctx context.Context) (*AccountSimBindChallenge, error) {
+	result, err := c.invoke(ctx, &AccountRequestSimBindOutboundRequest{}, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*AccountSimBindChallenge); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// AccountConfirmSimBindOutboundTypeID is the constructor ID for the RPC function account.confirmSimBindOutbound.
+const AccountConfirmSimBindOutboundTypeID = 0xf5e5a683
+
+// AccountConfirmSimBindOutboundRequest represents TL type `account.confirmSimBindOutbound#f5e5a683`.
+//
+// See https://core.telegram.org/method/account/confirmSimBindOutbound for reference.
+type AccountConfirmSimBindOutboundRequest struct {
+	Token string `json:"token,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xf5e5a683.
+func (v *AccountConfirmSimBindOutboundRequest) ConstructorID() uint32 {
+	return AccountConfirmSimBindOutboundTypeID
+}
+
+// Encode serializes AccountConfirmSimBindOutboundRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountConfirmSimBindOutboundRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountConfirmSimBindOutboundTypeID)
+	WriteString(b, v.Token)
+	return nil
+}
+
+// AccountConfirmSimBindOutbound invokes the account.confirmSimBindOutbound RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountConfirmSimBindOutbound(ctx context.Context, req *AccountConfirmSimBindOutboundRequest) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// AccountGetSimBindStateTypeID is the constructor ID for the RPC function account.getSimBindState.
+const AccountGetSimBindStateTypeID = 0x4e8a6aad
+
+// AccountGetSimBindStateRequest represents TL type `account.getSimBindState#4e8a6aad`.
+//
+// See https://core.telegram.org/method/account/getSimBindState for reference.
+type AccountGetSimBindStateRequest struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0x4e8a6aad.
+func (v *AccountGetSimBindStateRequest) ConstructorID() uint32 {
+	return AccountGetSimBindStateTypeID
+}
+
+// Encode serializes AccountGetSimBindStateRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountGetSimBindStateRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountGetSimBindStateTypeID)
+	return nil
+}
+
+// AccountGetSimBindState invokes the account.getSimBindState RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountGetSimBindState(ctx context.Context) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, &AccountGetSimBindStateRequest{}, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// AccountReportSimStateTypeID is the constructor ID for the RPC function account.reportSimState.
+const AccountReportSimStateTypeID = 0x03e968b8
+
+// AccountReportSimStateRequest represents TL type `account.reportSimState#03e968b8`.
+//
+// See https://core.telegram.org/method/account/reportSimState for reference.
+type AccountReportSimStateRequest struct {
+	Flags      Fields        `json:"-"`
+	SimPresent bool          `json:"sim_present,omitempty"`
+	SimChanged bool          `json:"sim_changed,omitempty"`
+	Sim        *InputSimInfo `json:"sim,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *AccountReportSimStateRequest) SetFlags() {
+	if v.SimPresent {
+		v.Flags.Set(0)
+	}
+	if v.SimChanged {
+		v.Flags.Set(1)
+	}
+	if v.Sim != nil {
+		v.Flags.Set(2)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x03e968b8.
+func (v *AccountReportSimStateRequest) ConstructorID() uint32 {
+	return AccountReportSimStateTypeID
+}
+
+// Encode serializes AccountReportSimStateRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountReportSimStateRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountReportSimStateTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(2) {
+		if _err := EncodeTLObject(b, v.Sim); _err != nil {
+			return fmt.Errorf("encode field sim: %w", _err)
+		}
+	}
+	return nil
+}
+
+// AccountReportSimState invokes the account.reportSimState RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountReportSimState(ctx context.Context, req *AccountReportSimStateRequest) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// AccountReportSimBindDiagnosticsTypeID is the constructor ID for the RPC function account.reportSimBindDiagnostics.
+const AccountReportSimBindDiagnosticsTypeID = 0x012573e2
+
+// AccountReportSimBindDiagnosticsRequest represents TL type `account.reportSimBindDiagnostics#012573e2`.
+//
+// See https://core.telegram.org/method/account/reportSimBindDiagnostics for reference.
+type AccountReportSimBindDiagnosticsRequest struct {
+	Events []*InputSimBindDiagnosticEvent `json:"events,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x012573e2.
+func (v *AccountReportSimBindDiagnosticsRequest) ConstructorID() uint32 {
+	return AccountReportSimBindDiagnosticsTypeID
+}
+
+// Encode serializes AccountReportSimBindDiagnosticsRequest to a bytes.Buffer using the TL binary protocol.
+func (v *AccountReportSimBindDiagnosticsRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountReportSimBindDiagnosticsTypeID)
+	WriteInt(b, 0x1cb5c415)
+	WriteInt(b, uint32(len(v.Events)))
+	for _, _item := range v.Events {
+		if _err := EncodeTLObject(b, _item); _err != nil {
+			return fmt.Errorf("encode field events: %w", _err)
+		}
+	}
+	return nil
+}
+
+// AccountReportSimBindDiagnostics invokes the account.reportSimBindDiagnostics RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) AccountReportSimBindDiagnostics(ctx context.Context, req *AccountReportSimBindDiagnosticsRequest) (UpdatesClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UpdatesClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
