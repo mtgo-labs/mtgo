@@ -452,3 +452,65 @@ func (c *WalletMethods) TonConnectGetSessions(ctx context.Context) ([]*tg.TonCon
 	}
 	return result.Sessions, nil
 }
+
+// GetWalletStakingInfo returns the staking information of the logged-in
+// user's wallet: whether staking is halted or closed to new deposits, the
+// estimated annual rate as a fraction, the staked, immediately withdrawable,
+// and pending amounts, and when the current staking round closes.
+//
+// The information may be up to two minutes old. Request it again 3 to 5
+// seconds after sending a staking transaction.
+func (c *WalletMethods) GetWalletStakingInfo(ctx context.Context) (*tg.WalletStakingInfo, error) {
+	c.Log.Debug("GetWalletStakingInfo")
+	result, err := c.Raw().WalletGetStakingInfo(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get wallet staking info: %w", err)
+	}
+	return result, nil
+}
+
+// GetWalletStakeTransaction prepares a transaction that stakes amount of the
+// wallet's balance, in the smallest units of the Gram; stakeAll stakes the
+// whole available balance, reserving funds for a future withdrawal, and
+// ignores amount.
+//
+// The amount staked is 1,000,000,000 smallest units less than the amount
+// attached to the transaction; the remainder returns to the wallet. The
+// returned destination, value, and body still need the wallet owner's
+// signature.
+func (c *WalletMethods) GetWalletStakeTransaction(ctx context.Context, amount int64, stakeAll bool) (*tg.WalletStakingPrepared, error) {
+	c.Log.Debugf("GetWalletStakeTransaction amount=%d stake_all=%v", amount, stakeAll)
+	if stakeAll {
+		amount = 0
+	}
+	result, err := c.Raw().WalletStake(ctx, &tg.WalletStakeRequest{
+		StakeAll: stakeAll,
+		Amount:   amount,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get wallet stake transaction: %w", err)
+	}
+	return result, nil
+}
+
+// GetWalletUnstakeTransaction prepares a transaction that withdraws amount of
+// the staked balance, in the smallest units of the Gram; withdrawAll withdraws
+// the entire staked balance and ignores amount.
+//
+// The wallet receives the Grams immediately or after the current staking
+// round ends; pending withdrawals are listed by
+// [WalletMethods.GetWalletStakingInfo].
+func (c *WalletMethods) GetWalletUnstakeTransaction(ctx context.Context, amount int64, withdrawAll bool) (*tg.WalletStakingPrepared, error) {
+	c.Log.Debugf("GetWalletUnstakeTransaction amount=%d withdraw_all=%v", amount, withdrawAll)
+	if withdrawAll {
+		amount = 0
+	}
+	result, err := c.Raw().WalletUnstake(ctx, &tg.WalletUnstakeRequest{
+		WithdrawAll: withdrawAll,
+		Amount:      amount,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get wallet unstake transaction: %w", err)
+	}
+	return result, nil
+}
