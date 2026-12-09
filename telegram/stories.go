@@ -596,7 +596,9 @@ func (c *StoryMethods) GetPinnedStories(ctx context.Context, chatID int64, offse
 			}
 		}
 		page := parseStoriesResult(result)
-		if len(page) == 0 {
+		// An empty page ends the listing. A page of stories that are gone
+		// does not: the listing moves past them.
+		if len(result.Stories) == 0 {
 			break
 		}
 		stories = append(stories, page...)
@@ -634,7 +636,9 @@ func (c *StoryMethods) GetArchivedStories(ctx context.Context, chatID int64, off
 			return nil, fmt.Errorf("get archived stories: %w", err)
 		}
 		page := parseStoriesResult(result)
-		if len(page) == 0 {
+		// An empty page ends the listing. A page of stories that are gone
+		// does not: the listing moves past them.
+		if len(result.Stories) == 0 {
 			break
 		}
 		stories = append(stories, page...)

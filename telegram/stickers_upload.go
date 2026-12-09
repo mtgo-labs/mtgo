@@ -228,6 +228,8 @@ type SearchStickersByEmojiOption struct {
 	// Limit is the maximum number of stickers to return across all pages. Zero
 	// returns every sticker; a negative value counts like its absolute value.
 	Limit int
+	// Offset starts the listing at the page the server names with this value.
+	Offset int32
 }
 
 // SearchStickersByEmoji searches the stickers of public sticker sets that
@@ -247,7 +249,7 @@ func (c *StickerMethods) SearchStickersByEmoji(ctx context.Context, emojis []str
 	total := absListingTotal(opt.Limit)
 	size := int32(pageLimit(total, 100))
 	var stickers []*types.Sticker
-	for offset := int32(0); ; {
+	for offset := opt.Offset; ; {
 		result, err := c.Raw().MessagesSearchStickers(ctx, &tg.MessagesSearchStickersRequest{
 			Emojis:   opt.CustomEmoji,
 			Q:        opt.Query,

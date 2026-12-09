@@ -195,7 +195,13 @@ func (c *ChatMethods) GetForumTopics(ctx context.Context, chatID int64, query st
 		offsetID, offsetDate = 0, 0
 		if last.TopMessage != nil {
 			offsetID = last.TopMessage.ID
-			offsetDate = int32(last.TopMessage.Date.Unix())
+			// A top message the page does not carry (it was deleted) leaves the
+			// topic with a bare stub: the topic's own date orders it instead.
+			if last.TopMessage.Date.IsZero() {
+				offsetDate = int32(last.Date.Unix())
+			} else {
+				offsetDate = int32(last.TopMessage.Date.Unix())
+			}
 		}
 	}
 	return trimListing(topics, total), nil

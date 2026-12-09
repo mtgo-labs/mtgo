@@ -96,38 +96,40 @@ func (c *FeedMethods) GetNewsfeed(ctx context.Context, opts ...*NewsfeedOption) 
 			return nil, fmt.Errorf("get newsfeed: %w", err)
 		}
 		page, ok := result.(*tg.FeedFeedMessages)
-		if !ok {
+		if !ok || len(page.Messages) == 0 {
 			break
 		}
 
 		peerMap := types.NewPeerMapFromClasses(page.Users, page.Chats)
-		// A page of empty posts still moves the listing to its oldest post.
-		last := page.MinPosition
+		// The listing continues from the last post of the page, skipped posts
+		// included: a page that holds nothing else is the end of the feed.
+		next := page.MinPosition
 		for _, raw := range page.Messages {
 			post, ok := newsfeedPostPosition(raw)
 			if !ok {
 				continue
 			}
+			next = post
 			// The server may repeat the post the page starts at.
 			if sameNewsfeedPosition(post, offsetPosition) {
 				continue
 			}
-			last = post
 			if message := types.ParseMessage(raw, peerMap); message != nil {
 				message.SetBinder(c)
 				messages = append(messages, message)
 			}
 			if len(messages) >= total {
-				break
+				return messages, nil
 			}
 		}
-		if last == nil || len(messages) >= total {
+		if next == nil || sameNewsfeedPosition(next, offsetPosition) {
 			break
 		}
 
-		offsetPosition = last
+		offsetPosition = next
 		fromReadPosition = false
 		offset = 0
+		// Telegram may include the starting post again on the next page.
 		pageLimit = min(newsfeedPageLimit, total-len(messages)+1)
 	}
 	return messages, nil

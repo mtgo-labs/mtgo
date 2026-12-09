@@ -61,7 +61,12 @@ func pageLimit(total, max int) int {
 // trimListing cuts the items of a listing down to the number it was asked
 // for, when a server returned more of them than the last page requested.
 func trimListing[T any](items []T, total int) []T {
-	if total >= 0 && len(items) > total {
+	// A negative limit is sent as such; a server that answers with a page
+	// anyway ends the listing with its first item.
+	if total < 0 {
+		total = 1
+	}
+	if len(items) > total {
 		return items[:total]
 	}
 	return items
@@ -117,14 +122,23 @@ func stickerSetID(covered tg.StickerSetCoveredClass) int64 {
 }
 
 // importerOffsetUser is the user an invite importer listing continues after.
-// A user missing from the page restarts the listing from its beginning.
+// The page's copy of the user carries its access hash; a user the page only
+// mentions, such as a deleted account, is still named by its ID so that the
+// listing goes on instead of asking for its first page again.
 func importerOffsetUser(users []tg.UserClass, id int64) tg.InputUserClass {
 	for _, u := range users {
-		if user, ok := u.(*tg.User); ok && user.ID == id {
-			return &tg.InputUser{UserID: user.ID, AccessHash: user.AccessHash}
+		switch user := u.(type) {
+		case *tg.User:
+			if user.ID == id {
+				return &tg.InputUser{UserID: user.ID, AccessHash: user.AccessHash}
+			}
+		case *tg.UserEmpty:
+			if user.ID == id {
+				return &tg.InputUser{UserID: user.ID}
+			}
 		}
 	}
-	return &tg.InputUserEmpty{}
+	return &tg.InputUser{UserID: id}
 }
 
 // cacheMessagesPeers caches the users and chats carried by a message listing,
