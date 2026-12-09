@@ -184,6 +184,16 @@ type DeletedBusinessMessagesHandler = typedHandler[*types.DeletedMessages]
 // See NewWidgetQueryHandler for construction and callback signatures.
 type WidgetQueryHandler = typedHandler[*types.WidgetQuery]
 
+// SharedWidgetQueryHandler is a generic typedHandler parameterized by
+// *types.SharedWidgetQuery. See NewSharedWidgetQueryHandler for construction
+// and callback signatures.
+type SharedWidgetQueryHandler = typedHandler[*types.SharedWidgetQuery]
+
+// MessageGenerationStoppedHandler is a generic typedHandler parameterized by
+// *types.MessageGenerationStopped. See NewMessageGenerationStoppedHandler for
+// construction and callback signatures.
+type MessageGenerationStoppedHandler = typedHandler[*types.MessageGenerationStopped]
+
 // ChatMemberUpdatedHandler matches the update name: an alias of
 // [ChatMemberHandler]. See NewChatMemberHandler.
 type ChatMemberUpdatedHandler = ChatMemberHandler
@@ -622,6 +632,32 @@ func NewWidgetQueryHandler(callback any, filters ...Filter) *WidgetQueryHandler 
 		func(u *Update) bool { return u.WidgetQuery == nil },
 		func(c *Context) *types.WidgetQuery { return c.WidgetQuery },
 		func(c *Context, u *Update) { c.WidgetQuery = u.WidgetQuery },
+		filters,
+	)
+}
+
+// NewSharedWidgetQueryHandler creates a handler for shared widget queries: a
+// forwarded message carrying a shared widget of the bot asking it for data
+// (window.TelegramWidget.request in the widget's JavaScript). Answer with
+// [BotsMethods.AnswerWidgetQuery].
+func NewSharedWidgetQueryHandler(callback any, filters ...Filter) *SharedWidgetQueryHandler {
+	return newTypedHandler(
+		callback,
+		func(u *Update) bool { return u.SharedWidgetQuery == nil },
+		func(c *Context) *types.SharedWidgetQuery { return c.SharedWidgetQuery },
+		func(c *Context, u *Update) { c.SharedWidgetQuery = u.SharedWidgetQuery },
+		filters,
+	)
+}
+
+// NewMessageGenerationStoppedHandler creates a handler for updates about a
+// user stopping the generation of a message the bot was composing for them.
+func NewMessageGenerationStoppedHandler(callback any, filters ...Filter) *MessageGenerationStoppedHandler {
+	return newTypedHandler(
+		callback,
+		func(u *Update) bool { return u.MessageGenerationStopped == nil },
+		func(c *Context) *types.MessageGenerationStopped { return c.MessageGenerationStopped },
+		func(c *Context, u *Update) { c.MessageGenerationStopped = u.MessageGenerationStopped },
 		filters,
 	)
 }

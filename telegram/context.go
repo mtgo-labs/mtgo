@@ -79,6 +79,16 @@ type Context struct {
 	// issues a widget query. Nil for all other update types.
 	WidgetQuery *types.WidgetQuery
 
+	// SharedWidgetQuery is populated when a forwarded message carrying a
+	// shared widget of the logged-in bot issues a widget query. Nil for all
+	// other update types.
+	SharedWidgetQuery *types.SharedWidgetQuery
+
+	// MessageGenerationStopped is populated when a user stops the generation
+	// of a message the bot was composing for them. Nil for all other update
+	// types.
+	MessageGenerationStopped *types.MessageGenerationStopped
+
 	// ChosenInlineResult is populated when a user selects a result from an
 	// inline query. Useful for tracking which inline result was picked. Nil
 	// for all other update types.

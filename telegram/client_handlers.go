@@ -489,6 +489,39 @@ func (c *Client) OnWidgetQuery(callback any, filters ...Filter) Handler {
 	return h
 }
 
+// OnSharedWidgetQuery registers a handler for shared widget queries: a
+// forwarded message carrying a shared widget of the bot asking it for data
+// (window.TelegramWidget.request in the widget's JavaScript). Answer with
+// [BotsMethods.AnswerWidgetQuery]. The callback must be one of:
+//   - func(*Context)
+//   - func(*Client, *types.SharedWidgetQuery)
+//   - func(*Context, *types.SharedWidgetQuery)
+//   - func(*Context, *Client, *types.SharedWidgetQuery)
+//
+// Optional filters restrict which queries trigger the handler. Returns the
+// registered Handler for later removal.
+func (c *Client) OnSharedWidgetQuery(callback any, filters ...Filter) Handler {
+	h := NewSharedWidgetQueryHandler(callback, filters...)
+	c.registerHandler(h)
+	return h
+}
+
+// OnStoppedMessageGeneration registers a handler for updates about a user
+// stopping the generation of a message the bot was composing for them. The
+// callback must be one of:
+//   - func(*Context)
+//   - func(*Client, *types.MessageGenerationStopped)
+//   - func(*Context, *types.MessageGenerationStopped)
+//   - func(*Context, *Client, *types.MessageGenerationStopped)
+//
+// Optional filters restrict which updates trigger the handler. Returns the
+// registered Handler for later removal.
+func (c *Client) OnStoppedMessageGeneration(callback any, filters ...Filter) Handler {
+	h := NewMessageGenerationStoppedHandler(callback, filters...)
+	c.registerHandler(h)
+	return h
+}
+
 // OnChatMemberUpdated is [OnChatMember] under the update's name.
 func (c *Client) OnChatMemberUpdated(callback any, filters ...Filter) Handler {
 	return c.OnChatMember(callback, filters...)

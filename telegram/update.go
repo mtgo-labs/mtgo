@@ -34,6 +34,12 @@ type Update struct {
 	// WidgetQuery is populated when a widget message of the logged-in bot
 	// issues a widget query.
 	WidgetQuery *types.WidgetQuery
+	// SharedWidgetQuery is populated when a forwarded message carrying a
+	// shared widget of the logged-in bot issues a widget query.
+	SharedWidgetQuery *types.SharedWidgetQuery
+	// MessageGenerationStopped is populated when a user stops the generation
+	// of a message the bot was composing for them.
+	MessageGenerationStopped *types.MessageGenerationStopped
 	// ChosenInlineResult is populated when a user selects a result from an inline query.
 	ChosenInlineResult *types.ChosenInlineResult
 	// UserStatus is populated when a contact's online/offline status changes.

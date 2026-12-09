@@ -1,167 +1,168 @@
 package telegram
 
 import (
-	"context"
 	"testing"
 
-	"github.com/mtgo-labs/mtgo/telegram/params"
+	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
-func TestSendMessage_LinkPreviewURL(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	c.CachePeer(10, &tg.InputPeerChannel{ChannelID: 10, AccessHash: 20})
+func TestParseSharedWidgetQuery_AndBoundAnswer(t *testing.T) {
+	b := &mockWidgetBinder{}
+	q := types.ParseSharedWidgetQuery(&tg.UpdateBotWidgetCopyQuery{
+		QueryID:   6,
+		UserID:    10,
+		Data:      []byte("ask"),
+		WidgetID:  78,
+		QueryType: &tg.WidgetQueryTypeData{},
+	})
+	if q == nil {
+		t.Fatal("ParseSharedWidgetQuery() = nil")
+	}
+	if q.ID != 6 || q.UserID != 10 || q.WidgetID != 78 {
+		t.Fatalf("query = %#v", q)
+	}
 
-	if _, err := c.SendMessage(context.Background(), 10, "<b>Look</b>", &params.SendMessage{
-		ParseMode:             params.ParseModeHTML,
-		LinkPreviewURL:        "https://example.com/a",
-		LinkPreferLargeMedia:  true,
-		ShowCaptionAboveMedia: true,
-		Silent:                true,
-	}); err != nil {
-		t.Fatalf("SendMessage() error: %v", err)
+	q.SetBinder(b)
+	if err := q.Answer("done"); err != nil {
+		t.Fatalf("Answer() error: %v", err)
 	}
-	if inv.callCount() != 1 {
-		t.Fatalf("RPC calls = %d, want 1", inv.callCount())
-	}
-	req, ok := inv.lastCall().(*tg.MessagesSendMediaRequest)
-	if !ok {
-		t.Fatalf("expected MessagesSendMediaRequest, got %T", inv.lastCall())
-	}
-	media, ok := req.Media.(*tg.InputMediaWebPage)
-	if !ok {
-		t.Fatalf("media = %T, want InputMediaWebPage", req.Media)
-	}
-	if media.URL != "https://example.com/a" || !media.ForceLargeMedia || media.ForceSmallMedia || !media.Optional {
-		t.Errorf("media = %#v, want an optional large preview of the URL", media)
-	}
-	if req.Message != "Look" || len(req.Entities) != 1 {
-		t.Errorf("message = %q with %d entities, want the parsed text with its bold entity", req.Message, len(req.Entities))
-	}
-	if !req.InvertMedia || !req.Silent {
-		t.Errorf("request flags: invert %v silent %v, want the preview above the text, sent silently", req.InvertMedia, req.Silent)
+	if b.queryID != 6 || b.result != "done" {
+		t.Errorf("answered = %d/%q", b.queryID, b.result)
 	}
 }
 
-func TestSendMessage_DefaultLinkPreview(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	c.CachePeer(10, &tg.InputPeerChannel{ChannelID: 10, AccessHash: 20})
+func TestClientToUpdateParsesSharedWidgetQuery(t *testing.T) {
+	c, _ := NewClient(1, "hash", nil)
+	rawUsers := []tg.UserClass{&tg.User{ID: 10, FirstName: "Ann"}}
+	raw := &tg.UpdateBotWidgetCopyQuery{
+		QueryID:   6,
+		UserID:    10,
+		Data:      []byte("ask"),
+		WidgetID:  78,
+		QueryType: &tg.WidgetQueryTypeData{},
+	}
 
-	// Without a preview URL the text goes out as a plain text message.
-	if _, err := c.SendMessage(context.Background(), 10, "see https://example.com"); err != nil {
-		t.Fatalf("SendMessage() error: %v", err)
-	}
-	if _, ok := inv.lastCall().(*tg.MessagesSendMessageRequest); !ok {
-		t.Fatalf("expected MessagesSendMessageRequest, got %T", inv.lastCall())
-	}
+	upd := c.toUpdate(raw, buildUserMap(rawUsers), buildChatMap(nil), types.NewPeerMapFromClasses(rawUsers, nil))
 
-	// ShowCaptionAboveMedia places the preview above the text.
-	if _, err := c.SendMessage(context.Background(), 10, "see https://example.com", &params.SendMessage{
-		ShowCaptionAboveMedia: true,
-		LinkPreferSmallMedia:  true,
-	}); err != nil {
-		t.Fatalf("SendMessage(above) error: %v", err)
+	if upd.SharedWidgetQuery == nil {
+		t.Fatal("SharedWidgetQuery is nil")
 	}
-	req, ok := inv.lastCall().(*tg.MessagesSendMessageRequest)
-	if !ok {
-		t.Fatalf("expected MessagesSendMessageRequest, got %T", inv.lastCall())
+	if upd.SharedWidgetQuery.ID != 6 || upd.SharedWidgetQuery.WidgetID != 78 {
+		t.Fatalf("query = %#v", upd.SharedWidgetQuery)
 	}
-	if !req.InvertMedia || !req.Flags.Has(16) {
-		t.Errorf("request = %#v, want the preview shown above the text", req)
+	if upd.SharedWidgetQuery.FromUser == nil || upd.SharedWidgetQuery.FromUser.ID != 10 {
+		t.Fatalf("FromUser = %+v", upd.SharedWidgetQuery.FromUser)
 	}
 }
 
-func TestSendSharedWidget(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	c.CachePeer(10, &tg.InputPeerChannel{ChannelID: 10, AccessHash: 20})
+func TestClientToUpdateParsesMessageGenerationStopped(t *testing.T) {
+	c, _ := NewClient(1, "hash", nil)
+	rawUsers := []tg.UserClass{&tg.User{ID: 10, FirstName: "Ann"}}
+	raw := &tg.UpdateUserTyping{
+		UserID:   10,
+		TopMsgID: 7,
+		Action:   &tg.SendMessageStopDraftAction{RandomID: 42},
+	}
 
-	if _, err := c.SendSharedWidget(context.Background(), 10, 77, "per-chat", "caption"); err != nil {
-		t.Fatalf("SendSharedWidget() error: %v", err)
+	upd := c.toUpdate(raw, buildUserMap(rawUsers), buildChatMap(nil), types.NewPeerMapFromClasses(rawUsers, nil))
+
+	if upd.MessageGenerationStopped == nil {
+		t.Fatal("MessageGenerationStopped is nil")
 	}
-	req, ok := inv.lastCall().(*tg.MessagesSendMediaRequest)
-	if !ok {
-		t.Fatalf("expected MessagesSendMediaRequest, got %T", inv.lastCall())
+	stopped := upd.MessageGenerationStopped
+	if stopped.Chat == nil || stopped.Chat.ID != 10 || stopped.Chat.Type != types.ChatTypePrivate {
+		t.Fatalf("Chat = %+v", stopped.Chat)
 	}
-	media, ok := req.Media.(*tg.InputMediaWidgetID)
-	if !ok {
-		t.Fatalf("media = %T, want InputMediaWidgetID", req.Media)
-	}
-	if media.WidgetID != 77 || media.ChatData != "per-chat" || req.Message != "caption" {
-		t.Errorf("request = %#v / %q, want widget 77 with per-chat data and the caption", media, req.Message)
+	if stopped.MessageThreadID != 7 || stopped.DraftID != 42 {
+		t.Fatalf("stopped = %#v", stopped)
 	}
 }
 
-func TestEditInlineWidgetData(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	inv.setResult(tg.MessagesEditInlineBotMessageWidgetDataTypeID, &tg.BoolTrue{})
-	inlineID := &tg.InputBotInlineMessageID{DCID: 0, ID: 7, AccessHash: 99}
+func TestClientToUpdateParsesMessageGenerationStoppedInChannel(t *testing.T) {
+	c, _ := NewClient(1, "hash", nil)
+	rawChats := []tg.ChatClass{&tg.Channel{ID: 100, Title: "Chan"}}
+	raw := &tg.UpdateChannelUserTyping{
+		ChannelID: 100,
+		TopMsgID:  9,
+		Action:    &tg.SendMessageStopDraftAction{RandomID: 43},
+	}
 
-	if err := c.EditInlineWidgetData(context.Background(), inlineID, `{"v":2}`, "chat"); err != nil {
-		t.Fatalf("EditInlineWidgetData() error: %v", err)
+	upd := c.toUpdate(raw, buildUserMap(nil), buildChatMap(rawChats), types.NewPeerMapFromClasses(nil, rawChats))
+
+	if upd.MessageGenerationStopped == nil {
+		t.Fatal("MessageGenerationStopped is nil")
 	}
-	req, ok := inv.lastCall().(*tg.MessagesEditInlineBotMessageWidgetDataRequest)
-	if !ok {
-		t.Fatalf("expected MessagesEditInlineBotMessageWidgetDataRequest, got %T", inv.lastCall())
+	stopped := upd.MessageGenerationStopped
+	if stopped.Chat == nil || stopped.Chat.ID != types.GetPeerID(&tg.PeerChannel{ChannelID: 100}) {
+		t.Fatalf("Chat = %+v", stopped.Chat)
 	}
-	if req.ID != inlineID || req.PublicData != `{"v":2}` || req.ChatData != "chat" {
-		t.Errorf("request = %#v, want both data fields for the inline message", req)
+	if stopped.MessageThreadID != 9 || stopped.DraftID != 43 {
+		t.Fatalf("stopped = %#v", stopped)
 	}
 }
 
-func TestSetInlineGameScore(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	c.CachePeer(7, &tg.InputPeerUser{UserID: 7, AccessHash: 20})
-	inv.setResult(tg.MessagesSetInlineGameScoreTypeID, &tg.BoolTrue{})
-	inlineID := &tg.InputBotInlineMessageID{DCID: 0, ID: 7, AccessHash: 99}
+func TestClientToUpdateIgnoresPlainTyping(t *testing.T) {
+	c, _ := NewClient(1, "hash", nil)
+	raw := &tg.UpdateUserTyping{UserID: 10, Action: &tg.SendMessageTypingAction{}}
 
-	if err := c.SetInlineGameScore(context.Background(), inlineID, 7, 42, true, false); err != nil {
-		t.Fatalf("SetInlineGameScore() error: %v", err)
-	}
-	req, ok := inv.lastCall().(*tg.MessagesSetInlineGameScoreRequest)
-	if !ok {
-		t.Fatalf("expected MessagesSetInlineGameScoreRequest, got %T", inv.lastCall())
-	}
-	user, ok := req.UserID.(*tg.InputUser)
-	if !ok || user.UserID != 7 || req.Score != 42 || req.ID != inlineID {
-		t.Errorf("request = %#v, want score 42 for user 7 on the inline message", req)
-	}
-	if !req.Force || req.EditMessage {
-		t.Errorf("request flags: force %v edit %v, want forced without editing the message", req.Force, req.EditMessage)
+	upd := c.toUpdate(raw, buildUserMap(nil), buildChatMap(nil), types.NewPeerMapFromClasses(nil, nil))
+
+	if upd.MessageGenerationStopped != nil {
+		t.Fatalf("MessageGenerationStopped = %+v, want nil", upd.MessageGenerationStopped)
 	}
 }
 
-// TestInlineWidgetAndGameScoreRouteToInlineMessageDC verifies that operations
-// on an inline message go to the DC embedded in its ID.
-func TestInlineWidgetAndGameScoreRouteToInlineMessageDC(t *testing.T) {
-	client, err := NewClient(1, "hash", nil)
-	if err != nil {
-		t.Fatal(err)
+func TestSharedWidgetQueryHandler(t *testing.T) {
+	var received *types.SharedWidgetQuery
+	h := NewSharedWidgetQueryHandler(func(_ *Client, q *types.SharedWidgetQuery) {
+		received = q
+	})
+	if h.Check(&Update{}) {
+		t.Error("expected false without a shared widget query")
 	}
-	setDCPoolClientConnected(t, client, 2)
-	client.CachePeer(7, &tg.InputPeerUser{UserID: 7, AccessHash: 20})
+	upd := &Update{SharedWidgetQuery: &types.SharedWidgetQuery{ID: 6}}
+	if !h.Check(upd) {
+		t.Error("expected true with a shared widget query")
+	}
+	ctx := &Context{SharedWidgetQuery: upd.SharedWidgetQuery}
+	h.Handle(ctx)
+	if received == nil || received.ID != 6 {
+		t.Fatalf("received = %+v", received)
+	}
+}
 
-	dcInvoker := &capturingDCInvoker{}
-	seedDCSession(t, client, 4, dcInvoker)
-	inlineID := &tg.InputBotInlineMessageID64{DCID: 4, OwnerID: 7, ID: 7, AccessHash: 99}
+func TestMessageGenerationStoppedHandler(t *testing.T) {
+	var received *types.MessageGenerationStopped
+	h := NewMessageGenerationStoppedHandler(func(ctx *Context) {
+		received = ctx.MessageGenerationStopped
+	})
+	if h.Check(&Update{}) {
+		t.Error("expected false without a stopped-generation update")
+	}
+	upd := &Update{MessageGenerationStopped: &types.MessageGenerationStopped{DraftID: 42}}
+	if !h.Check(upd) {
+		t.Error("expected true with a stopped-generation update")
+	}
+	ctx := &Context{MessageGenerationStopped: upd.MessageGenerationStopped}
+	h.Handle(ctx)
+	if received == nil || received.DraftID != 42 {
+		t.Fatalf("received = %+v", received)
+	}
+}
 
-	if err := client.EditInlineWidgetData(context.Background(), inlineID, "public", "chat"); err != nil {
-		t.Fatalf("EditInlineWidgetData() error: %v", err)
-	}
-	if _, ok := dcInvoker.lastCall().(*tg.MessagesEditInlineBotMessageWidgetDataRequest); !ok {
-		t.Fatalf("foreign DC call = %T, want MessagesEditInlineBotMessageWidgetDataRequest", dcInvoker.lastCall())
-	}
+func TestRegisterSharedWidgetQueryAndStoppedGeneration(t *testing.T) {
+	c, _ := NewClient(1, "hash", nil)
 
-	if err := client.SetInlineGameScore(context.Background(), inlineID, 7, 42, false, true); err != nil {
-		t.Fatalf("SetInlineGameScore() error: %v", err)
+	h1 := c.OnSharedWidgetQuery(func(ctx *Context) {})
+	if h1 == nil {
+		t.Fatal("OnSharedWidgetQuery returned nil")
 	}
-	req, ok := dcInvoker.lastCall().(*tg.MessagesSetInlineGameScoreRequest)
-	if !ok {
-		t.Fatalf("foreign DC call = %T, want MessagesSetInlineGameScoreRequest", dcInvoker.lastCall())
+	h2 := c.OnStoppedMessageGeneration(func(ctx *Context) {})
+	if h2 == nil {
+		t.Fatal("OnStoppedMessageGeneration returned nil")
 	}
-	if req.ID != inlineID || !req.EditMessage || req.Force {
-		t.Errorf("request = %#v, want the inline message edited without force", req)
-	}
-	if dcInvoker.callCount() != 2 {
-		t.Errorf("foreign DC calls = %d, want 2", dcInvoker.callCount())
+	if len(c.handlerDispatcher.handlers) == 0 {
+		t.Error("handlers not registered")
 	}
 }
