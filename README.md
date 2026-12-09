@@ -24,7 +24,7 @@ low latency, and minimal raw-protocol overhead.
 ## Features
 
 - **Full MTProto 2.0** — encryption, key generation, CDNs, file transfers
-- **High-level client API** — twenty domain groups covering messages, chats, folders, users, contacts, account, auth, bots, business, premium, stories, payments and gifts, stickers, invite links, the TON wallet, and interactive widgets
+- **High-level client API** — twenty-one domain groups covering messages, chats, folders, users, contacts, account, auth, bots, business, premium, stories, payments and gifts, stickers, invite links, the TON wallet, interactive widgets, and the newsfeed
 - **Handler-based updates** — register handlers with filters, priorities, and handler groups
 - **Middleware** — invoker-level (RPC calls) and handler-level (update dispatch) middleware chains
 - **Plugin system** — lifecycle plugins with `Start`/`Stop` hooks
