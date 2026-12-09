@@ -208,6 +208,12 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		flags.Set(3)
 	}
 
+	// An ephemeral message goes through its own request. One with a preview
+	// URL is sent by the media path below, which takes the same turn.
+	if opt.Ephemeral != nil && opt.LinkPreviewURL == "" {
+		return c.sendEphemeralMessage(ctx, peer, nil, sendText, entities, opt)
+	}
+
 	// An explicit preview URL turns the text into a web-page media message.
 	if opt.LinkPreviewURL != "" {
 		// The text is already parsed; hand over its entities so the media
@@ -720,6 +726,11 @@ func (c *Client) sendMediaInternal(ctx context.Context, peer tg.InputPeerClass, 
 		flags |= (1 << 3)
 	}
 
+	// An ephemeral message is sent through its own request, media included.
+	if opt.Ephemeral != nil {
+		return c.sendEphemeralMessage(ctx, peer, media, sendCaption, entities, opt)
+	}
+
 	req := &tg.MessagesSendMediaRequest{
 		Flags:       flags,
 		Silent:      opt.Silent || opt.DisableNotification,
@@ -776,6 +787,18 @@ func extractSingleMessage(result tg.UpdatesClass, binder types.MessageBinder) (*
 				return m, nil
 			case *tg.UpdateEditChannelMessage:
 				m := types.ParseMessage(upd.Message, pm)
+				if m != nil {
+					m.SetBinder(binder)
+				}
+				return m, nil
+			case *tg.UpdateNewEphemeralMessage:
+				m := types.ParseEphemeralMessage(upd.Message, pm)
+				if m != nil {
+					m.SetBinder(binder)
+				}
+				return m, nil
+			case *tg.UpdateEditEphemeralMessage:
+				m := types.ParseEphemeralMessage(upd.Message, pm)
 				if m != nil {
 					m.SetBinder(binder)
 				}

@@ -127,6 +127,9 @@ type SendMessage struct {
 	// LinkPreferSmallMedia shrinks it. Both need LinkPreviewURL.
 	LinkPreferLargeMedia bool
 	LinkPreferSmallMedia bool
+	// Ephemeral sends the message as an ephemeral message instead of a
+	// regular one, through the ephemeral message request.
+	Ephemeral *EphemeralMessageParameters
 }
 
 // EditMessage holds all configurable options for the edit-message Telegram

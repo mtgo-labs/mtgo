@@ -3699,10 +3699,24 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 		upd.EditedMessage = types.ParseMessage(v.Message, pm)
 		bindMessage(upd.EditedMessage, c)
 		c.resolveMessagePeers(upd.EditedMessage, users, chats)
+	case *tg.UpdateNewEphemeralMessage:
+		upd.Message = types.ParseEphemeralMessage(v.Message, pm)
+		bindMessage(upd.Message, c)
+		c.resolveMessagePeers(upd.Message, users, chats)
+	case *tg.UpdateEditEphemeralMessage:
+		upd.EditedMessage = types.ParseEphemeralMessage(v.Message, pm)
+		bindMessage(upd.EditedMessage, c)
+		c.resolveMessagePeers(upd.EditedMessage, users, chats)
 	case *tg.UpdateDeleteMessages:
 		upd.DeletedMessages = &types.DeletedMessages{Messages: v.Messages}
 	case *tg.UpdateDeleteChannelMessages:
 		upd.DeletedMessages = &types.DeletedMessages{Messages: v.Messages, ChatID: v.ChannelID}
+	case *tg.UpdateDeleteEphemeralMessages:
+		deleted := &types.DeletedMessages{Messages: v.Ids}
+		if chat, ok := peerid.RawFromPeer(v.Peer); ok {
+			deleted.ChatID = chat
+		}
+		upd.DeletedMessages = deleted
 	case *tg.UpdateBotCallbackQuery:
 		upd.CallbackQuery = types.ParseCallbackQuery(v)
 		if upd.CallbackQuery != nil {

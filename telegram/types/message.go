@@ -131,6 +131,13 @@ type Message struct {
 	SendPaidMessagesStars int64
 	// RepeatPeriod is the repeat period in seconds for scheduled messages.
 	RepeatPeriod int32
+	// EphemeralMessageID is the identifier of the ephemeral message; 0 for
+	// regular messages. Ephemeral replies and edits use it in place of a
+	// regular message ID.
+	EphemeralMessageID int32
+	// ReceiverUserID is the user an ephemeral message is shown to; 0 for
+	// regular messages.
+	ReceiverUserID int64
 	// SummaryLanguageCode is the language code available for message summaries.
 	SummaryLanguageCode                     string
 	GuestQueryID                            string
@@ -483,6 +490,34 @@ func ParseMessage(raw tg.MessageClass, pm *PeerMap) *Message {
 		return parseServiceMessage(r, pm)
 	}
 	return nil
+}
+
+// ParseEphemeralMessage converts an MTProto ephemeral message into a Message.
+// The message ID names an ephemeral message, kept in EphemeralMessageID; the
+// receiver is the user the message is shown to. Returns nil if raw is nil.
+func ParseEphemeralMessage(raw *tg.EphemeralMessage, pm *PeerMap) *Message {
+	if raw == nil {
+		return nil
+	}
+	converted := &tg.Message{
+		Flags:       raw.Flags,
+		Out:         raw.Out,
+		InvertMedia: raw.InvertMedia,
+		Noforwards:  raw.Noforwards,
+		ID:          raw.ID,
+		FromID:      raw.FromID,
+		PeerID:      raw.PeerID,
+		Date:        raw.Date,
+		Message:     raw.Message,
+		Entities:    raw.Entities,
+		Media:       raw.Media,
+		ReplyMarkup: raw.ReplyMarkup,
+		ReplyTo:     raw.ReplyTo,
+	}
+	m := parseRegularMessage(converted, pm)
+	m.EphemeralMessageID = raw.ID
+	m.ReceiverUserID = raw.ReceiverID
+	return m
 }
 
 func parseRegularMessage(raw *tg.Message, pm *PeerMap) *Message {
