@@ -117,6 +117,18 @@ type Chat struct {
 	ProfileColor    *ChatColor
 	Birthday        *Birthday
 	BotVerification *BotVerification
+	// CommunityID is the identifier of the community the chat belongs to. It
+	// is zero when the chat belongs to no community.
+	CommunityID int64
+	// Community is the community the chat belongs to. It is set when the
+	// community was part of the response the chat was parsed from.
+	Community *Community
+	// ShareTheme is the theme of the screen shown when sharing a link to the
+	// chat. It is filled from the full chat information.
+	ShareTheme *ChatShareTheme
+	// TonWalletCard is the TON wallet card shown on the profile page of the
+	// user. It is filled from the full user information.
+	TonWalletCard *TonWalletCard
 
 	AccessHash            int64
 	MembersCount          int
@@ -741,6 +753,7 @@ func ParseChatFromChat(raw tg.ChatClass) *Chat {
 			SubscriptionUntilDate:  time.Unix(int64(r.SubscriptionUntilDate), 0),
 			BotVerificationIcon:    r.BotVerificationIcon,
 			PaidMessageStarCount:   r.SendPaidMessagesStars,
+			CommunityID:            r.LinkedCommunityID,
 			Raw:                    r,
 		}
 		if r.Username != "" {
@@ -788,7 +801,7 @@ func ParseChatFromPeer(peer tg.PeerClass, pm *PeerMap) *Chat {
 		return &Chat{ID: -p.ChatID, Type: ChatTypeGroup}
 	case *tg.PeerChannel:
 		if ch, ok := pm.Channels[p.ChannelID]; ok {
-			return ParseChatFromChat(ch)
+			return FillChatCommunity(ParseChatFromChat(ch), pm)
 		}
 		return &Chat{ID: peerid.MarkChannel(p.ChannelID), Type: ChatTypeChannel}
 	}
@@ -938,6 +951,7 @@ func enrichChatFromChannelFull(c *Chat, f *tg.ChannelFull) {
 			c.CustomEmojiStickerSet = es.ShortName
 		}
 	}
+	c.ShareTheme = ParseChatShareTheme(f.ShareTheme)
 }
 
 func enrichChatFromUserFull(c *Chat, f *tg.UserFull) {
@@ -983,4 +997,6 @@ func enrichChatFromUserFull(c *Chat, f *tg.UserFull) {
 			Description:   textWithEntitiesText(f.BotVerification.Description),
 		}
 	}
+	c.ShareTheme = ParseChatShareTheme(f.ShareTheme)
+	c.TonWalletCard = ParseTonWalletCard(f.WalletCard)
 }

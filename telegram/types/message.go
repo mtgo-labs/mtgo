@@ -138,6 +138,22 @@ type Message struct {
 	// ReceiverUserID is the user an ephemeral message is shown to; 0 for
 	// regular messages.
 	ReceiverUserID int64
+	// CommunityChatAdded is set when the chat was added to a community.
+	CommunityChatAdded *CommunityChatAdded
+	// CommunityChatJoined is set when a user joined the chat from a
+	// community.
+	CommunityChatJoined *CommunityChatJoined
+	// CommunityChatRemoved is set when the chat was removed from a community.
+	CommunityChatRemoved *CommunityChatRemoved
+	// TonWalletTransfer is set when the service message describes a transfer
+	// made with a TON wallet.
+	TonWalletTransfer *TonWalletTransfer
+	// TonConnectRequest is set when the service message describes a request
+	// from a dApp received through TON Connect.
+	TonConnectRequest *TonConnectRequest
+	// PaidMessagesWaived is set when the sender used a link that allows
+	// messaging the recipient without paying Telegram Stars.
+	PaidMessagesWaived *PaidMessagesWaived
 	// SummaryLanguageCode is the language code available for message summaries.
 	SummaryLanguageCode                     string
 	GuestQueryID                            string
@@ -438,6 +454,27 @@ const (
 	// ServiceActionSuccessfulPayment indicates a user paid an invoice sent by
 	// this account. Details are in Message.SuccessfulPayment.
 	ServiceActionSuccessfulPayment
+	// ServiceActionGroupJoinedByRequest indicates a user joined by sending a
+	// join request that was approved. NewChatMembers carries the user.
+	ServiceActionGroupJoinedByRequest
+	// ServiceActionCommunityChatAdded indicates the chat was added to a
+	// community. Details are in Message.CommunityChatAdded.
+	ServiceActionCommunityChatAdded
+	// ServiceActionCommunityChatRemoved indicates the chat was removed from a
+	// community.
+	ServiceActionCommunityChatRemoved
+	// ServiceActionCommunityChatJoined indicates a user joined the chat from
+	// a community. Details are in Message.CommunityChatJoined.
+	ServiceActionCommunityChatJoined
+	// ServiceActionGiftedGrams indicates a transfer made with a TON wallet.
+	// Details are in Message.TonWalletTransfer.
+	ServiceActionGiftedGrams
+	// ServiceActionTonConnectRequest indicates a request from a dApp arrived
+	// through TON Connect. Details are in Message.TonConnectRequest.
+	ServiceActionTonConnectRequest
+	// ServiceActionPaidMessagesWaived indicates the sender used a link that
+	// allows messaging the recipient without paying Telegram Stars.
+	ServiceActionPaidMessagesWaived
 	// ServiceActionUnknown represents an unrecognized service action.
 	ServiceActionUnknown
 )
@@ -542,7 +579,7 @@ func parseRegularMessage(raw *tg.Message, pm *PeerMap) *Message {
 	}
 	if pm != nil && m.FromID > 0 {
 		if u, ok := pm.Users[m.FromID]; ok {
-			m.Sender = parseUserTL(u)
+			m.Sender = FillUserCommunity(parseUserTL(u), pm)
 			m.FromUser = m.Sender
 		}
 	}
@@ -718,7 +755,7 @@ func parseServiceMessage(raw *tg.MessageService, pm *PeerMap) *Message {
 	}
 	if pm != nil && m.FromID > 0 {
 		if u, ok := pm.Users[m.FromID]; ok {
-			m.Sender = parseUserTL(u)
+			m.Sender = FillUserCommunity(parseUserTL(u), pm)
 			m.FromUser = m.Sender
 		}
 	}
@@ -839,6 +876,32 @@ func (m *Message) setDirectServiceFields(raw tg.MessageActionClass, pm *PeerMap)
 	case *tg.MessageActionChannelMigrateFrom:
 		m.SupergroupChatCreated = true
 		m.MigrateFromChatID = -action.ChatID
+	case *tg.MessageActionChatJoinedByRequest:
+		// The user who joined is the sender of the service message.
+		if m.Sender != nil {
+			m.NewChatMembers = []*User{m.Sender}
+		} else if m.FromID > 0 {
+			m.NewChatMembers = []*User{userFromID(m.FromID, pm)}
+		}
+		m.ChatJoinType = ChatJoinTypeByRequest
+	case *tg.MessageActionChangeCommunity:
+		if action.CommunityID != 0 {
+			m.CommunityChatAdded = &CommunityChatAdded{Community: communityByID(pm, action.CommunityID)}
+		} else {
+			m.CommunityChatRemoved = &CommunityChatRemoved{}
+		}
+	case *tg.MessageActionChatJoinedViaCommunity:
+		m.CommunityChatJoined = &CommunityChatJoined{Community: communityByID(pm, action.CommunityID)}
+	case *tg.MessageActionGramTransfer:
+		senderID := m.FromID
+		if senderID == 0 {
+			senderID = m.ChatID
+		}
+		m.TonWalletTransfer = parseTonWalletTransfer(action, senderID, m.Out, pm)
+	case *tg.MessageActionWalletTonConnectRequest:
+		m.TonConnectRequest = ParseTonConnectRequest(action)
+	case *tg.MessageActionNoPaidMessagesTokenUsed:
+		m.PaidMessagesWaived = &PaidMessagesWaived{}
 	case *tg.MessageActionPinMessage:
 		m.Pinned = true
 	case *tg.MessageActionHistoryClear:
@@ -941,7 +1004,7 @@ func userFromID(id int64, pm *PeerMap) *User {
 	}
 	if pm != nil {
 		if u, ok := pm.Users[id]; ok {
-			return parseUserTL(u)
+			return FillUserCommunity(parseUserTL(u), pm)
 		}
 	}
 	return &User{ID: id}
@@ -1058,6 +1121,21 @@ func parseServiceAction(raw tg.MessageActionClass) *ServiceMessage {
 		return &ServiceMessage{Type: ServiceActionGroupMigrateTo}
 	case *tg.MessageActionChannelMigrateFrom:
 		return &ServiceMessage{Type: ServiceActionChannelMigrateFrom}
+	case *tg.MessageActionChatJoinedByRequest:
+		return &ServiceMessage{Type: ServiceActionGroupJoinedByRequest}
+	case *tg.MessageActionChangeCommunity:
+		if action.CommunityID != 0 {
+			return &ServiceMessage{Type: ServiceActionCommunityChatAdded}
+		}
+		return &ServiceMessage{Type: ServiceActionCommunityChatRemoved}
+	case *tg.MessageActionChatJoinedViaCommunity:
+		return &ServiceMessage{Type: ServiceActionCommunityChatJoined}
+	case *tg.MessageActionGramTransfer:
+		return &ServiceMessage{Type: ServiceActionGiftedGrams}
+	case *tg.MessageActionWalletTonConnectRequest:
+		return &ServiceMessage{Type: ServiceActionTonConnectRequest}
+	case *tg.MessageActionNoPaidMessagesTokenUsed:
+		return &ServiceMessage{Type: ServiceActionPaidMessagesWaived}
 	case *tg.MessageActionPinMessage:
 		return &ServiceMessage{Type: ServiceActionPinMessage}
 	case *tg.MessageActionHistoryClear:

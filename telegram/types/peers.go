@@ -22,6 +22,9 @@ type PeerMap struct {
 	Chats map[int64]*tg.Chat
 	// Channels maps channel/supergroup IDs to their TL channel objects.
 	Channels map[int64]*tg.Channel
+	// Communities maps community IDs to their TL community objects, which
+	// are either accessible or forbidden.
+	Communities map[int64]tg.ChatClass
 }
 
 // NewPeerMap creates a PeerMap from typed slices of users, chats, and channels.
@@ -61,9 +64,10 @@ func NewPeerMap(users []*tg.User, chats []*tg.Chat, channels []*tg.Channel) *Pee
 // than pre-separated typed slices.
 func NewPeerMapFromClasses(users []tg.UserClass, chats []tg.ChatClass) *PeerMap {
 	pm := &PeerMap{
-		Users:    make(map[int64]*tg.User, len(users)),
-		Chats:    make(map[int64]*tg.Chat),
-		Channels: make(map[int64]*tg.Channel),
+		Users:       make(map[int64]*tg.User, len(users)),
+		Chats:       make(map[int64]*tg.Chat),
+		Channels:    make(map[int64]*tg.Channel),
+		Communities: make(map[int64]tg.ChatClass),
 	}
 	for _, u := range users {
 		if v, ok := u.(*tg.User); ok && v != nil {
@@ -79,6 +83,14 @@ func NewPeerMapFromClasses(users []tg.UserClass, chats []tg.ChatClass) *PeerMap 
 		case *tg.Channel:
 			if v != nil {
 				pm.Channels[v.ID] = v
+			}
+		case *tg.Community:
+			if v != nil {
+				pm.Communities[v.ID] = v
+			}
+		case *tg.CommunityForbidden:
+			if v != nil {
+				pm.Communities[v.ID] = v
 			}
 		}
 	}
@@ -107,7 +119,7 @@ func getUserFromPM(pm *PeerMap, id int64) *User {
 		return &User{ID: id}
 	}
 	if u, ok := pm.Users[id]; ok && u != nil {
-		return ParseUser(u)
+		return FillUserCommunity(ParseUser(u), pm)
 	}
 	return &User{ID: id}
 }

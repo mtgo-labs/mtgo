@@ -85,6 +85,12 @@ type User struct {
 	Usernames       []*Username
 	BotVerification *BotVerification
 	Birthday        *Birthday
+	// CommunityID is the identifier of the community the user belongs to. It
+	// is zero when the user belongs to no community.
+	CommunityID int64
+	// Community is the community the user belongs to. It is set when the
+	// community was part of the response the user was parsed from.
+	Community *Community
 
 	BotInfoVersion       int32
 	BotActiveUsers       int32
@@ -213,6 +219,7 @@ func ParseUser(raw tg.UserClass) *User {
 func parseUserTL(raw *tg.User) *User {
 	u := &User{
 		ID:                         raw.ID,
+		CommunityID:                raw.LinkedCommunityID,
 		IsSelf:                     raw.Self,
 		IsContact:                  raw.Contact,
 		IsMutualContact:            raw.MutualContact,
