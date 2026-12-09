@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/mtgo-labs/mtgo/telegram/params"
 	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
 )
@@ -113,41 +114,91 @@ func (c *ChatMethods) DeleteForumTopic(ctx context.Context, chatID int64, topicI
 	return err
 }
 
-func (c *ChatMethods) GetForumTopics(ctx context.Context, chatID int64, query string, limit int, offsetDate int32, offsetTopic int32) ([]*types.ForumTopic, error) {
+// GetForumTopics returns the topics of a forum, newest first, fetching as
+// many pages as needed to reach the limit (0 returns every topic).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - chatID: identifier of the forum channel
+//   - query: text to search for in the topic titles; empty returns every topic
+//   - limit: maximum number of topics to return; 0 returns every topic
+//   - offsetDate: Unix timestamp of the first topic to start from; use 0 to
+//     start from the most recent one
+//   - offsetTopic: ID of the first topic to start from; use 0 to start from
+//     the most recent one
+//   - opts: optional ID of the top message of the first topic to start from
+//
+// Returns the topics on success.
+//
+// Returns an error if:
+//   - the peer cannot be resolved
+//   - an RPC call fails
+func (c *ChatMethods) GetForumTopics(ctx context.Context, chatID int64, query string, limit int, offsetDate int32, offsetTopic int32, opts ...*params.GetForumTopics) ([]*types.ForumTopic, error) {
 	c.Log.Debugf("GetForumTopics chat_id=%d limit=%d", chatID, limit)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
+	opt := params.GetOptDef(&params.GetForumTopics{}, opts...)
 
-	if limit <= 0 {
-		limit = 100
-	}
-
-	var q string
-	if query != "" {
-		q = query
-	}
-
-	rpc := c.Raw()
-	result, err := rpc.MessagesGetForumTopics(ctx, &tg.MessagesGetForumTopicsRequest{
-		Peer:        peer,
-		Q:           q,
-		OffsetDate:  offsetDate,
-		OffsetTopic: offsetTopic,
-		Limit:       int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get forum topics: %w", err)
-	}
-
-	topics := make([]*types.ForumTopic, 0, len(result.Topics))
-	for _, t := range result.Topics {
-		if ft := types.ParseForumTopic(t); ft != nil {
-			topics = append(topics, ft)
+	total := listingTotal(limit)
+	size := int32(pageLimit(total, forumTopicsPageSize))
+	offsetID := opt.OffsetID
+	topics := make([]*types.ForumTopic, 0)
+	for {
+		result, err := c.Raw().MessagesGetForumTopics(ctx, &tg.MessagesGetForumTopicsRequest{
+			Peer:        peer,
+			Q:           query,
+			OffsetDate:  offsetDate,
+			OffsetID:    offsetID,
+			OffsetTopic: offsetTopic,
+			Limit:       size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get forum topics: %w", err)
+		}
+		pm := types.NewPeerMapFromClasses(result.Users, result.Chats)
+		messages := make(map[int32]*types.Message, len(result.Messages))
+		for _, message := range result.Messages {
+			if _, empty := message.(*tg.MessageEmpty); empty {
+				continue
+			}
+			if parsed := types.ParseMessage(message, pm); parsed != nil {
+				parsed.SetBinder(c)
+				messages[parsed.ID] = parsed
+			}
+		}
+		page := make([]*types.ForumTopic, 0, len(result.Topics))
+		for _, t := range result.Topics {
+			topic := types.ParseForumTopic(t, pm)
+			if topic == nil {
+				continue
+			}
+			// The top message is the parsed message when the page carries it.
+			if topic.TopMessage != nil {
+				if top := messages[topic.TopMessage.ID]; top != nil {
+					topic.TopMessage = top
+				}
+			}
+			page = append(page, topic)
+		}
+		if len(page) == 0 {
+			break
+		}
+		topics = append(topics, page...)
+		if len(topics) >= total {
+			break
+		}
+		// The next page starts right after the last topic of this one.
+		last := page[len(page)-1]
+		offsetTopic = last.ID
+		offsetID, offsetDate = 0, 0
+		if last.TopMessage != nil {
+			offsetID = last.TopMessage.ID
+			offsetDate = int32(last.TopMessage.Date.Unix())
 		}
 	}
-	return topics, nil
+	return trimListing(topics, total), nil
 }
 
 func extractForumTopicFromUpdates(result tg.UpdatesClass) (*types.ForumTopic, error) {

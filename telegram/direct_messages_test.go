@@ -45,9 +45,10 @@ func (p *pagedInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, decode 
 }
 
 func TestGetDirectMessagesTopics(t *testing.T) {
-	c, inv := newClientWithMock(t)
+	c, _ := newClientWithMock(t)
 	c.CachePeer(testForumChat, &tg.InputPeerChannel{ChannelID: 200, AccessHash: 7})
-	inv.setResult(tg.MessagesGetSavedDialogsTypeID, savedDialogsWithTopic())
+	paged := &pagedInvoker{Invoker: newMockMessagesInvoker(t), pages: []tg.TLObject{savedDialogsWithTopic(), &tg.MessagesSavedDialogs{}}}
+	c.testInvoker = paged
 
 	topics, err := c.GetDirectMessagesTopics(t.Context(), testForumChat, 0, true)
 	if err != nil {
@@ -63,12 +64,20 @@ func TestGetDirectMessagesTopics(t *testing.T) {
 	if topic.TopMessage == nil || topic.TopMessage.ID != 9 || topic.UnreadCount != 2 || topic.ReadInboxMaxID != 7 {
 		t.Fatalf("topic state = %+v", topic)
 	}
-	req, ok := inv.lastCall().(*tg.MessagesGetSavedDialogsRequest)
-	if !ok || !req.ExcludePinned || req.Limit != savedDialogsPageSize || inv.callCount() != 1 {
-		t.Fatalf("request = %#v calls=%d", inv.lastCall(), inv.callCount())
+	// A zero limit reads every topic: the empty second page ends the listing.
+	req, ok := paged.inputs[0].(*tg.MessagesGetSavedDialogsRequest)
+	if !ok || !req.ExcludePinned || req.Limit != savedDialogsPageSize || len(paged.inputs) != 2 {
+		t.Fatalf("request = %#v calls=%d", paged.inputs[0], len(paged.inputs))
 	}
 	if parent, ok := req.ParentPeer.(*tg.InputPeerChannel); !ok || parent.ChannelID != 200 {
 		t.Fatalf("parent = %#v", req.ParentPeer)
+	}
+	next, ok := paged.inputs[1].(*tg.MessagesGetSavedDialogsRequest)
+	if !ok || next.OffsetID != 9 || next.OffsetDate != 0 {
+		t.Fatalf("second request = %#v, want it to continue after topic message 9", paged.inputs[1])
+	}
+	if offset, ok := next.OffsetPeer.(*tg.InputPeerUser); !ok || offset.UserID != 55 {
+		t.Fatalf("second request offset peer = %#v, want user 55", next.OffsetPeer)
 	}
 }
 
@@ -85,14 +94,15 @@ func TestGetDirectMessagesTopicsPaginatesUpToLimit(t *testing.T) {
 		full.Users = append(full.Users, &tg.User{ID: userID, AccessHash: userID * 2})
 		full.Messages = append(full.Messages, &tg.Message{ID: int32(userID), Date: 1700000000, PeerID: &tg.PeerUser{UserID: userID}})
 	}
-	paged := &pagedInvoker{Invoker: newMockMessagesInvoker(t), pages: []tg.TLObject{full, savedDialogsWithTopic()}}
+	paged := &pagedInvoker{Invoker: newMockMessagesInvoker(t), pages: []tg.TLObject{full, savedDialogsWithTopic(), &tg.MessagesSavedDialogs{}}}
 	c.testInvoker = paged
 
 	topics, err := c.GetDirectMessagesTopics(t.Context(), testForumChat, 0, false)
 	if err != nil {
 		t.Fatalf("GetDirectMessagesTopics: %v", err)
 	}
-	if len(topics) != savedDialogsPageSize+1 || len(paged.inputs) != 2 {
+	// The listing only ends on the empty third page, even after a short one.
+	if len(topics) != savedDialogsPageSize+1 || len(paged.inputs) != 3 {
 		t.Fatalf("topics = %d, want %d; calls = %d", len(topics), savedDialogsPageSize+1, len(paged.inputs))
 	}
 	req, ok := paged.inputs[1].(*tg.MessagesGetSavedDialogsRequest)

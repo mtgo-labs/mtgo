@@ -253,90 +253,81 @@ const (
 	TopChatsChannels
 	// TopChatsPhoneCalls lists the peers most often called.
 	TopChatsPhoneCalls
-	// TopChatsForwardRecipients lists the peers the user forwards to most.
+	// TopChatsForwardRecipients lists the chats the user forwards messages to
+	// most. It is the same listing as TopChatsForwardChats.
 	TopChatsForwardRecipients
-	// TopChatsForwardChats lists the chats the user forwards to most.
+	// TopChatsForwardChats lists the chats the user forwards messages to most.
+	// It is the same listing as TopChatsForwardRecipients.
 	TopChatsForwardChats
 	// TopChatsMiniApps lists the mini apps used most.
 	TopChatsMiniApps
+	// TopChatsGuestBots lists the bots used most as guest bots.
+	TopChatsGuestBots
 )
 
-// rawCategory maps a top-chat category to its protocol representation.
-func (cat TopChatCategory) rawCategory() tg.TopPeerCategoryClass {
-	switch cat {
-	case TopChatsBots:
-		return &tg.TopPeerCategoryBotsPm{}
-	case TopChatsInlineBots:
-		return &tg.TopPeerCategoryBotsInline{}
-	case TopChatsGroups:
-		return &tg.TopPeerCategoryGroups{}
-	case TopChatsChannels:
-		return &tg.TopPeerCategoryChannels{}
-	case TopChatsPhoneCalls:
-		return &tg.TopPeerCategoryPhoneCalls{}
-	case TopChatsForwardRecipients:
-		return &tg.TopPeerCategoryForwardUsers{}
-	case TopChatsForwardChats:
-		return &tg.TopPeerCategoryForwardChats{}
-	case TopChatsMiniApps:
-		return &tg.TopPeerCategoryBotsApp{}
-	default:
-		return &tg.TopPeerCategoryCorrespondents{}
-	}
-}
-
 // GetTopChats returns the most frequently contacted chats in a category,
-// ordered by interaction frequency. A limit of 0 or less defaults to 10.
+// ordered by interaction frequency, fetching as many pages as needed to reach
+// the limit (0 returns all of them).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - category: the kind of chats to list
+//   - limit: maximum number of chats to return; 0 returns all of them
+//
+// Returns the chats on success.
+//
+// Returns an error if:
+//   - the RPC call fails
 func (c *ChatMethods) GetTopChats(ctx context.Context, category TopChatCategory, limit int) ([]*types.Chat, error) {
 	c.Log.Debugf("GetTopChats category=%d limit=%d", category, limit)
-	if limit <= 0 || limit > 100 {
-		limit = 10
-	}
-	req := &tg.ContactsGetTopPeersRequest{Limit: int32(limit)}
-	switch category {
-	case TopChatsBots:
-		req.BotsPm = true
-	case TopChatsInlineBots:
-		req.BotsInline = true
-	case TopChatsGroups:
-		req.Groups = true
-	case TopChatsChannels:
-		req.Channels = true
-	case TopChatsPhoneCalls:
-		req.PhoneCalls = true
-	case TopChatsForwardRecipients:
-		req.ForwardUsers = true
-	case TopChatsForwardChats:
-		req.ForwardChats = true
-	case TopChatsMiniApps:
-		req.BotsApp = true
-	default:
-		req.Correspondents = true
-	}
-
-	result, err := c.Raw().ContactsGetTopPeers(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("get top chats: %w", err)
-	}
-	top, ok := result.(*tg.ContactsTopPeers)
-	if !ok {
-		return nil, fmt.Errorf("get top chats: unexpected result %T", result)
-	}
-	want := category.rawCategory()
-	for _, cp := range top.Categories {
-		if cp == nil || cp.Category.ConstructorID() != want.ConstructorID() {
-			continue
+	total := listingTotal(limit)
+	size := int32(pageLimit(total, topPeersPageSize))
+	forwarded := category == TopChatsForwardRecipients || category == TopChatsForwardChats
+	chats := make([]*types.Chat, 0)
+	for offset := int32(0); ; {
+		result, err := c.Raw().ContactsGetTopPeers(ctx, &tg.ContactsGetTopPeersRequest{
+			Correspondents: category == TopChatsPeople,
+			BotsPm:         category == TopChatsBots,
+			BotsInline:     category == TopChatsInlineBots,
+			PhoneCalls:     category == TopChatsPhoneCalls,
+			ForwardUsers:   forwarded,
+			ForwardChats:   forwarded,
+			Groups:         category == TopChatsGroups,
+			Channels:       category == TopChatsChannels,
+			BotsApp:        category == TopChatsMiniApps,
+			BotsGuestchat:  category == TopChatsGuestBots,
+			Offset:         offset,
+			Limit:          size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get top chats: %w", err)
+		}
+		top, ok := result.(*tg.ContactsTopPeers)
+		if !ok {
+			return nil, fmt.Errorf("get top chats: unexpected result %T", result)
 		}
 		pm := types.NewPeerMapFromClasses(top.Users, top.Chats)
-		chats := make([]*types.Chat, 0, len(cp.Peers))
-		for _, p := range cp.Peers {
-			if parsed := types.ParseChatFromPeer(p.Peer, pm); parsed != nil {
-				chats = append(chats, parsed)
+		page := make([]*types.Chat, 0)
+		for _, cp := range top.Categories {
+			if cp == nil {
+				continue
+			}
+			for _, p := range cp.Peers {
+				if parsed := types.ParseChatFromPeer(p.Peer, pm); parsed != nil {
+					page = append(page, parsed)
+				}
 			}
 		}
-		return chats, nil
+		if len(page) == 0 {
+			break
+		}
+		chats = append(chats, page...)
+		if len(chats) >= total {
+			break
+		}
+		offset += int32(len(page))
 	}
-	return nil, nil
+	return trimListing(chats, total), nil
 }
 
 // GetChatNotificationSettings returns the current notification settings of a

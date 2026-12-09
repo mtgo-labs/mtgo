@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/mtgo-labs/mtgo/telegram/params"
+	"github.com/mtgo-labs/mtgo/telegram/peers"
 	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
 )
@@ -621,17 +623,22 @@ func (c *ChatMethods) GetChatMember(ctx context.Context, chatID int64, userID in
 	return types.ParseChannelParticipant(result, usersMap), nil
 }
 
-// GetChatMembers retrieves a paginated list of participants in a channel or
-// supergroup.
+// GetChatMembers retrieves the members of a chat, fetching as many pages as
+// needed to reach the limit (0 returns every member). A basic group is listed
+// in full by its full information, whatever the limit is.
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
-//   - chatID: identifier of the target channel (ChatRef)
-//   - limit: maximum number of members to return (defaults to 200 if <= 0)
-//   - offset: number of members to skip for pagination
+//   - chatID: identifier of the target chat: a basic group, supergroup or channel
+//   - limit: maximum number of members to return; 0 returns every member
+//   - offset: number of members to skip before the listing starts
+//   - opts: optional member filter and its query
 //
-// Returns a slice of types.ChatMember, or an error if the channel cannot be
-// resolved or the server returns an unexpected response type.
+// Returns the members on success.
+//
+// Returns an error if:
+//   - the chat cannot be resolved or is not a chat
+//   - an RPC call fails
 //
 // Example:
 //
@@ -642,51 +649,48 @@ func (c *ChatMethods) GetChatMember(ctx context.Context, chatID int64, userID in
 //	for _, m := range members {
 //	    fmt.Printf("%s (ID: %d)\n", m.User.FirstName, m.User.ID)
 //	}
-func (c *ChatMethods) GetChatMembers(ctx context.Context, chatID int64, limit int, offset int) ([]*types.ChatMember, error) {
-	ch, err := resolveChannelID(ctx, c.Client, chatID)
+func (c *ChatMethods) GetChatMembers(ctx context.Context, chatID int64, limit int, offset int, opts ...*params.GetChatMembers) ([]*types.ChatMember, error) {
+	opt := params.GetOptDef(&params.GetChatMembers{}, opts...)
+	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-
-	if limit <= 0 {
-		limit = 200
+	if chat, ok := peer.(*tg.InputPeerChat); ok {
+		return c.basicGroupMembers(ctx, chat.ChatID)
 	}
-
-	rpc := c.Raw()
-	result, err := rpc.ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
-		Channel: ch,
-		Filter:  &tg.ChannelParticipantsSearch{},
-		Offset:  int32(offset),
-		Limit:   int32(limit),
-	})
+	ch, err := peers.InputPeerToChannel(peer)
 	if err != nil {
 		return nil, fmt.Errorf("get participants: %w", err)
 	}
 
-	var participants []tg.ChannelParticipantClass
-	var users []tg.UserClass
-
-	switch v := result.(type) {
-	case *tg.ChannelsChannelParticipants:
-		participants = v.Participants
-		users = v.Users
-	default:
-		return nil, fmt.Errorf("unexpected participants type %T", result)
-	}
-
-	pm := make(map[int64]tg.UserClass)
-	for _, u := range users {
-		if v, ok := u.(*tg.User); ok && v != nil {
-			pm[v.ID] = u
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, chatMembersPageSize))
+	members := make([]*types.ChatMember, 0)
+	for skipped := int32(offset); ; {
+		result, err := c.Raw().ChannelsGetParticipants(ctx, &tg.ChannelsGetParticipantsRequest{
+			Channel: ch,
+			Filter:  opt.Filter.Filter(opt.Query),
+			Offset:  skipped,
+			Limit:   size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get participants: %w", err)
 		}
-	}
-	members := make([]*types.ChatMember, 0, len(participants))
-	for _, p := range participants {
-		if m := types.ParseChannelParticipant(p, pm); m != nil {
-			members = append(members, m)
+		page, ok := result.(*tg.ChannelsChannelParticipants)
+		if !ok {
+			return nil, fmt.Errorf("unexpected participants type %T", result)
 		}
+		found := channelMembers(page)
+		if len(found) == 0 {
+			break
+		}
+		members = append(members, found...)
+		if len(members) >= total {
+			break
+		}
+		skipped += int32(len(found))
 	}
-	return members, nil
+	return trimListing(members, total), nil
 }
 
 // GetChatMembersCount returns the total number of participants in a channel or
@@ -1051,52 +1055,92 @@ func (c *ChatMethods) SetSlowMode(ctx context.Context, chatID int64, seconds int
 	return err
 }
 
-// GetChatEventLog retrieves administrative events from a channel or supergroup's
-// audit log. Only administrators with the appropriate rights can access this.
-// Events include actions like member joins, permission changes, message edits,
-// and deletions.
+// GetChatEventLog retrieves the administrative log of a channel or supergroup,
+// newest event first, fetching as many pages as needed to reach the limit (0
+// returns the whole log).
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
 //   - chatID: identifier of the target channel (ChatRef)
-//   - query: search string to filter events (empty for all events)
-//   - limit: maximum number of events to return (defaults to 100 if <= 0)
+//   - query: text to search for in the events; empty returns every event
+//   - limit: maximum number of events to return; 0 returns the whole log
+//   - opts: optional event ID to continue from, event filters and administrator
+//     IDs
 //
-// Returns a slice of types.ChatEvent entries, or an error if the channel cannot
-// be resolved or the RPC call fails.
-func (c *ChatMethods) GetChatEventLog(ctx context.Context, chatID int64, query string, limit int) ([]*types.ChatEvent, error) {
+// Returns the events on success.
+//
+// Returns an error if:
+//   - the channel cannot be resolved
+//   - an administrator cannot be resolved
+//   - an RPC call fails
+//
+// Example:
+//
+//	events, err := client.GetChatEventLog(ctx, chatID, "", 100,
+//		&params.GetChatEventLog{Filters: &params.ChatEventLogFilters{MessageDeletions: true}},
+//	)
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	for _, event := range events {
+//		fmt.Println(event.Date, event.Action)
+//	}
+func (c *ChatMethods) GetChatEventLog(ctx context.Context, chatID int64, query string, limit int, opts ...*params.GetChatEventLog) ([]*types.ChatEvent, error) {
 	ch, err := resolveChannelID(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, err
 	}
-	if limit <= 0 {
-		limit = 100
-	}
-	rpc := c.Raw()
-	result, err := rpc.ChannelsGetAdminLog(ctx, &tg.ChannelsGetAdminLogRequest{
-		Channel: ch,
-		Q:       query,
-		MaxID:   0,
-		MinID:   0,
-		Limit:   int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get admin log: %w", err)
-	}
-	users := make(map[int64]tg.UserClass, len(result.Users))
-	for _, u := range result.Users {
-		if user, ok := u.(*tg.User); ok {
-			users[user.ID] = u
+	opt := params.GetOptDef(&params.GetChatEventLog{}, opts...)
+	var admins []tg.InputUserClass
+	if opt.UserIDs != nil {
+		admins = make([]tg.InputUserClass, 0, len(opt.UserIDs))
+		for _, id := range opt.UserIDs {
+			user, err := resolveUserID(ctx, c.Client, id)
+			if err != nil {
+				return nil, fmt.Errorf("resolve admin: %w", err)
+			}
+			admins = append(admins, user)
 		}
 	}
-	pm := types.NewPeerMapFromClasses(result.Users, result.Chats)
-	events := make([]*types.ChatEvent, 0, len(result.Events))
-	for _, e := range result.Events {
-		if parsed := types.ParseChatEvent(e, users, pm); parsed != nil {
-			events = append(events, parsed)
+
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, adminLogPageSize))
+	events := make([]*types.ChatEvent, 0)
+	for maxID := opt.OffsetID; ; {
+		result, err := c.Raw().ChannelsGetAdminLog(ctx, &tg.ChannelsGetAdminLogRequest{
+			Channel:      ch,
+			Q:            query,
+			EventsFilter: opt.Filters.Filter(),
+			Admins:       admins,
+			MaxID:        maxID,
+			Limit:        size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get admin log: %w", err)
 		}
+		users := make(map[int64]tg.UserClass, len(result.Users))
+		for _, u := range result.Users {
+			if user, ok := u.(*tg.User); ok {
+				users[user.ID] = u
+			}
+		}
+		pm := types.NewPeerMapFromClasses(result.Users, result.Chats)
+		page := make([]*types.ChatEvent, 0, len(result.Events))
+		for _, e := range result.Events {
+			if parsed := types.ParseChatEvent(e, users, pm); parsed != nil {
+				page = append(page, parsed)
+			}
+		}
+		if len(page) == 0 {
+			break
+		}
+		events = append(events, page...)
+		if len(events) >= total {
+			break
+		}
+		maxID = result.Events[len(result.Events)-1].ID
 	}
-	return events, nil
+	return trimListing(events, total), nil
 }
 
 var (

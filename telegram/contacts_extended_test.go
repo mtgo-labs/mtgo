@@ -48,12 +48,11 @@ func TestImportContacts(t *testing.T) {
 }
 
 func TestGetBlockedMessageSenders(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	inv.setResult(tg.ContactsGetBlockedTypeID, &tg.ContactsBlockedSlice{
+	c, inv := newClientWithQueue(t, &tg.ContactsBlockedSlice{
 		Count:   2,
 		Blocked: []*tg.PeerBlocked{{PeerID: &tg.PeerUser{UserID: 7}}, {PeerID: &tg.PeerUser{UserID: 8}}},
 		Users:   []tg.UserClass{&tg.User{ID: 7, FirstName: "Ann"}, &tg.User{ID: 8, FirstName: "Bob"}},
-	})
+	}, &tg.ContactsBlockedSlice{})
 
 	senders, err := c.GetBlockedMessageSenders(t.Context(), true, 0, 0)
 	if err != nil {
@@ -62,9 +61,14 @@ func TestGetBlockedMessageSenders(t *testing.T) {
 	if len(senders) != 2 || senders[0].ID != 7 || senders[1].ID != 8 {
 		t.Fatalf("senders = %+v", senders)
 	}
-	req, ok := inv.lastCall().(*tg.ContactsGetBlockedRequest)
-	if !ok || !req.MyStoriesFrom || req.Limit != 100 {
-		t.Fatalf("request = %#v", inv.lastCall())
+	// A zero limit reads every blocked peer; the empty second page ends it.
+	req, ok := inv.callAt(t, 0).(*tg.ContactsGetBlockedRequest)
+	if !ok || !req.MyStoriesFrom || req.Limit != 100 || req.Offset != 0 {
+		t.Fatalf("request = %#v", inv.callAt(t, 0))
+	}
+	next, ok := inv.callAt(t, 1).(*tg.ContactsGetBlockedRequest)
+	if !ok || next.Offset != 2 {
+		t.Fatalf("second request = %#v, want it to skip the two peers returned", inv.callAt(t, 1))
 	}
 }
 

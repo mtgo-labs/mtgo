@@ -54,44 +54,51 @@ type ForumTopicEdited struct {
 	IsHidden      bool
 }
 
-// ParseForumTopic converts a TL ForumTopicClass into a ForumTopic.
-// Returns nil if raw is nil or not a *tg.ForumTopic.
+// ParseForumTopic converts a TL ForumTopicClass into a ForumTopic. A deleted
+// topic becomes a ForumTopic with IsDeleted set. The peers of the page, when
+// given, fill the creator of the topic. Returns nil if raw is nil.
 //
 // Example:
 //
-//	topic := types.ParseForumTopic(rawTopic)
+//	topic := types.ParseForumTopic(rawTopic, peerMap)
 //	if topic != nil {
 //	    fmt.Println(topic.Title, topic.ID)
 //	}
-func ParseForumTopic(raw tg.ForumTopicClass) *ForumTopic {
+func ParseForumTopic(raw tg.ForumTopicClass, peers ...*PeerMap) *ForumTopic {
 	if raw == nil {
 		return nil
 	}
-	v, ok := raw.(*tg.ForumTopic)
-	if !ok {
-		return nil
+	switch v := raw.(type) {
+	case *tg.ForumTopicDeleted:
+		return &ForumTopic{ID: v.ID, IsDeleted: true}
+	case *tg.ForumTopic:
+		out := &ForumTopic{
+			ID:                   v.ID,
+			Date:                 time.Unix(int64(v.Date), 0),
+			Title:                v.Title,
+			IconColor:            v.IconColor,
+			TopMessage:           &Message{ID: v.TopMessage},
+			ReadInboxMaxID:       v.ReadInboxMaxID,
+			ReadOutboxMaxID:      v.ReadOutboxMaxID,
+			UnreadCount:          v.UnreadCount,
+			UnreadMentionsCount:  v.UnreadMentionsCount,
+			UnreadReactionsCount: v.UnreadReactionsCount,
+			UnreadPollVoteCount:  v.UnreadPollVotesCount,
+			IsClosed:             v.Closed,
+			IsPinned:             v.Pinned,
+			IsShort:              v.Short,
+			IsHidden:             v.Hidden,
+			IsMy:                 v.My,
+		}
+		if v.IconEmojiID != 0 {
+			out.IconEmojiID = fmt.Sprintf("%d", v.IconEmojiID)
+		}
+		if len(peers) > 0 && peers[0] != nil && v.FromID != nil {
+			out.Creator = ParseChatFromPeer(v.FromID, peers[0])
+		}
+		return out
 	}
-	out := &ForumTopic{
-		ID:                   v.ID,
-		Date:                 time.Unix(int64(v.Date), 0),
-		Title:                v.Title,
-		IconColor:            v.IconColor,
-		TopMessage:           &Message{ID: v.TopMessage},
-		ReadInboxMaxID:       v.ReadInboxMaxID,
-		ReadOutboxMaxID:      v.ReadOutboxMaxID,
-		UnreadCount:          v.UnreadCount,
-		UnreadMentionsCount:  v.UnreadMentionsCount,
-		UnreadReactionsCount: v.UnreadReactionsCount,
-		IsClosed:             v.Closed,
-		IsPinned:             v.Pinned,
-		IsShort:              v.Short,
-		IsHidden:             v.Hidden,
-		IsMy:                 v.My,
-	}
-	if v.IconEmojiID != 0 {
-		out.IconEmojiID = fmt.Sprintf("%d", v.IconEmojiID)
-	}
-	return out
+	return nil
 }
 
 // ForumTopicClosed indicates that a forum topic was closed.

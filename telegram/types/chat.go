@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mtgo-labs/mtgo/internal/peerid"
+	"github.com/mtgo-labs/mtgo/telegram/params"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
@@ -424,15 +425,15 @@ func (c *Chat) GetMemberContext(ctx context.Context, userID int64) (*ChatMember,
 	return c.binder.GetChatMember(ctx, c.ID, userID)
 }
 
-func (c *Chat) GetMembers(limit int, offset int) ([]*ChatMember, error) {
-	return c.GetMembersContext(context.Background(), limit, offset)
+func (c *Chat) GetMembers(limit int, offset int, opts ...*params.GetChatMembers) ([]*ChatMember, error) {
+	return c.GetMembersContext(context.Background(), limit, offset, opts...)
 }
 
-func (c *Chat) GetMembersContext(ctx context.Context, limit int, offset int) ([]*ChatMember, error) {
+func (c *Chat) GetMembersContext(ctx context.Context, limit int, offset int, opts ...*params.GetChatMembers) ([]*ChatMember, error) {
 	if err := c.requireBinder(); err != nil {
 		return nil, err
 	}
-	return c.binder.GetChatMembers(ctx, c.ID, limit, offset)
+	return c.binder.GetChatMembers(ctx, c.ID, limit, offset, opts...)
 }
 
 func (c *Chat) AddMembers(userID int64) error {
@@ -560,15 +561,15 @@ func (c *Chat) GetChatContext(ctx context.Context) (*Chat, error) {
 	return c.binder.GetChat(ctx, c.ID)
 }
 
-func (c *Chat) GetEventLog(query string, limit int) ([]*ChatEvent, error) {
-	return c.GetEventLogContext(context.Background(), query, limit)
+func (c *Chat) GetEventLog(query string, limit int, opts ...*params.GetChatEventLog) ([]*ChatEvent, error) {
+	return c.GetEventLogContext(context.Background(), query, limit, opts...)
 }
 
-func (c *Chat) GetEventLogContext(ctx context.Context, query string, limit int) ([]*ChatEvent, error) {
+func (c *Chat) GetEventLogContext(ctx context.Context, query string, limit int, opts ...*params.GetChatEventLog) ([]*ChatEvent, error) {
 	if err := c.requireBinder(); err != nil {
 		return nil, err
 	}
-	return c.binder.GetChatEventLog(ctx, c.ID, query, limit)
+	return c.binder.GetChatEventLog(ctx, c.ID, query, limit, opts...)
 }
 
 // DC returns the data center ID where the chat's photo is stored, or 0 if no photo.

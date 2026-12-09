@@ -32,7 +32,7 @@ type SearchResult struct {
 // Parameters:
 //   - ctx: context for cancellation and timeout
 //   - query: search string (name, username, or phone number fragment)
-//   - limit: maximum number of results to return (defaults to 10 if <= 0)
+//   - limit: maximum number of results to return; 0 asks for a full page of 100
 //
 // Returns a SearchResult containing matched users and chats, or an error if
 // the client is not connected or the search RPC fails.
@@ -52,9 +52,8 @@ func (c *ContactsMethods) SearchContacts(ctx context.Context, query string, limi
 
 	c.Log.Debug("SearchContacts")
 
-	if limit <= 0 {
-		limit = 10
-	}
+	// A zero limit asks for a full page.
+	limit = pageLimit(listingTotal(limit), contactsSearchPageSize)
 
 	rpc := c.Raw()
 	found, err := rpc.ContactsSearch(ctx, &tg.ContactsSearchRequest{
