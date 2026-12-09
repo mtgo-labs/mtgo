@@ -133,3 +133,83 @@ func (c *BotsMethods) AnswerWidgetQuery(ctx context.Context, queryID int64, resu
 	}
 	return nil
 }
+
+// EditBotProfileWidgetData updates the public data of the logged-in bot's
+// profile widget. cacheTime bounds in seconds how long clients may cache the
+// data (5 to 3600); pass 0 to keep the current duration.
+func (c *BotsMethods) EditBotProfileWidgetData(ctx context.Context, publicData string, cacheTime int32) error {
+	c.Log.Debugf("EditBotProfileWidgetData cache_time=%d", cacheTime)
+	_, err := c.Raw().BotsEditProfileWidgetData(ctx, &tg.BotsEditProfileWidgetDataRequest{
+		CacheTime:  cacheTime,
+		PublicData: publicData,
+	})
+	if err != nil {
+		return fmt.Errorf("edit bot profile widget data: %w", err)
+	}
+	return nil
+}
+
+// EditBotProfileWidgetChatData updates the logged-in bot's profile widget
+// data for one user.
+func (c *BotsMethods) EditBotProfileWidgetChatData(ctx context.Context, userID int64, chatData string) error {
+	c.Log.Debugf("EditBotProfileWidgetChatData user_id=%d", userID)
+	user, err := resolveUserID(ctx, c.Client, userID)
+	if err != nil {
+		return fmt.Errorf("resolve user: %w", err)
+	}
+	_, err = c.Raw().BotsEditProfileWidgetChatData(ctx, &tg.BotsEditProfileWidgetChatDataRequest{
+		UserID:   user,
+		ChatData: chatData,
+	})
+	if err != nil {
+		return fmt.Errorf("edit bot profile widget chat data: %w", err)
+	}
+	return nil
+}
+
+// GetBotProfileWidgetQueryAnswer sends a profile widget query to a bot and
+// returns its answer; an empty string when the bot returned no data. The
+// server answers with an RPC error when the bot fails to answer before the
+// query times out.
+func (c *BotsMethods) GetBotProfileWidgetQueryAnswer(ctx context.Context, botUserID int64, queryType tg.WidgetQueryTypeClass, data []byte) (string, error) {
+	c.Log.Debugf("GetBotProfileWidgetQueryAnswer bot=%d", botUserID)
+	bot, err := resolveUserID(ctx, c.Client, botUserID)
+	if err != nil {
+		return "", fmt.Errorf("resolve user: %w", err)
+	}
+	result, err := c.Raw().BotsGetProfileWidgetQueryAnswer(ctx, &tg.BotsGetProfileWidgetQueryAnswerRequest{
+		Bot:       bot,
+		QueryType: queryType,
+		Data:      data,
+	})
+	if err != nil {
+		return "", fmt.Errorf("get bot profile widget query answer: %w", err)
+	}
+	return result.Result, nil
+}
+
+// GetBotProfileWidgetPublicData fetches the public data of a bot's profile
+// widget; call it while the widget is visible and has requested polling.
+// Pass the previous hash to receive the NotModified short form.
+func (c *BotsMethods) GetBotProfileWidgetPublicData(ctx context.Context, botUserID int64, hash int64) (*WidgetPublicData, error) {
+	c.Log.Debugf("GetBotProfileWidgetPublicData bot=%d hash=%d", botUserID, hash)
+	bot, err := resolveUserID(ctx, c.Client, botUserID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve user: %w", err)
+	}
+	result, err := c.Raw().BotsGetProfileWidgetPublicData(ctx, &tg.BotsGetProfileWidgetPublicDataRequest{
+		Bot:  bot,
+		Hash: hash,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("get bot profile widget public data: %w", err)
+	}
+	switch v := result.(type) {
+	case *tg.MessagesWidgetPublicData:
+		return &WidgetPublicData{Data: v.Data, Hash: v.Hash, Period: v.Period}, nil
+	case *tg.MessagesWidgetPublicDataNotModified:
+		return &WidgetPublicData{NotModified: true, Period: v.Period}, nil
+	default:
+		return nil, fmt.Errorf("get bot profile widget public data: unexpected result %T", result)
+	}
+}
