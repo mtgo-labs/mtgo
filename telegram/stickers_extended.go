@@ -24,22 +24,44 @@ func (c *StickerMethods) GetFavoriteStickers(ctx context.Context) ([]*types.Stic
 	return parseStickerDocuments(faved.Stickers), nil
 }
 
-// GetOwnedStickerSets returns the sticker sets owned by the logged-in user or
-// bot, newest first, together with the total count. offsetStickerSetID starts
-// the listing after that set and limit caps the page (0 for 100).
+// GetOwnedStickerSets returns the sticker sets installed by the logged-in
+// user, fetching as many pages as needed to reach the limit (0 returns every
+// installed set). The listing continues from the sticker set offsetStickerSetID
+// names.
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - offsetStickerSetID: ID of the first sticker set to skip to; use 0 to
+//     start from the beginning
+//   - limit: maximum number of sticker sets to return; 0 returns every set
+//
+// Returns the sticker sets and the total number of installed sets.
 func (c *StickerMethods) GetOwnedStickerSets(ctx context.Context, offsetStickerSetID int64, limit int32) ([]tg.StickerSetCoveredClass, int32, error) {
 	c.Log.Debugf("GetOwnedStickerSets offset=%d limit=%d", offsetStickerSetID, limit)
-	if limit <= 0 {
-		limit = 100
+	total := listingTotal(int(limit))
+	size := int32(pageLimit(total, myStickersPageSize))
+	sets := make([]tg.StickerSetCoveredClass, 0)
+	var count int32
+	for {
+		result, err := c.Raw().MessagesGetMyStickers(ctx, &tg.MessagesGetMyStickersRequest{
+			OffsetID: offsetStickerSetID,
+			Limit:    size,
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("get my stickers: %w", err)
+		}
+		if len(result.Sets) == 0 {
+			break
+		}
+		sets = append(sets, result.Sets...)
+		count = result.Count
+		if len(sets) >= total {
+			break
+		}
+		// The next page starts right after the last sticker set of this one.
+		offsetStickerSetID = stickerSetID(result.Sets[len(result.Sets)-1])
 	}
-	result, err := c.Raw().MessagesGetMyStickers(ctx, &tg.MessagesGetMyStickersRequest{
-		OffsetID: offsetStickerSetID,
-		Limit:    limit,
-	})
-	if err != nil {
-		return nil, 0, fmt.Errorf("get my stickers: %w", err)
-	}
-	return result.Sets, result.Count, nil
+	return trimListing(sets, total), count, nil
 }
 
 // StickerSetKind selects the family of sticker sets an operation applies to.

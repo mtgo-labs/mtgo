@@ -45,6 +45,14 @@ type GetForumTopics struct {
 	OffsetID int32
 }
 
+// GetChatAdminInviteLinks holds the optional parameters of an invite link
+// listing.
+type GetChatAdminInviteLinks struct {
+	// Revoked returns the links the administrator revoked instead of the
+	// active ones.
+	Revoked bool
+}
+
 // ChatMembersFilter selects the members that a chat member listing returns.
 // The filters apply to channels and supergroups only.
 type ChatMembersFilter int

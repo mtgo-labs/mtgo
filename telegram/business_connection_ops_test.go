@@ -19,7 +19,7 @@ func mockBusinessConnection(t *testing.T, c *Client, inv *mockMessagesInvoker) {
 	})
 }
 
-func businessQuery(t *testing.T, inv *mockMessagesInvoker) tg.TLObject {
+func businessQuery(t testing.TB, inv *mockMessagesInvoker) tg.TLObject {
 	t.Helper()
 	wrapper, ok := inv.lastCall().(*tg.InvokeWithBusinessConnectionRequest)
 	if !ok || wrapper.ConnectionID != "conn" {
@@ -49,9 +49,11 @@ func TestDeleteBusinessMessages(t *testing.T) {
 }
 
 func TestGetBusinessAccountGifts(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	mockBusinessConnection(t, c, inv)
-	inv.setResult(tg.InvokeWithBusinessConnectionTypeID, savedGiftsPage())
+	c, inv := newClientWithQueue(t,
+		savedGiftsPage(),
+		&tg.PaymentsSavedStarGifts{Count: 0, Gifts: nil, Users: []tg.UserClass{}},
+	)
+	mockBusinessConnection(t, c, inv.mockMessagesInvoker)
 
 	gifts, next, err := c.GetBusinessAccountGifts(t.Context(), "conn", &params.GetGifts{Limit: 50})
 	if err != nil {
@@ -60,12 +62,16 @@ func TestGetBusinessAccountGifts(t *testing.T) {
 	if len(gifts) != 1 || gifts[0].ID != 9 || next != "next" {
 		t.Fatalf("gifts = %+v next = %q", gifts, next)
 	}
-	query, ok := businessQuery(t, inv).(*tg.PaymentsGetSavedStarGiftsRequest)
+	query, ok := businessQuery(t, inv.mockMessagesInvoker).(*tg.PaymentsGetSavedStarGiftsRequest)
 	if !ok || query.Limit != 50 {
 		t.Fatalf("query = %#v", query)
 	}
 	if peer, ok := query.Peer.(*tg.InputPeerUser); !ok || peer.UserID != 10 {
 		t.Fatalf("peer = %#v", query.Peer)
+	}
+	second, ok := inv.callAt(t, 2).(*tg.InvokeWithBusinessConnectionRequest)
+	if !ok || second.Query.(*tg.PaymentsGetSavedStarGiftsRequest).Offset != "next" {
+		t.Fatalf("second page request = %#v, want offset next", inv.callAt(t, 2))
 	}
 }
 

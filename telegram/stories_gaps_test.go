@@ -20,12 +20,14 @@ func TestGetPinnedAndArchivedStories(t *testing.T) {
 			Users: []tg.UserClass{&tg.User{ID: 10, FirstName: "Pinner"}},
 		}
 	}
-	inv.setResult(tg.StoriesGetPinnedStoriesTypeID, page())
-	inv.setResult(tg.StoriesGetStoriesArchiveTypeID, &tg.StoriesStories{
-		Stories: []tg.StoryItemClass{&tg.StoryItem{ID: 4}},
-		Chats:   []tg.ChatClass{},
-		Users:   []tg.UserClass{&tg.User{ID: 10, FirstName: "Pinner"}},
-	})
+	inv.setResultPages(tg.StoriesGetPinnedStoriesTypeID, page(), &tg.StoriesStories{})
+	inv.setResultPages(tg.StoriesGetStoriesArchiveTypeID,
+		&tg.StoriesStories{
+			Stories: []tg.StoryItemClass{&tg.StoryItem{ID: 4}},
+			Chats:   []tg.ChatClass{},
+			Users:   []tg.UserClass{&tg.User{ID: 10, FirstName: "Pinner"}},
+		},
+		&tg.StoriesStories{})
 
 	pinned, err := c.GetPinnedStories(context.Background(), 10, 0, 10)
 	if err != nil {
@@ -34,9 +36,9 @@ func TestGetPinnedAndArchivedStories(t *testing.T) {
 	if len(pinned) != 1 || pinned[0].ID != 9 {
 		t.Fatalf("pinned = %#v, want story 9", pinned)
 	}
-	req, ok := inv.lastCall().(*tg.StoriesGetPinnedStoriesRequest)
-	if !ok || req.Limit != 10 {
-		t.Fatalf("request = %#v, want limit 10", inv.lastCall())
+	req, ok := inv.callAt(t, 1).(*tg.StoriesGetPinnedStoriesRequest)
+	if !ok || req.Limit != 10 || req.OffsetID != 9 {
+		t.Fatalf("request = %#v, want limit 10 after story 9", inv.callAt(t, 1))
 	}
 
 	archived, err := c.GetArchivedStories(context.Background(), 10, 0, 0)
@@ -174,14 +176,16 @@ func TestToggleStoriesHidden(t *testing.T) {
 func TestGetStoryViewers(t *testing.T) {
 	c, inv := newClientWithMock(t)
 	c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
-	inv.setResult(tg.StoriesGetStoryViewsListTypeID, &tg.StoriesStoryViewsList{
-		Count:          10,
-		ViewsCount:     8,
-		ForwardsCount:  1,
-		ReactionsCount: 1,
-		Views:          []tg.StoryViewClass{&tg.StoryView{UserID: 11}},
-		NextOffset:     "n2",
-	})
+	inv.setResultPages(tg.StoriesGetStoryViewsListTypeID,
+		&tg.StoriesStoryViewsList{
+			Count:          10,
+			ViewsCount:     8,
+			ForwardsCount:  1,
+			ReactionsCount: 1,
+			Views:          []tg.StoryViewClass{&tg.StoryView{UserID: 11}},
+			NextOffset:     "n2",
+		},
+		&tg.StoriesStoryViewsList{Count: 10, ViewsCount: 8})
 
 	page, err := c.GetStoryViewers(context.Background(), 10, 9, "", true, false, false, "", 0)
 	if err != nil {
@@ -194,8 +198,8 @@ func TestGetStoryViewers(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected StoriesGetStoryViewsListRequest, got %T", inv.lastCall())
 	}
-	if !req.JustContacts || req.ID != 9 || req.Limit != 10 {
-		t.Errorf("request = %#v, want just-contacts story 9 default limit", req)
+	if !req.JustContacts || req.ID != 9 || req.Limit != 100 || req.Offset != "n2" {
+		t.Errorf("request = %#v, want just-contacts story 9 continuing from n2", req)
 	}
 }
 

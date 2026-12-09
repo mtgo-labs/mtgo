@@ -385,8 +385,12 @@ type GetGifts struct {
 	PeerColorAvailable  bool
 	ExcludeHosted       bool
 	CollectionID        int32
-	Offset              string
-	Limit               int32
+	// Offset is the pagination token of a previous page; empty starts from
+	// the beginning.
+	Offset string
+	// Limit is the maximum number of gifts to return across all pages. Zero
+	// returns every gift.
+	Limit int32
 }
 
 // SendPoll holds all configurable options for the send-poll Telegram API call.

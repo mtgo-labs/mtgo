@@ -22,6 +22,11 @@ func (q *queuedInvoker) RPCInvoke(_ context.Context, input tg.TLObject, _ func(*
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.calls = append(q.calls, input)
+	// A queued-by-constructor result answers the call first, so fixtures that
+	// resolve peers or connections keep working alongside paged listings.
+	if result, ok := q.results[input.ConstructorID()]; ok {
+		return result, nil
+	}
 	if len(q.queue) == 0 {
 		q.t.Fatalf("unexpected RPC %T: no result queued", input)
 		return nil, nil
@@ -133,8 +138,8 @@ func TestGetNewsfeed_NotModified(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNewsfeed() error: %v", err)
 	}
-	if posts != nil {
-		t.Errorf("posts = %v, want nil for a not-modified feed", posts)
+	if posts == nil || len(posts) != 0 {
+		t.Errorf("posts = %v, want an empty feed for a not-modified feed", posts)
 	}
 	req, ok := inv.lastCall().(*tg.FeedGetFeedRequest)
 	if !ok {
@@ -294,8 +299,8 @@ func TestSearchRecommendedNewsfeed(t *testing.T) {
 	if !ok {
 		t.Fatalf("expected FeedGetForYouRequest, got %T", inv.lastCall())
 	}
-	if req.Query != "cats" || req.Refresh || req.Limit != 200 {
-		t.Errorf("request = %#v, want query cats without refresh, limit clamped to 200", req)
+	if req.Query != "cats" || req.Refresh || req.Limit != 5000 {
+		t.Errorf("request = %#v, want query cats without refresh and the limit passed through", req)
 	}
 }
 

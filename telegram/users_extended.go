@@ -39,34 +39,55 @@ func (c *UserMethods) CheckUsername(ctx context.Context, chatID int64, username 
 	return true, nil
 }
 
-// GetSavedMusic returns the audio files shown on a user's profile, together
-// with the total count. A limit of 0 fetches 100.
+// GetSavedMusic returns the tracks of the saved music list of a user, newest
+// first, fetching as many pages as needed to reach the limit (0 returns every
+// track).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - userID: identifier of the user; 0 for the logged-in user
+//   - offset: number of tracks to skip before the listing starts
+//   - limit: maximum number of tracks to return; 0 returns every track
+//
+// Returns the track documents and the total number of tracks.
 func (c *UserMethods) GetSavedMusic(ctx context.Context, userID int64, offset int32, limit int32) ([]tg.DocumentClass, int32, error) {
 	c.Log.Debugf("GetSavedMusic user_id=%d offset=%d limit=%d", userID, offset, limit)
-	if limit <= 0 {
-		limit = 100
-	}
 	user, err := resolveUserID(ctx, c.Client, userID)
 	if err != nil {
 		return nil, 0, fmt.Errorf("resolve user: %w", err)
 	}
-	result, err := c.Raw().UsersGetSavedMusic(ctx, &tg.UsersGetSavedMusicRequest{
-		ID:     user,
-		Offset: offset,
-		Limit:  limit,
-	})
-	if err != nil {
-		return nil, 0, fmt.Errorf("get saved music: %w", err)
-	}
-	music, ok := result.(*tg.UsersSavedMusic)
-	if !ok {
-		notModified, ok := result.(*tg.UsersSavedMusicNotModified)
-		if !ok {
+	total := listingTotal(int(limit))
+	size := int32(pageLimit(total, savedMusicPageSize))
+	tracks := make([]tg.DocumentClass, 0)
+	var count int32
+	for skipped := offset; ; {
+		result, err := c.Raw().UsersGetSavedMusic(ctx, &tg.UsersGetSavedMusicRequest{
+			ID:     user,
+			Offset: skipped,
+			Limit:  size,
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("get saved music: %w", err)
+		}
+		var documents []tg.DocumentClass
+		switch music := result.(type) {
+		case *tg.UsersSavedMusic:
+			documents, count = music.Documents, music.Count
+		case *tg.UsersSavedMusicNotModified:
+			count = music.Count
+		default:
 			return nil, 0, fmt.Errorf("get saved music: unexpected result %T", result)
 		}
-		return nil, notModified.Count, nil
+		if len(documents) == 0 {
+			break
+		}
+		tracks = append(tracks, documents...)
+		if len(tracks) >= total {
+			break
+		}
+		skipped += int32(len(documents))
 	}
-	return music.Documents, music.Count, nil
+	return trimListing(tracks, total), count, nil
 }
 
 // GetSavedMusicCount returns how many audio files a user's profile shows.
@@ -261,4 +282,73 @@ func (c *AccountMethods) SetProfileAudioPosition(ctx context.Context, document, 
 		AfterID: after,
 	})
 	return err
+}
+
+// GetChatAudios returns the audio tracks of the saved music list of a user,
+// newest first, fetching as many pages as needed to reach the limit (0
+// returns every track).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - chatID: identifier of the user; 0 for the logged-in user
+//   - limit: maximum number of tracks to return; 0 returns every track
+//
+// Returns the tracks on success.
+//
+// Returns an error if:
+//   - the user cannot be resolved
+//   - an RPC call fails
+func (c *UserMethods) GetChatAudios(ctx context.Context, chatID int64, limit int) ([]*types.Document, error) {
+	user, err := resolveUserID(ctx, c.Client, chatID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve user: %w", err)
+	}
+	total := listingTotal(limit)
+	size := int32(pageLimit(total, savedMusicPageSize))
+	audios := make([]*types.Document, 0)
+	for offset := int32(0); ; {
+		result, err := c.Raw().UsersGetSavedMusic(ctx, &tg.UsersGetSavedMusicRequest{
+			ID:     user,
+			Offset: offset,
+			Limit:  size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get saved music: %w", err)
+		}
+		music, ok := result.(*tg.UsersSavedMusic)
+		if !ok {
+			if _, modified := result.(*tg.UsersSavedMusicNotModified); !modified {
+				return nil, fmt.Errorf("get saved music: unexpected result %T", result)
+			}
+			break
+		}
+		// Only the audio documents of the page are tracks.
+		found := make([]*types.Document, 0, len(music.Documents))
+		for _, doc := range music.Documents {
+			if document, ok := doc.(*tg.Document); ok && hasAudioAttribute(document) {
+				if parsed := types.ParseDocument(document); parsed != nil {
+					found = append(found, parsed)
+				}
+			}
+		}
+		if len(found) == 0 {
+			break
+		}
+		audios = append(audios, found...)
+		if len(audios) >= total {
+			break
+		}
+		offset += int32(len(found))
+	}
+	return trimListing(audios, total), nil
+}
+
+// hasAudioAttribute reports whether a document is an audio track.
+func hasAudioAttribute(document *tg.Document) bool {
+	for _, attribute := range document.Attributes {
+		if _, ok := attribute.(*tg.DocumentAttributeAudio); ok {
+			return true
+		}
+	}
+	return false
 }

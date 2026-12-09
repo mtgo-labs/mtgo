@@ -225,14 +225,14 @@ type SearchStickersByEmojiOption struct {
 	// LanguageCodes prefers stickers localized in these language codes
 	// (ISO 639-1).
 	LanguageCodes []string
-	// Limit is the maximum number of stickers to return across all pages. A
-	// value of 0 or less fetches one page of at most 100 stickers.
+	// Limit is the maximum number of stickers to return across all pages. Zero
+	// returns every sticker; a negative value counts like its absolute value.
 	Limit int
 }
 
 // SearchStickersByEmoji searches the stickers of public sticker sets that
-// correspond to any of the given emoji, such as "😀", fetching pages until
-// Limit is reached.
+// correspond to any of the given emoji, such as "😀", fetching as many pages
+// as needed to reach the limit (0 returns every sticker).
 //
 // Returns an error if the RPC call fails.
 //
@@ -244,21 +244,17 @@ func (c *StickerMethods) SearchStickersByEmoji(ctx context.Context, emojis []str
 	opt := getOptDef(&SearchStickersByEmojiOption{}, opts...)
 	c.Log.Debugf("SearchStickersByEmoji emojis=%q query=%q", emojis, opt.Query)
 
-	total := opt.Limit
-	if total <= 0 {
-		total = 100
-	}
-
+	total := absListingTotal(opt.Limit)
+	size := int32(pageLimit(total, 100))
 	var stickers []*types.Sticker
-	var offset int32
-	for {
+	for offset := int32(0); ; {
 		result, err := c.Raw().MessagesSearchStickers(ctx, &tg.MessagesSearchStickersRequest{
 			Emojis:   opt.CustomEmoji,
 			Q:        opt.Query,
 			Emoticon: strings.Join(emojis, ""),
 			LangCode: opt.LanguageCodes,
 			Offset:   offset,
-			Limit:    int32(min(100, total-len(stickers))),
+			Limit:    size,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("search stickers by emoji: %w", err)
@@ -268,15 +264,21 @@ func (c *StickerMethods) SearchStickersByEmoji(ctx context.Context, emojis []str
 			break
 		}
 		found := parseStickerDocuments(page.Stickers)
+		if len(found) == 0 {
+			break
+		}
 		stickers = append(stickers, found...)
+		if len(stickers) >= total {
+			break
+		}
 		// The server names the offset of the next page; zero ends the listing.
-		if len(found) == 0 || page.NextOffset == 0 || len(stickers) >= total {
+		if page.NextOffset == 0 {
 			break
 		}
 		offset = page.NextOffset
 	}
-	if len(stickers) > total {
-		stickers = stickers[:total]
+	if stickers == nil {
+		stickers = []*types.Sticker{}
 	}
-	return stickers, nil
+	return trimListing(stickers, total), nil
 }

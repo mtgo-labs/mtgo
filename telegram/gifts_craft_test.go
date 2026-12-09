@@ -152,7 +152,7 @@ func savedGiftsPage() *tg.PaymentsSavedStarGifts {
 
 func TestGetGiftsForCrafting(t *testing.T) {
 	c, inv := newClientWithMock(t)
-	inv.setResult(tg.PaymentsGetCraftStarGiftsTypeID, savedGiftsPage())
+	inv.setResultPages(tg.PaymentsGetCraftStarGiftsTypeID, savedGiftsPage(), &tg.PaymentsSavedStarGifts{})
 
 	gifts, next, err := c.GetGiftsForCrafting(t.Context(), 9, "", 0)
 	if err != nil {
@@ -162,7 +162,7 @@ func TestGetGiftsForCrafting(t *testing.T) {
 		t.Fatalf("gifts = %+v next = %q", gifts, next)
 	}
 	req, ok := inv.lastCall().(*tg.PaymentsGetCraftStarGiftsRequest)
-	if !ok || req.GiftID != 9 || req.Limit != 100 {
+	if !ok || req.GiftID != 9 || req.Offset != "next" || req.Limit != 100 {
 		t.Fatalf("request = %#v", inv.lastCall())
 	}
 }
@@ -170,7 +170,7 @@ func TestGetGiftsForCrafting(t *testing.T) {
 func TestGetChatGifts(t *testing.T) {
 	c, inv := newClientWithMock(t)
 	c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
-	inv.setResult(tg.PaymentsGetSavedStarGiftsTypeID, savedGiftsPage())
+	inv.setResultPages(tg.PaymentsGetSavedStarGiftsTypeID, savedGiftsPage(), &tg.PaymentsSavedStarGifts{}, &tg.PaymentsSavedStarGifts{Count: 2})
 
 	gifts, next, err := c.GetChatGifts(t.Context(), 10, &params.GetGifts{ExcludeUnsaved: true, Limit: 50})
 	if err != nil {
@@ -180,7 +180,7 @@ func TestGetChatGifts(t *testing.T) {
 		t.Fatalf("gifts = %+v next = %q", gifts, next)
 	}
 	req, ok := inv.lastCall().(*tg.PaymentsGetSavedStarGiftsRequest)
-	if !ok || !req.ExcludeUnsaved || req.Limit != 50 {
+	if !ok || !req.ExcludeUnsaved || req.Limit != 50 || req.Offset != "next" {
 		t.Fatalf("request = %#v", inv.lastCall())
 	}
 

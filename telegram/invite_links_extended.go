@@ -79,45 +79,70 @@ func (c *InviteLinkMethods) GetChatAdminsWithInviteLinks(ctx context.Context, ch
 	return admins, nil
 }
 
-// GetChatJoinRequests returns the pending join requests of a chat, oldest
-// first. A limit of 0 fetches 100 and query filters users by name.
+// GetChatJoinRequests returns the pending requests to join the chat, fetching
+// as many pages as needed to reach the limit (0 returns every request).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - chatID: the chat the requests were made for
+//   - limit: maximum number of requests to return; 0 returns every request
+//   - query: text to search for in the requests; empty returns every request
+//
+// Returns the requests on success.
+//
+// Returns an error if:
+//   - the peer cannot be resolved
+//   - an RPC call fails
 func (c *InviteLinkMethods) GetChatJoinRequests(ctx context.Context, chatID int64, limit int, query string) ([]*types.ChatJoinRequest, error) {
 	c.Log.Debugf("GetChatJoinRequests chat_id=%d limit=%d", chatID, limit)
-	if limit <= 0 {
-		limit = 100
-	}
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-	result, err := c.Raw().MessagesGetChatInviteImporters(ctx, &tg.MessagesGetChatInviteImportersRequest{
-		Requested:  true,
-		Peer:       peer,
-		Q:          query,
-		OffsetUser: &tg.InputUserEmpty{},
-		Limit:      int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get chat join requests: %w", err)
-	}
-	// The importers carry users only, so the chat is described by its ID.
-	chat := &types.Chat{ID: chatID}
-	users := rawUserMap(result.Users)
-	requests := make([]*types.ChatJoinRequest, 0, len(result.Importers))
-	for _, importer := range result.Importers {
-		if !importer.Requested {
-			continue
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, chatInvitesPageSize))
+	offsetDate, offsetUser := int32(0), tg.InputUserClass(&tg.InputUserEmpty{})
+	requests := make([]*types.ChatJoinRequest, 0)
+	for {
+		result, err := c.Raw().MessagesGetChatInviteImporters(ctx, &tg.MessagesGetChatInviteImportersRequest{
+			Requested:  true,
+			Peer:       peer,
+			Q:          query,
+			OffsetDate: offsetDate,
+			OffsetUser: offsetUser,
+			Limit:      size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get chat join requests: %w", err)
 		}
-		request := &types.ChatJoinRequest{
-			Chat:     chat,
-			FromUser: types.ParseUser(users[importer.UserID]),
-			Date:     time.Unix(int64(importer.Date), 0),
-			Bio:      importer.About,
+		if len(result.Importers) == 0 {
+			break
 		}
-		request.SetBinder(c)
-		requests = append(requests, request)
+		// The importers carry users only, so the chat is described by its ID.
+		chat := &types.Chat{ID: chatID}
+		users := rawUserMap(result.Users)
+		for _, importer := range result.Importers {
+			if !importer.Requested {
+				continue
+			}
+			request := &types.ChatJoinRequest{
+				Chat:     chat,
+				FromUser: types.ParseUser(users[importer.UserID]),
+				Date:     time.Unix(int64(importer.Date), 0),
+				Bio:      importer.About,
+			}
+			request.SetBinder(c)
+			requests = append(requests, request)
+		}
+		if len(requests) >= total {
+			break
+		}
+		// The next page starts after the last request of this one.
+		last := result.Importers[len(result.Importers)-1]
+		offsetDate = last.Date
+		offsetUser = importerOffsetUser(result.Users, last.UserID)
 	}
-	return requests, nil
+	return trimListing(requests, total), nil
 }
 
 // GetChatInviteLinkJoinersCount returns how many users joined the chat

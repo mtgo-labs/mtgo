@@ -67,6 +67,66 @@ func trimListing[T any](items []T, total int) []T {
 	return items
 }
 
+// storyItemID is the ID of a story item, whatever its kind.
+func storyItemID(item tg.StoryItemClass) int32 {
+	switch story := item.(type) {
+	case *tg.StoryItem:
+		return story.ID
+	case *tg.StoryItemSkipped:
+		return story.ID
+	case *tg.StoryItemDeleted:
+		return story.ID
+	}
+	return 0
+}
+
+// pageHasChat reports whether a page carries the chat with the raw ID.
+func pageHasChat(chats []tg.ChatClass, id int64) bool {
+	for _, chat := range chats {
+		switch chat := chat.(type) {
+		case *tg.Chat:
+			if chat.ID == id {
+				return true
+			}
+		case *tg.Channel:
+			if chat.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// stickerSetID is the ID of the sticker set a covered sticker set carries.
+func stickerSetID(covered tg.StickerSetCoveredClass) int64 {
+	var set tg.StickerSetClass
+	switch covered := covered.(type) {
+	case *tg.StickerSetCovered:
+		set = covered.Set
+	case *tg.StickerSetMultiCovered:
+		set = covered.Set
+	case *tg.StickerSetFullCovered:
+		set = covered.Set
+	case *tg.StickerSetNoCovered:
+		set = covered.Set
+	}
+	if full, ok := set.(*tg.StickerSet); ok {
+		return full.ID
+	}
+	return 0
+}
+
+// importerOffsetUser is the user an invite importer listing continues after.
+// A user missing from the page restarts the listing from its beginning.
+func importerOffsetUser(users []tg.UserClass, id int64) tg.InputUserClass {
+	for _, u := range users {
+		if user, ok := u.(*tg.User); ok && user.ID == id {
+			return &tg.InputUser{UserID: user.ID, AccessHash: user.AccessHash}
+		}
+	}
+	return &tg.InputUserEmpty{}
+}
+
 // cacheMessagesPeers caches the users and chats carried by a message listing,
 // so that the peers of its messages can be named as offsets of later pages.
 func (c *Client) cacheMessagesPeers(result tg.MessagesClass) {

@@ -87,14 +87,15 @@ func TestGetChatAdminsWithInviteLinks(t *testing.T) {
 func TestGetChatJoinRequests(t *testing.T) {
 	c, inv := newClientWithMock(t)
 	c.CachePeer(testForumChat, &tg.InputPeerChannel{ChannelID: 200, AccessHash: 7})
-	inv.setResult(tg.MessagesGetChatInviteImportersTypeID, &tg.MessagesChatInviteImporters{
-		Importers: []*tg.ChatInviteImporter{
-			{Requested: true, UserID: 7, Date: 1700000000, About: "let me in"},
-			{UserID: 8, Date: 1700000001},
+	inv.setResultPages(tg.MessagesGetChatInviteImportersTypeID,
+		&tg.MessagesChatInviteImporters{
+			Importers: []*tg.ChatInviteImporter{
+				{Requested: true, UserID: 7, Date: 1700000000, About: "let me in"},
+				{UserID: 8, Date: 1700000001},
+			},
+			Users: []tg.UserClass{&tg.User{ID: 7, FirstName: "Ann"}},
 		},
-		Users: []tg.UserClass{&tg.User{ID: 7, FirstName: "Ann"}},
-	})
-
+		&tg.MessagesChatInviteImporters{})
 	requests, err := c.GetChatJoinRequests(t.Context(), testForumChat, 0, "")
 	if err != nil {
 		t.Fatalf("GetChatJoinRequests: %v", err)
@@ -110,7 +111,7 @@ func TestGetChatJoinRequests(t *testing.T) {
 		t.Fatalf("chat = %+v", request.Chat)
 	}
 	req, ok := inv.lastCall().(*tg.MessagesGetChatInviteImportersRequest)
-	if !ok || !req.Requested || req.Limit != 100 {
+	if !ok || !req.Requested || req.Limit != 100 || req.OffsetDate != 1700000001 {
 		t.Fatalf("request = %#v", inv.lastCall())
 	}
 }

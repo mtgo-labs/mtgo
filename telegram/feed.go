@@ -26,8 +26,8 @@ type NewsfeedOption struct {
 	// Offset shifts the start relative to the initial position. Use -99 to -1
 	// to include newer posts.
 	Offset int
-	// Limit is the maximum number of posts to return across all pages. A
-	// value of 0 or less fetches one page.
+	// Limit is the maximum number of posts to return across all pages. Zero
+	// returns the whole feed.
 	Limit int
 	// SourceSettings overrides which channels feed the listing: it can
 	// exclude archived chats and restrict the listing to specific folders.
@@ -61,10 +61,7 @@ func (c *FeedMethods) GetNewsfeed(ctx context.Context, opts ...*NewsfeedOption) 
 	opt := getOptDef(&NewsfeedOption{}, opts...)
 	c.Log.Debugf("GetNewsfeed folder=%d offset=%d limit=%d", opt.ChatFolderID, opt.Offset, opt.Limit)
 
-	total := opt.Limit
-	if total <= 0 {
-		total = newsfeedPageLimit
-	}
+	total := listingTotal(opt.Limit)
 	// A negative offset asks for newer posts around the start position, so
 	// the first page must be wide enough to hold them and the posts after it.
 	pageLimit := total
@@ -77,8 +74,8 @@ func (c *FeedMethods) GetNewsfeed(ctx context.Context, opts ...*NewsfeedOption) 
 	fromReadPosition := opt.FromReadPosition
 	var offsetPosition *tg.FeedPosition
 
-	var messages []*types.Message
-	for len(messages) < total {
+	messages := make([]*types.Message, 0)
+	for {
 		position := offsetPosition
 		if position == nil && opt.FromPosition != nil && !fromReadPosition {
 			from, err := c.newsfeedPosition(ctx, *opt.FromPosition)
@@ -104,7 +101,8 @@ func (c *FeedMethods) GetNewsfeed(ctx context.Context, opts ...*NewsfeedOption) 
 		}
 
 		peerMap := types.NewPeerMapFromClasses(page.Users, page.Chats)
-		var last *tg.FeedPosition
+		// A page of empty posts still moves the listing to its oldest post.
+		last := page.MinPosition
 		for _, raw := range page.Messages {
 			post, ok := newsfeedPostPosition(raw)
 			if !ok {
@@ -155,7 +153,7 @@ func (c *FeedMethods) ReadNewsfeed(ctx context.Context, position types.NewsfeedP
 
 // GetRecommendedNewsfeed returns the recommended channel posts of the
 // newsfeed. Pass refresh true when the user explicitly asks for a refresh.
-// limit is clamped to the range 1 to 200 and defaults to 100.
+// A zero limit asks for 100 posts.
 //
 // Telegram controls the availability of the feed and may require Telegram
 // Premium.
@@ -163,7 +161,7 @@ func (c *FeedMethods) GetRecommendedNewsfeed(ctx context.Context, limit int, ref
 	c.Log.Debugf("GetRecommendedNewsfeed limit=%d refresh=%v", limit, refresh)
 	result, err := c.Raw().FeedGetForYou(ctx, &tg.FeedGetForYouRequest{
 		Refresh: refresh,
-		Limit:   clampNewsfeedRecommendations(limit),
+		Limit:   newsfeedRecommendationsLimit(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get recommended newsfeed: %w", err)
@@ -172,13 +170,12 @@ func (c *FeedMethods) GetRecommendedNewsfeed(ctx context.Context, limit int, ref
 }
 
 // SearchRecommendedNewsfeed returns the recommended channel posts of the
-// newsfeed that match a search query. limit is clamped to the range 1 to 200
-// and defaults to 100.
+// newsfeed that match a search query. A zero limit asks for 100 posts.
 func (c *FeedMethods) SearchRecommendedNewsfeed(ctx context.Context, query string, limit int) (*types.NewsfeedRecommendations, error) {
 	c.Log.Debugf("SearchRecommendedNewsfeed limit=%d", limit)
 	result, err := c.Raw().FeedGetForYou(ctx, &tg.FeedGetForYouRequest{
 		Query: query,
-		Limit: clampNewsfeedRecommendations(limit),
+		Limit: newsfeedRecommendationsLimit(limit),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("search recommended newsfeed: %w", err)
@@ -186,13 +183,11 @@ func (c *FeedMethods) SearchRecommendedNewsfeed(ctx context.Context, query strin
 	return types.ParseNewsfeedRecommendations(result, c), nil
 }
 
-// clampNewsfeedRecommendations bounds the limit of a recommendations request.
-func clampNewsfeedRecommendations(limit int) int32 {
-	switch {
-	case limit <= 0:
+// newsfeedRecommendationsLimit is the limit of a recommendations request; the
+// default of 100 posts is asked for when none is given.
+func newsfeedRecommendationsLimit(limit int) int32 {
+	if limit == 0 {
 		return 100
-	case limit > 200:
-		return 200
 	}
 	return int32(limit)
 }
