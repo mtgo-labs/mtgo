@@ -124,6 +124,9 @@ func ParseMessageEntityWithUsers(raw tg.MessageEntityClass, users map[int64]*tg.
 		e.Offset, e.Length = int(r.Offset), int(r.Length)
 		e.UnixTime = int(r.Date)
 		e.DateTimeFormat = messageEntityDateTimeFormat(r)
+	case *tg.MessageEntityTonAddress:
+		e.Type = MessageEntityTypeTonAddress
+		e.Offset, e.Length = int(r.Offset), int(r.Length)
 	default:
 		e.Type = MessageEntityTypeUnknown
 		if base, ok := raw.(interface{ GetOffset() int32 }); ok {

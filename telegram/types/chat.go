@@ -49,6 +49,8 @@ type Chat struct {
 	IsPreview                bool
 	IsContactRequirePremium  bool
 	HasForumTabs             bool
+	HasForumSidebar          bool
+	HasWelcomeMessages       bool
 	HasLink                  bool
 	HasGeo                   bool
 	SignMessages             bool
@@ -723,6 +725,7 @@ func ParseChatFromChat(raw tg.ChatClass) *Chat {
 			HasAutoTranslation:     r.Autotranslation,
 			HasDirectMessagesGroup: r.BroadcastMessagesAllowed,
 			HasForumTabs:           r.ForumTabs,
+			HasForumSidebar:        r.ForumSidebar,
 			Photo:                  parseChatPhoto(r.Photo),
 			Permissions:            ParseChatPermissions(r.DefaultBannedRights),
 			AdminRights:            ParseChatAdminRights(r.AdminRights),
@@ -845,6 +848,7 @@ func enrichChatFromChatFull(c *Chat, f *tg.ChatFull) {
 	c.CanSetUsername = f.CanSetUsername
 	c.CanScheduleMessages = f.HasScheduled
 	c.IsTranslationsDisabled = f.TranslationsDisabled
+	c.HasWelcomeMessages = f.HasWelcomeMessages
 	c.FolderID = f.FolderID
 	c.MessageAutoDelete = f.TTLPeriod
 	c.PinnedMessageID = f.PinnedMsgID
@@ -877,6 +881,7 @@ func enrichChatFromChannelFull(c *Chat, f *tg.ChannelFull) {
 	c.IsTranslationsDisabled = f.TranslationsDisabled
 	c.IsPinnedStoriesAvailable = f.StoriesPinnedAvailable
 	c.IsAdsRestricted = f.RestrictedSponsored
+	c.HasWelcomeMessages = f.HasWelcomeMessages
 	c.CanViewRevenue = f.CanViewRevenue
 	c.CanSendPaidMedia = f.PaidMediaAllowed
 	c.CanViewStarsRevenue = f.CanViewStarsRevenue

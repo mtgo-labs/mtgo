@@ -354,6 +354,7 @@ MEGAGROUP_REQUIRED	You can only use this method on a supergroup.
 MESSAGE_EDIT_TIME_EXPIRED	You can't edit this message anymore, too much time has passed since its creation.
 MESSAGE_EMPTY	The provided message is empty.
 MESSAGE_IDS_EMPTY	No message ids were provided.
+MESSAGE_IDS_MISMATCH	The provided message ids don't match the current messages of the quick reply shortcut.
 MESSAGE_ID_INVALID	The provided message id is invalid.
 MESSAGE_NOT_MODIFIED	The provided message data is identical to the previous message data, the message wasn't modified.
 MESSAGE_NOT_READ_YET	The specified message wasn't read yet.
