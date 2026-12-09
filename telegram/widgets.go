@@ -213,3 +213,42 @@ func (c *BotsMethods) GetBotProfileWidgetPublicData(ctx context.Context, botUser
 		return nil, fmt.Errorf("get bot profile widget public data: unexpected result %T", result)
 	}
 }
+
+// SendSharedWidget sends a shared widget the logged-in bot created earlier,
+// identified by widgetID, to a chat. chatData is the widget data specific to
+// this message (up to 1024 bytes); caption and opts are the usual send
+// options.
+//
+// Widgets can currently only be sent to private chats, and a sent widget is
+// protected from forwarding.
+func (c *MessageMethods) SendSharedWidget(ctx context.Context, chatID int64, widgetID int64, chatData, caption string, opts ...*params.SendMessage) (*types.Message, error) {
+	c.Log.Debugf("SendSharedWidget chat_id=%d widget=%d", chatID, widgetID)
+	peer, err := resolvePeer(ctx, c.Client, chatID)
+	if err != nil {
+		return nil, fmt.Errorf("resolve peer: %w", err)
+	}
+	opt := params.GetOptDef(&params.SendMessage{}, opts...)
+	return c.sendMediaInternal(ctx, peer, &tg.InputMediaWidgetID{
+		WidgetID: widgetID,
+		ChatData: chatData,
+	}, caption, opt)
+}
+
+// EditInlineWidgetData updates the public or per-chat data of a widget message
+// sent through the inline mode of the logged-in bot.
+func (c *MessageMethods) EditInlineWidgetData(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, publicData, chatData string) error {
+	c.Log.Debug("EditInlineWidgetData")
+	rpc, err := c.inlineEditRPC(ctx, inlineMessageID)
+	if err != nil {
+		return err
+	}
+	_, err = rpc.MessagesEditInlineBotMessageWidgetData(ctx, &tg.MessagesEditInlineBotMessageWidgetDataRequest{
+		ID:         inlineMessageID,
+		PublicData: publicData,
+		ChatData:   chatData,
+	})
+	if err != nil {
+		return fmt.Errorf("edit inline widget data: %w", err)
+	}
+	return nil
+}

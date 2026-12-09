@@ -120,6 +120,13 @@ type SendMessage struct {
 	// RichMessage attaches a rich message (Bot API sendRichMessage). When set,
 	// it is sent alongside an empty plain-text body and rendered in place of it.
 	RichMessage tl.InputRichMessageClass
+	// LinkPreviewURL previews this URL instead of the first URL found in the
+	// text.
+	LinkPreviewURL string
+	// LinkPreferLargeMedia enlarges the preview media and
+	// LinkPreferSmallMedia shrinks it. Both need LinkPreviewURL.
+	LinkPreferLargeMedia bool
+	LinkPreferSmallMedia bool
 }
 
 // EditMessage holds all configurable options for the edit-message Telegram

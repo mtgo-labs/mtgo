@@ -186,7 +186,8 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 	if opt.NoForwards {
 		flags.Set(14)
 	}
-	if opt.InvertMedia {
+	invertMedia := opt.InvertMedia || opt.ShowCaptionAboveMedia
+	if invertMedia {
 		flags.Set(16)
 	}
 
@@ -205,6 +206,22 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		SortEntities(entities)
 		flags.Set(3)
 	}
+
+	// An explicit preview URL turns the text into a web-page media message.
+	if opt.LinkPreviewURL != "" {
+		// The text is already parsed; hand over its entities so the media
+		// path does not parse again.
+		mediaOpt := *opt
+		mediaOpt.ParseMode = params.ParseModeDisabled
+		mediaOpt.Entities = entities
+		mediaOpt.InvertMedia = invertMedia
+		return c.sendMediaInternal(ctx, peer, &tg.InputMediaWebPage{
+			URL:             opt.LinkPreviewURL,
+			ForceLargeMedia: opt.LinkPreferLargeMedia,
+			ForceSmallMedia: opt.LinkPreferSmallMedia,
+			Optional:        true,
+		}, sendText, &mediaOpt)
+	}
 	if opt.SendAs != nil {
 		flags |= (1 << 13)
 	}
@@ -218,7 +235,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		Background:  opt.Background,
 		ClearDraft:  opt.ClearDraft,
 		Noforwards:  opt.NoForwards,
-		InvertMedia: opt.InvertMedia,
+		InvertMedia: invertMedia,
 		Peer:        peer,
 		ReplyTo:     replyTo,
 		Message:     sendText,
