@@ -383,14 +383,27 @@ func (c *StoryMethods) ForwardStory(ctx context.Context, targetChatID int64, sou
 	return extractSingleMessage(result, c)
 }
 
-// PinChatStories pins the specified stories to the top of the chat's story list.
-// The storyIDs parameter specifies which stories to pin.
+// PinChatStoriesOption configures [StoryMethods.PinChatStories].
+type PinChatStoriesOption struct {
+	// InList pins the stories at the top of the current user's stories list
+	// instead of the chat's profile. Such pins are undone with
+	// [StoryMethods.UnpinChatStories]; profile pins toggle when
+	// PinChatStories is called again.
+	InList bool
+}
+
+// PinChatStories pins the specified stories to the top of the chat's profile,
+// or, with InList set, to the top of the current user's stories list. The
+// storyIDs parameter specifies which stories to pin.
 //
 // Returns an error if the peer cannot be resolved or the Telegram API returns an error.
-func (c *StoryMethods) PinChatStories(ctx context.Context, chatID int64, storyIDs []int32) error {
+func (c *StoryMethods) PinChatStories(ctx context.Context, chatID int64, storyIDs []int32, opts ...*PinChatStoriesOption) error {
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return fmt.Errorf("resolve peer: %w", err)
+	}
+	if getOptDef(&PinChatStoriesOption{}, opts...).InList {
+		return c.togglePinnedStories(ctx, peer, storyIDs, true)
 	}
 
 	req := &tg.StoriesTogglePinnedToTopRequest{
@@ -401,6 +414,37 @@ func (c *StoryMethods) PinChatStories(ctx context.Context, chatID int64, storyID
 	rpc := c.Raw()
 	_, err = rpc.StoriesTogglePinnedToTop(ctx, req)
 	return err
+}
+
+// UnpinChatStories unpins the specified stories from the current user's
+// stories list, where they were pinned with [StoryMethods.PinChatStories] and
+// InList set.
+//
+// Returns an error if the peer cannot be resolved or the Telegram API returns an error.
+func (c *StoryMethods) UnpinChatStories(ctx context.Context, chatID int64, storyIDs []int32) error {
+	c.Log.Debugf("UnpinChatStories chat_id=%d count=%d", chatID, len(storyIDs))
+	peer, err := resolvePeer(ctx, c.Client, chatID)
+	if err != nil {
+		return fmt.Errorf("resolve peer: %w", err)
+	}
+	return c.togglePinnedStories(ctx, peer, storyIDs, false)
+}
+
+// togglePinnedStories pins or unpins stories in the current user's stories
+// list.
+func (c *StoryMethods) togglePinnedStories(ctx context.Context, peer tg.InputPeerClass, storyIDs []int32, pinned bool) error {
+	_, err := c.Raw().StoriesTogglePinned(ctx, &tg.StoriesTogglePinnedRequest{
+		Peer:   peer,
+		ID:     storyIDs,
+		Pinned: pinned,
+	})
+	if err != nil {
+		if pinned {
+			return fmt.Errorf("pin chat stories: %w", err)
+		}
+		return fmt.Errorf("unpin chat stories: %w", err)
+	}
+	return nil
 }
 
 // ReadChatStories marks the specified stories as read (increments their view count)

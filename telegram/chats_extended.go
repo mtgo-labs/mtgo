@@ -181,11 +181,26 @@ func (c *ChatMethods) GetSimilarChannels(ctx context.Context, chatID int64) ([]*
 }
 
 // SetChatAccentColor sets the accent color palette index and background emoji
-// of a channel. Pass color 0 to clear the custom color, backgroundEmojiID 0 to
-// clear the background emoji, and forProfile true to change the color shown
-// next to the channel's name instead of its message bubbles.
+// of a channel, or of the logged-in user when chatID is 0. Pass color 0 to
+// clear the custom color, backgroundEmojiID 0 to clear the background emoji,
+// and forProfile true to change the color shown next to the name instead of
+// the message bubbles.
 func (c *ChatMethods) SetChatAccentColor(ctx context.Context, chatID int64, color int32, backgroundEmojiID int64, forProfile bool) error {
 	c.Log.Debugf("SetChatAccentColor chat_id=%d color=%d emoji=%d profile=%v", chatID, color, backgroundEmojiID, forProfile)
+	if chatID == 0 {
+		req := &tg.AccountUpdateColorRequest{ForProfile: forProfile}
+		if color != 0 || backgroundEmojiID != 0 {
+			req.Color = &tg.PeerColor{
+				Color:             color,
+				BackgroundEmojiID: backgroundEmojiID,
+			}
+		}
+		if _, err := c.Raw().AccountUpdateColor(ctx, req); err != nil {
+			return fmt.Errorf("set chat accent color: %w", err)
+		}
+		return nil
+	}
+
 	channel, err := resolveChannelID(ctx, c.Client, chatID)
 	if err != nil {
 		return fmt.Errorf("resolve channel: %w", err)
@@ -199,6 +214,24 @@ func (c *ChatMethods) SetChatAccentColor(ctx context.Context, chatID int64, colo
 	})
 	if err != nil {
 		return fmt.Errorf("set chat accent color: %w", err)
+	}
+	return nil
+}
+
+// ReorderChatUsernames changes the display order of a channel's active
+// usernames. order must contain every active username exactly once.
+func (c *ChatMethods) ReorderChatUsernames(ctx context.Context, chatID int64, order []string) error {
+	c.Log.Debugf("ReorderChatUsernames chat_id=%d n=%d", chatID, len(order))
+	channel, err := resolveChannelID(ctx, c.Client, chatID)
+	if err != nil {
+		return fmt.Errorf("resolve channel: %w", err)
+	}
+	_, err = c.Raw().ChannelsReorderUsernames(ctx, &tg.ChannelsReorderUsernamesRequest{
+		Channel: channel,
+		Order:   order,
+	})
+	if err != nil {
+		return fmt.Errorf("reorder chat usernames: %w", err)
 	}
 	return nil
 }
