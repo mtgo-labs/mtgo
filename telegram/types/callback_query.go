@@ -44,7 +44,11 @@ type CallbackQuery struct {
 	// InlineMessageID is the inline message identifier, set when the callback
 	// originates from an inline message.
 	InlineMessageID tg.InputBotInlineMessageIDClass
-	binder          CallbackQueryBinder
+	// Chat is the chat the button was pressed in. It is set when the update
+	// carries the chat; private chats, which the update names by its user
+	// alone, are left out.
+	Chat   *Chat
+	binder CallbackQueryBinder
 }
 
 // InlineQuery represents an incoming inline query from a user typing a query in

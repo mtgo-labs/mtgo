@@ -3707,6 +3707,15 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 		upd.EditedMessage = types.ParseEphemeralMessage(v.Message, pm)
 		bindMessage(upd.EditedMessage, c)
 		c.resolveMessagePeers(upd.EditedMessage, users, chats)
+	case *tg.UpdateNewScheduledMessage:
+		// A scheduled message is not sent yet; Message.Scheduled tells it
+		// apart from the message it becomes.
+		upd.Message = types.ParseMessage(v.Message, pm)
+		if upd.Message != nil {
+			upd.Message.Scheduled = true
+		}
+		bindMessage(upd.Message, c)
+		c.resolveMessagePeers(upd.Message, users, chats)
 	case *tg.UpdateDeleteMessages:
 		upd.DeletedMessages = &types.DeletedMessages{Messages: v.Messages}
 	case *tg.UpdateDeleteChannelMessages:
@@ -3721,6 +3730,9 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 		upd.CallbackQuery = types.ParseCallbackQuery(v)
 		if upd.CallbackQuery != nil {
 			upd.CallbackQuery.SetBinder(c)
+			if v.Peer != nil {
+				upd.CallbackQuery.Chat = chats[types.GetPeerID(v.Peer)]
+			}
 		}
 	case *tg.UpdateBotWidgetQuery:
 		upd.WidgetQuery = types.ParseWidgetQuery(v)

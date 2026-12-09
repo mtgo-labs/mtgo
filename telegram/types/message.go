@@ -138,6 +138,11 @@ type Message struct {
 	// ReceiverUserID is the user an ephemeral message is shown to; 0 for
 	// regular messages.
 	ReceiverUserID int64
+	// Scheduled is true when the message is scheduled and not sent yet.
+	Scheduled bool
+	// FromScheduled is true when the message was sent from the schedule
+	// queue.
+	FromScheduled bool
 	// CommunityChatAdded is set when the chat was added to a community.
 	CommunityChatAdded *CommunityChatAdded
 	// CommunityChatJoined is set when a user joined the chat from a
@@ -704,6 +709,7 @@ func parseRegularMessage(raw *tg.Message, pm *PeerMap) *Message {
 		m.SenderTag = raw.FromRank
 	}
 	m.FromOffline = raw.Offline
+	m.FromScheduled = raw.FromScheduled
 	m.HasProtectedContent = raw.Noforwards
 	m.VideoProcessingPending = raw.VideoProcessingPending
 	m.IsPaidPost = raw.PaidSuggestedPostStars || raw.PaidSuggestedPostTon
