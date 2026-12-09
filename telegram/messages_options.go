@@ -9,14 +9,23 @@ import (
 // within a specific chat. Use it to filter by date range, sender, message type, or
 // to paginate through large result sets.
 type SearchMessagesOption struct {
-	// Limit is the maximum number of messages to return. Defaults to 100 when zero or negative.
+	// Limit is the maximum number of messages to return. Zero returns every
+	// match; a negative value counts like its absolute value.
 	Limit int
+	// Offset is the sequential number of the first search result to skip to.
+	Offset int
 	// OffsetID is the message ID from which to start searching; use 0 to start from the newest message.
 	OffsetID int32
 	// MinDate is the Unix timestamp of the earliest message to include in results.
 	MinDate int32
 	// MaxDate is the Unix timestamp of the latest message to include in results.
 	MaxDate int32
+	// MinID, when positive, restricts results to messages with an ID greater
+	// than it.
+	MinID int32
+	// MaxID, when positive, restricts results to messages with an ID less
+	// than it.
+	MaxID int32
 	// FromID filters results to messages sent by this peer (user, channel, or chat).
 	FromID tg.InputPeerClass
 	// Filter restricts results to a specific message type (photos, videos, documents, etc.).
@@ -30,7 +39,8 @@ type SearchMessagesOption struct {
 // all of the user's chats. Use it to scope results to specific chat types, date ranges,
 // or folder IDs, and to paginate through large result sets.
 type SearchGlobalOption struct {
-	// Limit is the maximum number of messages to return. Defaults to 100 when zero or negative.
+	// Limit is the maximum number of messages to return. Zero returns every
+	// match; a negative value counts like its absolute value.
 	Limit int
 	// OffsetRate is a server-side pagination token from a previous search result; use 0 for the first page.
 	OffsetRate int32
@@ -46,6 +56,8 @@ type SearchGlobalOption struct {
 	BroadcastsOnly bool
 	// GroupsOnly restricts results to messages from group chats only.
 	GroupsOnly bool
+	// UsersOnly restricts results to messages from private chats with users.
+	UsersOnly bool
 	// FolderID restricts results to chats within the specified chat folder.
 	FolderID *int32
 	// Filter restricts results to a specific message type (photos, videos, documents, etc.).

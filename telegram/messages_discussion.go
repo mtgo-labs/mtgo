@@ -36,6 +36,9 @@ func (c *MessageMethods) GetDiscussionMessage(ctx context.Context, chatID int64,
 	return m, nil
 }
 
+// GetDiscussionReplies returns the replies to a discussion post, fetching as
+// many pages as needed to reach the limit (0 returns every reply). Use
+// offsetID to start the listing from a specific reply.
 func (c *MessageMethods) GetDiscussionReplies(ctx context.Context, chatID int64, messageID int32, limit int, offsetID int32) ([]*types.Message, error) {
 	c.Log.Debugf("GetDiscussionReplies chat_id=%d msg_id=%d limit=%d", chatID, messageID, limit)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
@@ -43,21 +46,33 @@ func (c *MessageMethods) GetDiscussionReplies(ctx context.Context, chatID int64,
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
 
-	if limit <= 0 {
-		limit = 100
+	total := listingTotal(limit)
+	size := int32(pageLimit(total, chatHistoryPageSize))
+	messages := make([]*types.Message, 0)
+	for {
+		result, err := c.Raw().MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
+			Peer:      peer,
+			MsgID:     messageID,
+			OffsetID:  offsetID,
+			AddOffset: int32(len(messages)),
+			Limit:     size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get replies: %w", err)
+		}
+		page, err := extractMessagesFromMessagesClass(result, c)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return messages, nil
+		}
+		messages = append(messages, page...)
+		if len(messages) >= total {
+			break
+		}
 	}
-
-	rpc := c.Raw()
-	result, err := rpc.MessagesGetReplies(ctx, &tg.MessagesGetRepliesRequest{
-		Peer:     peer,
-		MsgID:    messageID,
-		OffsetID: offsetID,
-		Limit:    int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get replies: %w", err)
-	}
-	return extractMessagesFromMessagesClass(result, c)
+	return trimListing(messages, total), nil
 }
 
 func (c *MessageMethods) GetDiscussionRepliesCount(ctx context.Context, chatID int64, messageID int32) (int, error) {

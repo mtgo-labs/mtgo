@@ -351,6 +351,16 @@ type Download struct {
 	// Useful for bulk downloads where some files may be unavailable and
 	// would otherwise hang indefinitely.
 	StallTimeout time.Duration
+
+	// Offset is the index of the first chunk to stream, counting from the
+	// start of the file. A negative value counts from the end and needs the
+	// file size to be known. Zero starts at the beginning of the file. Only
+	// the streaming downloads use it.
+	Offset int
+
+	// Limit is the maximum number of chunks to stream. Zero streams to the
+	// end of the file. Only the streaming downloads use it.
+	Limit int
 }
 
 // FileRefresher refreshes expired file references by re-fetching the source

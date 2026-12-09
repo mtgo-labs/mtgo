@@ -175,15 +175,15 @@ func TestTranslateMessageText_Success(t *testing.T) {
 }
 
 func TestSearchPosts_Success(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	inv.setResult(tg.ChannelsSearchPostsTypeID, &tg.MessagesMessagesSlice{
+	page := &tg.MessagesMessagesSlice{
 		Count: 2,
 		Messages: []tg.MessageClass{
-			&tg.Message{ID: 1, PeerID: &tg.PeerChannel{ChannelID: 77}},
+			&tg.Message{ID: 1, Date: 5, PeerID: &tg.PeerChannel{ChannelID: 77}},
 		},
-		Chats: []tg.ChatClass{&tg.Channel{ID: 77, Title: "ch"}},
+		Chats: []tg.ChatClass{&tg.Channel{ID: 77, AccessHash: 9, Title: "ch"}},
 		Users: []tg.UserClass{},
-	})
+	}
+	c, inv := newClientWithQueue(t, page, &tg.MessagesMessagesSlice{})
 
 	res, err := c.SearchPosts(context.Background(), "go", "", 0, 0, 0, 10)
 	if err != nil {
@@ -192,12 +192,21 @@ func TestSearchPosts_Success(t *testing.T) {
 	if res.Count != 2 || len(res.Messages) != 1 {
 		t.Fatalf("SearchPosts() = %#v, want count 2 with one message", res)
 	}
-	req, ok := inv.lastCall().(*tg.ChannelsSearchPostsRequest)
+	// One post is shorter than the limit, so the listing looks for a second
+	// page that starts right after the first post.
+	req, ok := inv.callAt(t, 0).(*tg.ChannelsSearchPostsRequest)
 	if !ok {
-		t.Fatalf("expected ChannelsSearchPostsRequest, got %T", inv.lastCall())
+		t.Fatalf("expected ChannelsSearchPostsRequest, got %T", inv.callAt(t, 0))
 	}
 	if req.Query != "go" || req.Limit != 10 {
 		t.Errorf("unexpected request: %#v", req)
+	}
+	next, ok := inv.callAt(t, 1).(*tg.ChannelsSearchPostsRequest)
+	if !ok || next.OffsetID != 1 || next.OffsetRate != 5 {
+		t.Fatalf("second request = %#v, want it to continue after post 1", inv.callAt(t, 1))
+	}
+	if peer, ok := next.OffsetPeer.(*tg.InputPeerChannel); !ok || peer.ChannelID != 77 {
+		t.Fatalf("second request offset peer = %#v, want channel 77", next.OffsetPeer)
 	}
 }
 
