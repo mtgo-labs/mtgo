@@ -71,8 +71,7 @@ func TestSetChatAccentColor(t *testing.T) {
 }
 
 func TestGetTopChats_PeopleCategory(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	inv.setResult(tg.ContactsGetTopPeersTypeID, &tg.ContactsTopPeers{
+	c, inv := newClientWithQueue(t, &tg.ContactsTopPeers{
 		Categories: []*tg.TopPeerCategoryPeers{{
 			Category: &tg.TopPeerCategoryCorrespondents{},
 			Peers: []*tg.TopPeer{
@@ -84,7 +83,7 @@ func TestGetTopChats_PeopleCategory(t *testing.T) {
 			&tg.User{ID: 10, FirstName: "A"},
 			&tg.User{ID: 11, FirstName: "B"},
 		},
-	})
+	}, &tg.ContactsTopPeers{})
 
 	chats, err := c.GetTopChats(context.Background(), TopChatsPeople, 10)
 	if err != nil {
@@ -93,24 +92,25 @@ func TestGetTopChats_PeopleCategory(t *testing.T) {
 	if len(chats) != 2 || chats[0].ID != 10 || chats[1].ID != 11 {
 		t.Fatalf("chats = %#v, want users 10 and 11 in rating order", chats)
 	}
-	req, ok := inv.lastCall().(*tg.ContactsGetTopPeersRequest)
-	if !ok {
-		t.Fatalf("expected ContactsGetTopPeersRequest, got %T", inv.lastCall())
+	// Two chats are fewer than the limit, so the listing asks for a second page.
+	req, ok := inv.callAt(t, 0).(*tg.ContactsGetTopPeersRequest)
+	if !ok || !req.Correspondents || req.Limit != 10 || req.Offset != 0 {
+		t.Fatalf("first request = %#v, want correspondents flag with limit 10", inv.callAt(t, 0))
 	}
-	if !req.Correspondents || req.Limit != 10 {
-		t.Errorf("request = %#v, want correspondents flag with limit 10", req)
+	next, ok := inv.callAt(t, 1).(*tg.ContactsGetTopPeersRequest)
+	if !ok || next.Offset != 2 {
+		t.Fatalf("second request = %#v, want it to skip the two chats returned", inv.callAt(t, 1))
 	}
 }
 
 func TestGetTopChats_CategoryFlagMapping(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	inv.setResult(tg.ContactsGetTopPeersTypeID, &tg.ContactsTopPeers{
+	c, inv := newClientWithQueue(t, &tg.ContactsTopPeers{
 		Categories: []*tg.TopPeerCategoryPeers{{
 			Category: &tg.TopPeerCategoryChannels{},
 			Peers:    []*tg.TopPeer{{Peer: &tg.PeerChannel{ChannelID: 300}}},
 		}},
 		Chats: []tg.ChatClass{&tg.Channel{ID: 300, Title: "News"}},
-	})
+	}, &tg.ContactsTopPeers{})
 
 	chats, err := c.GetTopChats(context.Background(), TopChatsChannels, 0)
 	if err != nil {
@@ -119,25 +119,25 @@ func TestGetTopChats_CategoryFlagMapping(t *testing.T) {
 	if len(chats) != 1 {
 		t.Fatalf("chats = %#v, want one channel", chats)
 	}
-	req, ok := inv.lastCall().(*tg.ContactsGetTopPeersRequest)
-	if !ok {
-		t.Fatalf("expected ContactsGetTopPeersRequest, got %T", inv.lastCall())
-	}
-	if !req.Channels || req.Limit != 10 {
-		t.Errorf("request = %#v, want channels flag with default limit 10", req)
+	// A zero limit reads everything in pages of 30.
+	req, ok := inv.callAt(t, 0).(*tg.ContactsGetTopPeersRequest)
+	if !ok || !req.Channels || req.Limit != topPeersPageSize {
+		t.Fatalf("request = %#v, want channels flag with pages of 30", inv.callAt(t, 0))
 	}
 }
 
 func TestGetTopChats_NoMatchingCategory(t *testing.T) {
-	c, inv := newClientWithMock(t)
-	inv.setResult(tg.ContactsGetTopPeersTypeID, &tg.ContactsTopPeers{})
+	c, inv := newClientWithQueue(t, &tg.ContactsTopPeers{})
 
 	chats, err := c.GetTopChats(context.Background(), TopChatsGroups, 10)
 	if err != nil {
 		t.Fatalf("GetTopChats() error: %v", err)
 	}
-	if chats != nil {
-		t.Fatalf("chats = %#v, want nil for absent category", chats)
+	if len(chats) != 0 {
+		t.Fatalf("chats = %#v, want none for an empty answer", chats)
+	}
+	if inv.callCount() != 1 {
+		t.Fatalf("RPC calls = %d, want 1", inv.callCount())
 	}
 }
 

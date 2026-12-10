@@ -302,6 +302,7 @@ const (
 	ErrFilterTitleEmpty                 = "FILTER_TITLE_EMPTY"
 	ErrFirstnameInvalid                 = "FIRSTNAME_INVALID"
 	ErrFloodPremiumWait                 = "FLOOD_PREMIUM_WAIT"
+	ErrFloodSkipFailedWait              = "FLOOD_SKIP_FAILED_WAIT"
 	ErrFloodTestPhoneWait               = "FLOOD_TEST_PHONE_WAIT"
 	ErrFloodWait                        = "FLOOD_WAIT"
 	ErrFloodskipNotAllowed              = "FLOODSKIP_NOT_ALLOWED"
@@ -442,6 +443,7 @@ const (
 	ErrMessageEmpty                     = "MESSAGE_EMPTY"
 	ErrMessageIDInvalid                 = "MESSAGE_ID_INVALID"
 	ErrMessageIDSEmpty                  = "MESSAGE_IDS_EMPTY"
+	ErrMessageIDSMismatch               = "MESSAGE_IDS_MISMATCH"
 	ErrMessageNotModified               = "MESSAGE_NOT_MODIFIED"
 	ErrMessageNotReadYet                = "MESSAGE_NOT_READ_YET"
 	ErrMessagePollClosed                = "MESSAGE_POLL_CLOSED"
@@ -2380,6 +2382,11 @@ func IsFloodPremiumWait(err error) bool {
 	return Is(err, ErrFloodPremiumWait)
 }
 
+// IsFloodSkipFailedWait reports whether err is FLOOD_SKIP_FAILED_WAIT.
+func IsFloodSkipFailedWait(err error) bool {
+	return Is(err, ErrFloodSkipFailedWait)
+}
+
 // IsFloodTestPhoneWait reports whether err is FLOOD_TEST_PHONE_WAIT.
 func IsFloodTestPhoneWait(err error) bool {
 	return Is(err, ErrFloodTestPhoneWait)
@@ -3078,6 +3085,11 @@ func IsMessageIDInvalid(err error) bool {
 // IsMessageIDSEmpty reports whether err is MESSAGE_IDS_EMPTY.
 func IsMessageIDSEmpty(err error) bool {
 	return Is(err, ErrMessageIDSEmpty)
+}
+
+// IsMessageIDSMismatch reports whether err is MESSAGE_IDS_MISMATCH.
+func IsMessageIDSMismatch(err error) bool {
+	return Is(err, ErrMessageIDSMismatch)
 }
 
 // IsMessageNotModified reports whether err is MESSAGE_NOT_MODIFIED.

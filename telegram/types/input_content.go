@@ -1,5 +1,7 @@
 package types
 
+import "github.com/mtgo-labs/mtgo/tg"
+
 // InputContentType identifies the kind of content in an inline or input
 // message, such as text, location, venue, contact, or invoice.
 type InputContentType string
@@ -48,6 +50,22 @@ type InputMessageContent struct {
 	LastName string
 	// VCard is the vCard data for contact-type content.
 	VCard string
+	// Entities overrides ParseMode parsing for text content when non-empty.
+	Entities []tg.MessageEntityClass
+	// Heading is the bearing of a live location in degrees, 0 when unset.
+	Heading int32
+	// Period is the validity period of a live location in seconds, 0 for a
+	// one-shot location.
+	Period int32
+	// ProximityRadius is the live location proximity alert radius in metres,
+	// 0 when unset.
+	ProximityRadius int32
+	// HorizontalAccuracy is the accuracy radius of a location in metres, 0
+	// when unset.
+	HorizontalAccuracy int32
+	// VenueType is the venue type identifier from the provider for
+	// venue-type content.
+	VenueType string
 }
 
 // InputContactMessageContent represents contact content for an inline message.
@@ -65,6 +83,9 @@ type InputLocationMessageContent struct {
 	Heading         int32
 	Period          int32
 	ProximityRadius int32
+	// HorizontalAccuracy is the accuracy radius of the location in metres, 0
+	// when unset.
+	HorizontalAccuracy int32
 }
 
 // InputVenueMessageContent represents venue content for an inline message.
@@ -83,6 +104,8 @@ type InputTextMessageContent struct {
 	Text           string
 	ParseMode      ParseMode
 	DisablePreview bool
+	// Entities overrides ParseMode parsing when non-empty.
+	Entities []tg.MessageEntityClass
 }
 
 // InputInvoiceMessage references an invoice attached to a message.

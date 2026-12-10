@@ -57,11 +57,21 @@ func (c *PaymentMethods) GetStarGiftUpgradeOptions(ctx context.Context, giftID i
 
 func (c *PaymentMethods) GetSavedGifts(ctx context.Context, peerID int64, opts ...*params.GetGifts) (*tg.PaymentsSavedStarGifts, error) {
 	c.Log.Debugf("GetSavedGifts peer_id=%d", peerID)
-	opt := params.GetOptDef(&params.GetGifts{Limit: 100}, opts...)
+	given := params.GetOptDef(&params.GetGifts{}, opts...)
+	// A raw page always has a size: an unset limit is a full one.
+	limit := given.Limit
+	if limit == 0 {
+		limit = giftsPageSize
+	}
 	peer, err := resolvePeer(ctx, c.Client, peerID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
+	return c.Raw().PaymentsGetSavedStarGifts(ctx, savedGiftsRequest(peer, given, given.Offset, limit))
+}
+
+// savedGiftsRequest is one page of a star gift listing.
+func savedGiftsRequest(peer tg.InputPeerClass, opt *params.GetGifts, offset string, limit int32) *tg.PaymentsGetSavedStarGiftsRequest {
 	req := &tg.PaymentsGetSavedStarGiftsRequest{
 		ExcludeUnsaved:      opt.ExcludeUnsaved,
 		ExcludeSaved:        opt.ExcludeSaved,
@@ -73,13 +83,13 @@ func (c *PaymentMethods) GetSavedGifts(ctx context.Context, peerID int64, opts .
 		PeerColorAvailable:  opt.PeerColorAvailable,
 		ExcludeHosted:       opt.ExcludeHosted,
 		Peer:                peer,
-		Offset:              opt.Offset,
-		Limit:               opt.Limit,
+		Offset:              offset,
+		Limit:               limit,
 	}
 	if opt.CollectionID != 0 {
 		req.CollectionID = opt.CollectionID
 	}
-	return c.Raw().PaymentsGetSavedStarGifts(ctx, req)
+	return req
 }
 
 func (c *PaymentMethods) GetSavedGiftByID(ctx context.Context, gifts ...tg.InputSavedStarGiftClass) (*tg.PaymentsSavedStarGifts, error) {

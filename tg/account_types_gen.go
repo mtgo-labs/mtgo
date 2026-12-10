@@ -7707,3 +7707,145 @@ func init() {
 		return DecodeAccountWebBrowserSettings(r)
 	}
 }
+
+// AccountSimBindStateTypeID is the constructor ID for TL type account.simBindState.
+const AccountSimBindStateTypeID = 0x0ea80490
+
+// AccountSimBindState represents the TL constructor account.simBindState (0x0ea80490).
+//
+// See https://core.telegram.org/constructor/account.simBindState for reference.
+type AccountSimBindState struct {
+	Flags      Fields `json:"-"`
+	Bound      bool   `json:"bound,omitempty"`
+	Primary    bool   `json:"primary,omitempty"`
+	Weak       bool   `json:"weak,omitempty"`
+	Required   bool   `json:"required,omitempty"`
+	Restricted bool   `json:"restricted,omitempty"`
+	UntilDate  int32  `json:"until_date,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *AccountSimBindState) SetFlags() {
+	if v.Bound {
+		v.Flags.Set(0)
+	}
+	if v.Primary {
+		v.Flags.Set(1)
+	}
+	if v.Weak {
+		v.Flags.Set(2)
+	}
+	if v.Required {
+		v.Flags.Set(4)
+	}
+	if v.Restricted {
+		v.Flags.Set(5)
+	}
+	if v.UntilDate != 0 {
+		v.Flags.Set(3)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x0ea80490.
+func (v *AccountSimBindState) ConstructorID() uint32 {
+	return AccountSimBindStateTypeID
+}
+
+// Encode serializes AccountSimBindState to a bytes.Buffer using the TL binary protocol.
+func (v *AccountSimBindState) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountSimBindStateTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(3) {
+		WriteInt(b, uint32(v.UntilDate))
+	}
+	return nil
+}
+
+// DecodeAccountSimBindState deserializes a AccountSimBindState from a reader using the TL binary protocol.
+func DecodeAccountSimBindState(r *Reader) (*AccountSimBindState, error) {
+	v := &AccountSimBindState{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Bound = v.Flags.Has(0)
+	v.Primary = v.Flags.Has(1)
+	v.Weak = v.Flags.Has(2)
+	v.Required = v.Flags.Has(4)
+	v.Restricted = v.Flags.Has(5)
+	if v.Flags.Has(3) {
+		_rUntilDate, _eUntilDate := r.ReadInt32()
+		if _eUntilDate != nil {
+			return nil, _eUntilDate
+		}
+		v.UntilDate = _rUntilDate
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[AccountSimBindStateTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeAccountSimBindState(r)
+	}
+}
+
+// AccountSimBindChallengeTypeID is the constructor ID for TL type account.simBindChallenge.
+const AccountSimBindChallengeTypeID = 0x7a0a14f5
+
+// AccountSimBindChallenge represents the TL constructor account.simBindChallenge (0x7a0a14f5).
+//
+// See https://core.telegram.org/constructor/account.simBindChallenge for reference.
+type AccountSimBindChallenge struct {
+	Token   string   `json:"token,omitempty"`
+	Expires int32    `json:"expires,omitempty"`
+	Numbers []string `json:"numbers,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x7a0a14f5.
+func (v *AccountSimBindChallenge) ConstructorID() uint32 {
+	return AccountSimBindChallengeTypeID
+}
+
+// Encode serializes AccountSimBindChallenge to a bytes.Buffer using the TL binary protocol.
+func (v *AccountSimBindChallenge) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, AccountSimBindChallengeTypeID)
+	WriteString(b, v.Token)
+	WriteInt(b, uint32(v.Expires))
+	WriteVectorString(b, v.Numbers)
+	return nil
+}
+
+// DecodeAccountSimBindChallenge deserializes a AccountSimBindChallenge from a reader using the TL binary protocol.
+func DecodeAccountSimBindChallenge(r *Reader) (*AccountSimBindChallenge, error) {
+	v := &AccountSimBindChallenge{}
+	_rToken, _eToken := r.ReadString()
+	if _eToken != nil {
+		return nil, _eToken
+	}
+	v.Token = _rToken
+	_rExpires, _eExpires := r.ReadInt32()
+	if _eExpires != nil {
+		return nil, _eExpires
+	}
+	v.Expires = _rExpires
+	_vvNumbers, _veNumbers := r.ReadVectorString()
+	if _veNumbers != nil {
+		return nil, _veNumbers
+	}
+	v.Numbers = _vvNumbers
+	return v, nil
+}
+
+func init() {
+	Registry[AccountSimBindChallengeTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeAccountSimBindChallenge(r)
+	}
+}

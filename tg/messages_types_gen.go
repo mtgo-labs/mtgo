@@ -10070,6 +10070,7 @@ type Dialog struct {
 	Pinned               bool                `json:"pinned,omitempty"`
 	UnreadMark           bool                `json:"unread_mark,omitempty"`
 	ViewForumAsMessages  bool                `json:"view_forum_as_messages,omitempty"`
+	Spam                 bool                `json:"spam,omitempty"`
 	Peer                 PeerClass           `json:"peer,omitempty"`
 	TopMessage           int32               `json:"top_message,omitempty"`
 	ReadInboxMaxID       int32               `json:"read_inbox_max_id,omitempty"`
@@ -10095,6 +10096,9 @@ func (v *Dialog) SetFlags() {
 	}
 	if v.ViewForumAsMessages {
 		v.Flags.Set(6)
+	}
+	if v.Spam {
+		v.Flags.Set(7)
 	}
 	if v.PTS != 0 {
 		v.Flags.Set(0)
@@ -10164,6 +10168,7 @@ func DecodeDialog(r *Reader) (*Dialog, error) {
 	v.Pinned = v.Flags.Has(2)
 	v.UnreadMark = v.Flags.Has(3)
 	v.ViewForumAsMessages = v.Flags.Has(6)
+	v.Spam = v.Flags.Has(7)
 	_objPeer, _errPeer := ReadTLObject(r)
 	if _errPeer != nil {
 		return nil, _errPeer
@@ -10473,6 +10478,7 @@ type PeerSettings struct {
 	RequestChatBroadcast   bool   `json:"request_chat_broadcast,omitempty"`
 	BusinessBotPaused      bool   `json:"business_bot_paused,omitempty"`
 	BusinessBotCanReply    bool   `json:"business_bot_can_reply,omitempty"`
+	Spam                   bool   `json:"spam,omitempty"`
 	GeoDistance            int32  `json:"geo_distance,omitempty"`
 	RequestChatTitle       string `json:"request_chat_title,omitempty"`
 	RequestChatDate        int32  `json:"request_chat_date,omitempty"`
@@ -10521,6 +10527,9 @@ func (v *PeerSettings) SetFlags() {
 	}
 	if v.BusinessBotCanReply {
 		v.Flags.Set(12)
+	}
+	if v.Spam {
+		v.Flags.Set(21)
 	}
 	if v.GeoDistance != 0 {
 		v.Flags.Set(6)
@@ -10631,6 +10640,7 @@ func DecodePeerSettings(r *Reader) (*PeerSettings, error) {
 	v.RequestChatBroadcast = v.Flags.Has(10)
 	v.BusinessBotPaused = v.Flags.Has(11)
 	v.BusinessBotCanReply = v.Flags.Has(12)
+	v.Spam = v.Flags.Has(21)
 	if v.Flags.Has(6) {
 		_rGeoDistance, _eGeoDistance := r.ReadInt32()
 		if _eGeoDistance != nil {
@@ -27316,7 +27326,7 @@ type SponsoredMessagesClass interface {
 }
 
 // MessagesSponsoredMessagesTypeID is the constructor ID for TL type messages.sponsoredMessages.
-const MessagesSponsoredMessagesTypeID = 0xffda656d
+const MessagesSponsoredMessagesTypeID = 0x9aa4ce9f
 
 // MessagesSponsoredMessagesEmptyTypeID is the constructor ID for TL type messages.sponsoredMessagesEmpty.
 const MessagesSponsoredMessagesEmptyTypeID = 0x1839490f
@@ -27327,17 +27337,18 @@ func (*MessagesSponsoredMessages) isSponsoredMessages() {}
 // isSponsoredMessages marks MessagesSponsoredMessagesEmpty as implementing the SponsoredMessagesClass interface.
 func (*MessagesSponsoredMessagesEmpty) isSponsoredMessages() {}
 
-// MessagesSponsoredMessages represents the TL constructor messages.sponsoredMessages (0xffda656d).
+// MessagesSponsoredMessages represents the TL constructor messages.sponsoredMessages (0x9aa4ce9f).
 //
 // See https://core.telegram.org/constructor/messages.sponsoredMessages for reference.
 type MessagesSponsoredMessages struct {
-	Flags        Fields              `json:"-"`
-	PostsBetween int32               `json:"posts_between,omitempty"`
-	StartDelay   int32               `json:"start_delay,omitempty"`
-	BetweenDelay int32               `json:"between_delay,omitempty"`
-	Messages     []*SponsoredMessage `json:"messages,omitempty"`
-	Chats        []ChatClass         `json:"chats,omitempty"`
-	Users        []UserClass         `json:"users,omitempty"`
+	Flags           Fields              `json:"-"`
+	PostsBetween    int32               `json:"posts_between,omitempty"`
+	StartDelay      int32               `json:"start_delay,omitempty"`
+	BetweenDelay    int32               `json:"between_delay,omitempty"`
+	FirstAfterPosts int32               `json:"first_after_posts,omitempty"`
+	Messages        []*SponsoredMessage `json:"messages,omitempty"`
+	Chats           []ChatClass         `json:"chats,omitempty"`
+	Users           []UserClass         `json:"users,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -27351,9 +27362,12 @@ func (v *MessagesSponsoredMessages) SetFlags() {
 	if v.BetweenDelay != 0 {
 		v.Flags.Set(2)
 	}
+	if v.FirstAfterPosts != 0 {
+		v.Flags.Set(3)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0xffda656d.
+// ConstructorID returns the TL constructor identifier 0x9aa4ce9f.
 func (v *MessagesSponsoredMessages) ConstructorID() uint32 {
 	return MessagesSponsoredMessagesTypeID
 }
@@ -27374,6 +27388,9 @@ func (v *MessagesSponsoredMessages) Encode(b *bytes.Buffer) error {
 	}
 	if v.Flags.Has(2) {
 		WriteInt(b, uint32(v.BetweenDelay))
+	}
+	if v.Flags.Has(3) {
+		WriteInt(b, uint32(v.FirstAfterPosts))
 	}
 	WriteInt(b, 0x1cb5c415)
 	WriteInt(b, uint32(len(v.Messages)))
@@ -27427,6 +27444,13 @@ func DecodeMessagesSponsoredMessages(r *Reader) (*MessagesSponsoredMessages, err
 			return nil, _eBetweenDelay
 		}
 		v.BetweenDelay = _rBetweenDelay
+	}
+	if v.Flags.Has(3) {
+		_rFirstAfterPosts, _eFirstAfterPosts := r.ReadInt32()
+		if _eFirstAfterPosts != nil {
+			return nil, _eFirstAfterPosts
+		}
+		v.FirstAfterPosts = _rFirstAfterPosts
 	}
 	_vhdrMessages, _ehdrMessages := r.ReadUint32()
 	if _ehdrMessages != nil {
@@ -35108,21 +35132,46 @@ func init() {
 }
 
 // InputMessageReadMetricTypeID is the constructor ID for TL type inputMessageReadMetric.
-const InputMessageReadMetricTypeID = 0x402b4495
+const InputMessageReadMetricTypeID = 0xea8fc40d
 
-// InputMessageReadMetric represents the TL constructor inputMessageReadMetric (0x402b4495).
+// InputMessageReadMetric represents the TL constructor inputMessageReadMetric (0xea8fc40d).
 //
 // See https://core.telegram.org/constructor/inputMessageReadMetric for reference.
 type InputMessageReadMetric struct {
-	MsgID                         int32 `json:"msg_id,omitempty"`
-	ViewID                        int64 `json:"view_id,omitempty"`
-	TimeInViewMs                  int32 `json:"time_in_view_ms,omitempty"`
-	ActiveTimeInViewMs            int32 `json:"active_time_in_view_ms,omitempty"`
-	HeightToViewportRatioPermille int32 `json:"height_to_viewport_ratio_permille,omitempty"`
-	SeenRangeRatioPermille        int32 `json:"seen_range_ratio_permille,omitempty"`
+	MsgID                         int32  `json:"msg_id,omitempty"`
+	ViewID                        int64  `json:"view_id,omitempty"`
+	TimeInViewMs                  int32  `json:"time_in_view_ms,omitempty"`
+	ActiveTimeInViewMs            int32  `json:"active_time_in_view_ms,omitempty"`
+	HeightToViewportRatioPermille int32  `json:"height_to_viewport_ratio_permille,omitempty"`
+	SeenRangeRatioPermille        int32  `json:"seen_range_ratio_permille,omitempty"`
+	Flags                         Fields `json:"-"`
+	RecommendationID              int64  `json:"recommendation_id,omitempty"`
+	RecommendationRank            int32  `json:"recommendation_rank,omitempty"`
+	RecommendationRole            string `json:"recommendation_role,omitempty"`
+	Surface                       string `json:"surface,omitempty"`
+	EventTime                     int32  `json:"event_time,omitempty"`
 }
 
-// ConstructorID returns the TL constructor identifier 0x402b4495.
+// SetFlags computes flags from non-zero optional fields.
+func (v *InputMessageReadMetric) SetFlags() {
+	if v.RecommendationID != 0 {
+		v.Flags.Set(0)
+	}
+	if v.RecommendationRank != 0 {
+		v.Flags.Set(1)
+	}
+	if v.RecommendationRole != "" {
+		v.Flags.Set(2)
+	}
+	if v.Surface != "" {
+		v.Flags.Set(3)
+	}
+	if v.EventTime != 0 {
+		v.Flags.Set(4)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xea8fc40d.
 func (v *InputMessageReadMetric) ConstructorID() uint32 {
 	return InputMessageReadMetricTypeID
 }
@@ -35133,12 +35182,29 @@ func (v *InputMessageReadMetric) Encode(b *bytes.Buffer) error {
 		return ErrNilTLObject
 	}
 	WriteInt(b, InputMessageReadMetricTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
 	WriteInt(b, uint32(v.MsgID))
 	WriteLong(b, v.ViewID)
 	WriteInt(b, uint32(v.TimeInViewMs))
 	WriteInt(b, uint32(v.ActiveTimeInViewMs))
 	WriteInt(b, uint32(v.HeightToViewportRatioPermille))
 	WriteInt(b, uint32(v.SeenRangeRatioPermille))
+	if v.Flags.Has(0) {
+		WriteLong(b, v.RecommendationID)
+	}
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.RecommendationRank))
+	}
+	if v.Flags.Has(2) {
+		WriteString(b, v.RecommendationRole)
+	}
+	if v.Flags.Has(3) {
+		WriteString(b, v.Surface)
+	}
+	if v.Flags.Has(4) {
+		WriteInt(b, uint32(v.EventTime))
+	}
 	return nil
 }
 
@@ -35175,6 +35241,46 @@ func DecodeInputMessageReadMetric(r *Reader) (*InputMessageReadMetric, error) {
 		return nil, _eSeenRangeRatioPermille
 	}
 	v.SeenRangeRatioPermille = _rSeenRangeRatioPermille
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_rRecommendationID, _eRecommendationID := r.ReadInt64()
+		if _eRecommendationID != nil {
+			return nil, _eRecommendationID
+		}
+		v.RecommendationID = _rRecommendationID
+	}
+	if v.Flags.Has(1) {
+		_rRecommendationRank, _eRecommendationRank := r.ReadInt32()
+		if _eRecommendationRank != nil {
+			return nil, _eRecommendationRank
+		}
+		v.RecommendationRank = _rRecommendationRank
+	}
+	if v.Flags.Has(2) {
+		_rRecommendationRole, _eRecommendationRole := r.ReadString()
+		if _eRecommendationRole != nil {
+			return nil, _eRecommendationRole
+		}
+		v.RecommendationRole = _rRecommendationRole
+	}
+	if v.Flags.Has(3) {
+		_rSurface, _eSurface := r.ReadString()
+		if _eSurface != nil {
+			return nil, _eSurface
+		}
+		v.Surface = _rSurface
+	}
+	if v.Flags.Has(4) {
+		_rEventTime, _eEventTime := r.ReadInt32()
+		if _eEventTime != nil {
+			return nil, _eEventTime
+		}
+		v.EventTime = _rEventTime
+	}
 	return v, nil
 }
 

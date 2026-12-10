@@ -42,41 +42,61 @@ func (c *ContactsMethods) ImportContacts(ctx context.Context, contacts []*tg.Inp
 	return result, nil
 }
 
-// GetBlockedMessageSenders returns the users the logged-in user blocked from
-// messaging them, or the users blocked from their stories when
-// myStoriesFrom is set. A limit of 0 fetches 100.
+// GetBlockedMessageSenders returns the blocked peers, most recently blocked
+// first, fetching as many pages as needed to reach the limit (0 returns every
+// blocked peer).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - myStoriesFrom: return the peers blocked from the stories of the account
+//     instead of the peers blocked from messaging it
+//   - offset: number of blocked peers to skip before the listing starts
+//   - limit: maximum number of peers to return; 0 returns every blocked peer
+//
+// Returns the blocked peers as chats on success.
+//
+// Returns an error if:
+//   - an RPC call fails
 func (c *UserMethods) GetBlockedMessageSenders(ctx context.Context, myStoriesFrom bool, offset int, limit int) ([]*types.Chat, error) {
-	c.Log.Debugf("GetBlockedMessageSenders stories=%v", myStoriesFrom)
-	if limit <= 0 {
-		limit = 100
-	}
-	result, err := c.Raw().ContactsGetBlocked(ctx, &tg.ContactsGetBlockedRequest{
-		Offset:        int32(offset),
-		Limit:         int32(limit),
-		MyStoriesFrom: myStoriesFrom,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get blocked: %w", err)
-	}
-	var blocked []*tg.PeerBlocked
-	var rawUsers []tg.UserClass
-	var rawChats []tg.ChatClass
-	switch list := result.(type) {
-	case *tg.ContactsBlocked:
-		blocked, rawUsers, rawChats = list.Blocked, list.Users, list.Chats
-	case *tg.ContactsBlockedSlice:
-		blocked, rawUsers, rawChats = list.Blocked, list.Users, list.Chats
-	default:
-		return nil, fmt.Errorf("get blocked: unexpected result %T", result)
-	}
-	pm := types.NewPeerMapFromClasses(rawUsers, rawChats)
-	senders := make([]*types.Chat, 0, len(blocked))
-	for _, entry := range blocked {
-		if parsed := types.ParseChatFromPeer(entry.PeerID, pm); parsed != nil {
-			senders = append(senders, parsed)
+	c.Log.Debugf("GetBlockedMessageSenders stories=%v limit=%d", myStoriesFrom, limit)
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, blockedPageSize))
+	senders := make([]*types.Chat, 0)
+	for skipped := int32(offset); ; {
+		result, err := c.Raw().ContactsGetBlocked(ctx, &tg.ContactsGetBlockedRequest{
+			Offset:        skipped,
+			Limit:         size,
+			MyStoriesFrom: myStoriesFrom,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get blocked: %w", err)
 		}
+		var blocked []*tg.PeerBlocked
+		var users []tg.UserClass
+		var chats []tg.ChatClass
+		switch list := result.(type) {
+		case *tg.ContactsBlocked:
+			blocked, users, chats = list.Blocked, list.Users, list.Chats
+		case *tg.ContactsBlockedSlice:
+			blocked, users, chats = list.Blocked, list.Users, list.Chats
+		default:
+			return nil, fmt.Errorf("get blocked: unexpected result %T", result)
+		}
+		if len(blocked) == 0 {
+			break
+		}
+		pm := types.NewPeerMapFromClasses(users, chats)
+		for _, entry := range blocked {
+			if parsed := types.ParseChatFromPeer(entry.PeerID, pm); parsed != nil {
+				senders = append(senders, parsed)
+			}
+		}
+		if len(senders) >= total {
+			break
+		}
+		skipped += int32(len(blocked))
 	}
-	return senders, nil
+	return trimListing(senders, total), nil
 }
 
 // ResetSessions terminates every other active session of the logged-in user.

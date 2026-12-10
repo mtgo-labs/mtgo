@@ -9,21 +9,22 @@ import (
 )
 
 // SearchMessages searches for messages within a specific chat matching the given
-// query string. Supports filtering by sender, date range, message type, and forum
-// topic, as well as pagination via offset.
+// query string, fetching as many pages as needed to reach the limit (0 returns
+// every match). Supports filtering by sender, date range, message type, and forum
+// topic.
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
 //   - chatID: the chat to search within
 //   - query: the search string; use empty string to match all messages (useful with filters)
-//   - opts: optional SearchMessagesOption for pagination, date range, sender, and type filters
+//   - opts: optional SearchMessagesOption for the limit, offset, ID and date bounds, sender, and type filters
 //
 // Returns the matching messages on success.
 //
 // Returns an error if:
 //   - the peer cannot be resolved
 //   - the search query is rejected by the server
-//   - the RPC call fails
+//   - an RPC call fails
 //
 // Example:
 //
@@ -35,7 +36,7 @@ import (
 //	    log.Fatal(err)
 //	}
 //	for _, m := range msgs {
-//	    fmt.Println(m.ID, m.Text)
+//		fmt.Println(m.ID, m.Text)
 //	}
 func (c *MessageMethods) SearchMessages(ctx context.Context, chatID int64, query string, opts ...*SearchMessagesOption) ([]*types.Message, error) {
 	c.Log.Debugf("SearchMessages chat_id=%d", chatID)
@@ -46,61 +47,66 @@ func (c *MessageMethods) SearchMessages(ctx context.Context, chatID int64, query
 
 	opt := getOptDef(&SearchMessagesOption{}, opts...)
 
-	limit := int32(100)
-	if opt.Limit > 0 {
-		limit = int32(opt.Limit)
-	}
-
-	var flags tg.Fields
-	if opt.FromID != nil {
-		flags.Set(0)
-	}
-	if opt.TopMsgID != nil {
-		flags.Set(1)
-	}
+	total := absListingTotal(opt.Limit)
 
 	filter := opt.Filter
 	if filter == nil {
 		filter = &tg.InputMessagesFilterEmpty{}
 	}
 
-	req := &tg.MessagesSearchRequest{
-		Flags:    flags,
-		Peer:     peer,
-		Q:        query,
-		FromID:   opt.FromID,
-		Filter:   filter,
-		MinDate:  opt.MinDate,
-		MaxDate:  opt.MaxDate,
-		OffsetID: opt.OffsetID,
-		Limit:    limit,
+	size := int32(pageLimit(total, chatHistoryPageSize))
+	messages := make([]*types.Message, 0)
+	for {
+		req := &tg.MessagesSearchRequest{
+			Peer:      peer,
+			Q:         query,
+			FromID:    opt.FromID,
+			Filter:    filter,
+			MinDate:   opt.MinDate,
+			MaxDate:   opt.MaxDate,
+			OffsetID:  opt.OffsetID,
+			AddOffset: int32(opt.Offset) + int32(len(messages)),
+			Limit:     size,
+			MaxID:     opt.MaxID,
+			MinID:     opt.MinID,
+		}
+		if opt.TopMsgID != nil {
+			req.TopMsgID = *opt.TopMsgID
+		}
+		result, err := c.Raw().MessagesSearch(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("search: %w", err)
+		}
+		page, err := extractMessagesFromMessagesClass(result, c)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return messages, nil
+		}
+		messages = append(messages, page...)
+		if len(messages) >= total {
+			break
+		}
 	}
-	if opt.TopMsgID != nil {
-		req.TopMsgID = *opt.TopMsgID
-	}
-
-	rpc := c.Raw()
-	result, err := rpc.MessagesSearch(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("search: %w", err)
-	}
-	return extractMessagesFromMessagesClass(result, c)
+	return trimListing(messages, total), nil
 }
 
 // SearchGlobal performs a global search across all of the user's chats for messages
-// matching the given query. Results can be scoped to channels only, groups only, or
-// a specific chat folder.
+// matching the given query, fetching as many pages as needed to reach the limit (0
+// returns every match). Results can be scoped to channels, groups or users only, or
+// to a specific chat folder.
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
 //   - query: the search string
-//   - opts: optional SearchGlobalOption for pagination, date range, chat type, and folder filters
+//   - opts: optional SearchGlobalOption for the limit, starting page, date range, chat type, and folder filters
 //
 // Returns the matching messages on success.
 //
 // Returns an error if:
 //   - the search query is rejected by the server
-//   - the RPC call fails
+//   - an RPC call fails
 //
 // Example:
 //
@@ -112,24 +118,13 @@ func (c *MessageMethods) SearchMessages(ctx context.Context, chatID int64, query
 //	    log.Fatal(err)
 //	}
 //	for _, m := range msgs {
-//	    fmt.Println(m.ID, m.Text)
+//		fmt.Println(m.ID, m.Text)
 //	}
 func (c *MessageMethods) SearchGlobal(ctx context.Context, query string, opts ...*SearchGlobalOption) ([]*types.Message, error) {
 	c.Log.Debug("SearchGlobal")
 	opt := getOptDef(&SearchGlobalOption{}, opts...)
 
-	limit := int32(100)
-	if opt.Limit > 0 {
-		limit = int32(opt.Limit)
-	}
-
-	var flags tg.Fields
-	if opt.BroadcastsOnly {
-		flags.Set(1)
-	}
-	if opt.GroupsOnly {
-		flags.Set(2)
-	}
+	total := absListingTotal(opt.Limit)
 
 	offsetPeer := opt.OffsetPeer
 	if offsetPeer == nil {
@@ -141,27 +136,55 @@ func (c *MessageMethods) SearchGlobal(ctx context.Context, query string, opts ..
 		filter = &tg.InputMessagesFilterEmpty{}
 	}
 
-	req := &tg.MessagesSearchGlobalRequest{
-		Flags:      flags,
-		Q:          query,
-		Filter:     filter,
-		MinDate:    opt.MinDate,
-		MaxDate:    opt.MaxDate,
-		OffsetRate: opt.OffsetRate,
-		OffsetPeer: offsetPeer,
-		OffsetID:   opt.OffsetID,
-		Limit:      limit,
+	size := int32(pageLimit(total, chatHistoryPageSize))
+	offsetRate, offsetID := opt.OffsetRate, opt.OffsetID
+	messages := make([]*types.Message, 0)
+	for {
+		req := &tg.MessagesSearchGlobalRequest{
+			Q:              query,
+			Filter:         filter,
+			MinDate:        opt.MinDate,
+			MaxDate:        opt.MaxDate,
+			OffsetRate:     offsetRate,
+			OffsetPeer:     offsetPeer,
+			OffsetID:       offsetID,
+			Limit:          size,
+			UsersOnly:      opt.UsersOnly,
+			BroadcastsOnly: opt.BroadcastsOnly,
+			GroupsOnly:     opt.GroupsOnly,
+		}
+		if opt.FolderID != nil {
+			req.FolderID = *opt.FolderID
+		}
+		result, err := c.Raw().MessagesSearchGlobal(ctx, req)
+		if err != nil {
+			return nil, fmt.Errorf("search global: %w", err)
+		}
+		c.cacheMessagesPeers(result)
+		page, err := extractMessagesFromMessagesClass(result, c)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return messages, nil
+		}
+		messages = append(messages, page...)
+		if len(messages) >= total {
+			break
+		}
+		last := page[len(page)-1]
+		if last.Chat == nil {
+			break
+		}
+		// The next page starts right after the last message of this one.
+		offsetPeer, err = resolvePeer(ctx, c.Client, last.Chat.ID)
+		if err != nil {
+			return nil, fmt.Errorf("search global: resolve offset peer: %w", err)
+		}
+		offsetRate = int32(last.Date.Unix())
+		offsetID = last.ID
 	}
-	if opt.FolderID != nil {
-		req.FolderID = *opt.FolderID
-	}
-
-	rpc := c.Raw()
-	result, err := rpc.MessagesSearchGlobal(ctx, req)
-	if err != nil {
-		return nil, fmt.Errorf("search global: %w", err)
-	}
-	return extractMessagesFromMessagesClass(result, c)
+	return trimListing(messages, total), nil
 }
 
 // SearchMessagesCount returns the total number of messages matching the query within

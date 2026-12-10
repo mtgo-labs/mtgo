@@ -45,6 +45,8 @@ const (
 	MessageEntityTypeCustomEmoji MessageEntityType = "custom_emoji"
 	// MessageEntityTypeDateTime is a formatted date/time reference in the text.
 	MessageEntityTypeDateTime MessageEntityType = "date_time"
+	// MessageEntityTypeTonAddress is a TON wallet address in the text.
+	MessageEntityTypeTonAddress MessageEntityType = "ton_address"
 	// MessageEntityTypeUnknown represents an entity type not recognized by this library.
 	MessageEntityTypeUnknown MessageEntityType = "unknown"
 )

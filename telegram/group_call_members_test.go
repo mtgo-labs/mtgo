@@ -69,8 +69,8 @@ func TestGetCallMembersPaginates(t *testing.T) {
 	if len(members) != 2 || len(paged.inputs) != 3 {
 		t.Fatalf("members = %d calls = %d", len(members), len(paged.inputs))
 	}
-	req, ok := paged.inputs[1].(*tg.PhoneGetGroupParticipantsRequest)
+	req, ok := paged.inputs[2].(*tg.PhoneGetGroupParticipantsRequest)
 	if !ok || req.Offset != "page2" {
-		t.Fatalf("second request = %#v", paged.inputs[1])
+		t.Fatalf("second request = %#v", paged.inputs[2])
 	}
 }

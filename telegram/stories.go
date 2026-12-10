@@ -383,14 +383,27 @@ func (c *StoryMethods) ForwardStory(ctx context.Context, targetChatID int64, sou
 	return extractSingleMessage(result, c)
 }
 
-// PinChatStories pins the specified stories to the top of the chat's story list.
-// The storyIDs parameter specifies which stories to pin.
+// PinChatStoriesOption configures [StoryMethods.PinChatStories].
+type PinChatStoriesOption struct {
+	// InList pins the stories at the top of the current user's stories list
+	// instead of the chat's profile. Such pins are undone with
+	// [StoryMethods.UnpinChatStories]; profile pins toggle when
+	// PinChatStories is called again.
+	InList bool
+}
+
+// PinChatStories pins the specified stories to the top of the chat's profile,
+// or, with InList set, to the top of the current user's stories list. The
+// storyIDs parameter specifies which stories to pin.
 //
 // Returns an error if the peer cannot be resolved or the Telegram API returns an error.
-func (c *StoryMethods) PinChatStories(ctx context.Context, chatID int64, storyIDs []int32) error {
+func (c *StoryMethods) PinChatStories(ctx context.Context, chatID int64, storyIDs []int32, opts ...*PinChatStoriesOption) error {
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return fmt.Errorf("resolve peer: %w", err)
+	}
+	if getOptDef(&PinChatStoriesOption{}, opts...).InList {
+		return c.togglePinnedStories(ctx, peer, storyIDs, true)
 	}
 
 	req := &tg.StoriesTogglePinnedToTopRequest{
@@ -401,6 +414,37 @@ func (c *StoryMethods) PinChatStories(ctx context.Context, chatID int64, storyID
 	rpc := c.Raw()
 	_, err = rpc.StoriesTogglePinnedToTop(ctx, req)
 	return err
+}
+
+// UnpinChatStories unpins the specified stories from the current user's
+// stories list, where they were pinned with [StoryMethods.PinChatStories] and
+// InList set.
+//
+// Returns an error if the peer cannot be resolved or the Telegram API returns an error.
+func (c *StoryMethods) UnpinChatStories(ctx context.Context, chatID int64, storyIDs []int32) error {
+	c.Log.Debugf("UnpinChatStories chat_id=%d count=%d", chatID, len(storyIDs))
+	peer, err := resolvePeer(ctx, c.Client, chatID)
+	if err != nil {
+		return fmt.Errorf("resolve peer: %w", err)
+	}
+	return c.togglePinnedStories(ctx, peer, storyIDs, false)
+}
+
+// togglePinnedStories pins or unpins stories in the current user's stories
+// list.
+func (c *StoryMethods) togglePinnedStories(ctx context.Context, peer tg.InputPeerClass, storyIDs []int32, pinned bool) error {
+	_, err := c.Raw().StoriesTogglePinned(ctx, &tg.StoriesTogglePinnedRequest{
+		Peer:   peer,
+		ID:     storyIDs,
+		Pinned: pinned,
+	})
+	if err != nil {
+		if pinned {
+			return fmt.Errorf("pin chat stories: %w", err)
+		}
+		return fmt.Errorf("unpin chat stories: %w", err)
+	}
+	return nil
 }
 
 // ReadChatStories marks the specified stories as read (increments their view count)
@@ -511,42 +555,99 @@ func parseStoriesResult(result *tg.StoriesStories) []*types.Story {
 }
 
 // GetPinnedStories returns the stories a peer pinned to the top of its
-// profile. offsetID paginates by story ID; a limit of 0 or less defaults to
-// 10.
+// profile, fetching as many pages as needed to reach the limit (0 returns
+// every pinned story). The listing continues from the story offsetID names.
+//
+// Returns an error if:
+//   - the peer cannot be resolved
+//   - the RPC call fails
 func (c *StoryMethods) GetPinnedStories(ctx context.Context, chatID int64, offsetID int32, limit int) ([]*types.Story, error) {
 	c.Log.Debugf("GetPinnedStories chat_id=%d", chatID)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-	result, err := c.Raw().StoriesGetPinnedStories(ctx, &tg.StoriesGetPinnedStoriesRequest{
-		Peer:     peer,
-		OffsetID: offsetID,
-		Limit:    clampStoryLimit(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get pinned stories: %w", err)
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, storiesPageSize))
+	stories := make([]*types.Story, 0)
+	for {
+		result, err := c.Raw().StoriesGetPinnedStories(ctx, &tg.StoriesGetPinnedStoriesRequest{
+			Peer:     peer,
+			OffsetID: offsetID,
+			Limit:    size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get pinned stories: %w", err)
+		}
+		// The pinned stories of a channel name it by ID alone: fetch the
+		// channel so that every story carries its chat.
+		if channel, ok := peer.(*tg.InputPeerChannel); ok && !pageHasChat(result.Chats, channel.ChannelID) {
+			full, err := c.Raw().ChannelsGetChannels(ctx, &tg.ChannelsGetChannelsRequest{
+				ID: []tg.InputChannelClass{&tg.InputChannel{ChannelID: channel.ChannelID, AccessHash: channel.AccessHash}},
+			})
+			if err != nil {
+				return nil, fmt.Errorf("get pinned stories: get channel: %w", err)
+			}
+			switch chats := full.(type) {
+			case *tg.MessagesChats:
+				result.Chats = append(result.Chats, chats.Chats...)
+			case *tg.MessagesChatsSlice:
+				result.Chats = append(result.Chats, chats.Chats...)
+			}
+		}
+		page := parseStoriesResult(result)
+		// An empty page ends the listing. A page of stories that are gone
+		// does not: the listing moves past them.
+		if len(result.Stories) == 0 {
+			break
+		}
+		stories = append(stories, page...)
+		if len(stories) >= total {
+			break
+		}
+		offsetID = storyItemID(result.Stories[len(result.Stories)-1])
 	}
-	return parseStoriesResult(result), nil
+	return trimListing(stories, total), nil
 }
 
-// GetArchivedStories returns the archived stories of a peer. offsetID
-// paginates by story ID; a limit of 0 or less defaults to 10.
+// GetArchivedStories returns the expired stories a peer kept in its archive,
+// fetching as many pages as needed to reach the limit (0 returns every
+// archived story). The listing continues from the story offsetID names.
+//
+// Returns an error if:
+//   - the peer cannot be resolved
+//   - the RPC call fails
 func (c *StoryMethods) GetArchivedStories(ctx context.Context, chatID int64, offsetID int32, limit int) ([]*types.Story, error) {
 	c.Log.Debugf("GetArchivedStories chat_id=%d", chatID)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-	result, err := c.Raw().StoriesGetStoriesArchive(ctx, &tg.StoriesGetStoriesArchiveRequest{
-		Peer:     peer,
-		OffsetID: offsetID,
-		Limit:    clampStoryLimit(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get archived stories: %w", err)
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, storiesPageSize))
+	stories := make([]*types.Story, 0)
+	for {
+		result, err := c.Raw().StoriesGetStoriesArchive(ctx, &tg.StoriesGetStoriesArchiveRequest{
+			Peer:     peer,
+			OffsetID: offsetID,
+			Limit:    size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get archived stories: %w", err)
+		}
+		page := parseStoriesResult(result)
+		// An empty page ends the listing. A page of stories that are gone
+		// does not: the listing moves past them.
+		if len(result.Stories) == 0 {
+			break
+		}
+		stories = append(stories, page...)
+		if len(stories) >= total {
+			break
+		}
+		offsetID = storyItemID(result.Stories[len(result.Stories)-1])
 	}
-	return parseStoriesResult(result), nil
+	return trimListing(stories, total), nil
 }
 
 func clampStoryLimit(limit int) int32 {
@@ -726,7 +827,7 @@ func (c *StoryMethods) ToggleAllStoriesHidden(ctx context.Context, hidden bool) 
 	return nil
 }
 
-// StoryViewersPage is one page of a story's viewer list.
+// StoryViewersPage is a listing of the viewers of a story.
 type StoryViewersPage struct {
 	// Count is the total number of viewers.
 	Count int32
@@ -734,43 +835,58 @@ type StoryViewersPage struct {
 	ViewsCount     int32
 	ForwardsCount  int32
 	ReactionsCount int32
-	// Views are the viewers on this page; entries may be reactions, forwards,
+	// Views are the viewers of the listing; entries may be reactions, forwards,
 	// or plain views depending on the requested ordering.
 	Views []tg.StoryViewClass
-	// NextOffset fetches the next page; empty on the last page.
+	// NextOffset continues the listing after its last view when the limit
+	// stopped it early; empty once every viewer was returned.
 	NextOffset string
 }
 
-// GetStoryViewers lists the viewers of one story. Set justContacts to skip
+// GetStoryViewers lists the viewers of one story, fetching as many pages as
+// needed to reach the limit (0 returns every viewer). Set justContacts to skip
 // non-contacts, reactionsFirst or forwardsFirst to order reactions or
-// forwards ahead of plain views, and q to filter by name.
+// forwards ahead of plain views, and q to filter by name. The listing
+// continues from the page offset names.
 func (c *StoryMethods) GetStoryViewers(ctx context.Context, chatID, storyID int64, q string, justContacts, reactionsFirst, forwardsFirst bool, offset string, limit int) (*StoryViewersPage, error) {
 	c.Log.Debugf("GetStoryViewers chat_id=%d story_id=%d", chatID, storyID)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-	result, err := c.Raw().StoriesGetStoryViewsList(ctx, &tg.StoriesGetStoryViewsListRequest{
-		JustContacts:   justContacts,
-		ReactionsFirst: reactionsFirst,
-		ForwardsFirst:  forwardsFirst,
-		Peer:           peer,
-		Q:              q,
-		ID:             int32(storyID),
-		Offset:         offset,
-		Limit:          clampStoryLimit(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get story viewers: %w", err)
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, storiesPageSize))
+	page := &StoryViewersPage{Views: make([]tg.StoryViewClass, 0)}
+	for {
+		result, err := c.Raw().StoriesGetStoryViewsList(ctx, &tg.StoriesGetStoryViewsListRequest{
+			JustContacts:   justContacts,
+			ReactionsFirst: reactionsFirst,
+			ForwardsFirst:  forwardsFirst,
+			Peer:           peer,
+			Q:              q,
+			ID:             int32(storyID),
+			Offset:         offset,
+			Limit:          size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get story viewers: %w", err)
+		}
+		if len(result.Views) == 0 {
+			break
+		}
+		page.Views = append(page.Views, result.Views...)
+		page.Count = result.Count
+		page.ViewsCount = result.ViewsCount
+		page.ForwardsCount = result.ForwardsCount
+		page.ReactionsCount = result.ReactionsCount
+		page.NextOffset = result.NextOffset
+		if len(page.Views) >= total || page.NextOffset == "" {
+			break
+		}
+		offset = page.NextOffset
 	}
-	return &StoryViewersPage{
-		Count:          result.Count,
-		ViewsCount:     result.ViewsCount,
-		ForwardsCount:  result.ForwardsCount,
-		ReactionsCount: result.ReactionsCount,
-		Views:          result.Views,
-		NextOffset:     result.NextOffset,
-	}, nil
+	page.Views = trimListing(page.Views, total)
+	return page, nil
 }
 
 // StoryReactionsPage is one page of the reactions to a story.

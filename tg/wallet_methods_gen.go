@@ -1418,3 +1418,158 @@ func (c *RPCClient) WalletSetCardStickers(ctx context.Context, req *WalletSetCar
 	}
 	return nil, fmt.Errorf("unexpected result type %T", result)
 }
+
+// WalletGetStakingInfoTypeID is the constructor ID for the RPC function wallet.getStakingInfo.
+const WalletGetStakingInfoTypeID = 0xa75d90fb
+
+// WalletGetStakingInfoRequest represents TL type `wallet.getStakingInfo#a75d90fb`.
+//
+// See https://core.telegram.org/method/wallet/getStakingInfo for reference.
+type WalletGetStakingInfoRequest struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0xa75d90fb.
+func (v *WalletGetStakingInfoRequest) ConstructorID() uint32 {
+	return WalletGetStakingInfoTypeID
+}
+
+// Encode serializes WalletGetStakingInfoRequest to a bytes.Buffer using the TL binary protocol.
+func (v *WalletGetStakingInfoRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletGetStakingInfoTypeID)
+	return nil
+}
+
+// WalletGetStakingInfo invokes the wallet.getStakingInfo RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) WalletGetStakingInfo(ctx context.Context) (*WalletStakingInfo, error) {
+	result, err := c.invoke(ctx, &WalletGetStakingInfoRequest{}, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*WalletStakingInfo); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// WalletStakeTypeID is the constructor ID for the RPC function wallet.stake.
+const WalletStakeTypeID = 0x321d6b4f
+
+// WalletStakeRequest represents TL type `wallet.stake#321d6b4f`.
+//
+// See https://core.telegram.org/method/wallet/stake for reference.
+type WalletStakeRequest struct {
+	Flags    Fields `json:"-"`
+	StakeAll bool   `json:"stake_all,omitempty"`
+	Amount   int64  `json:"amount,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletStakeRequest) SetFlags() {
+	if v.StakeAll {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x321d6b4f.
+func (v *WalletStakeRequest) ConstructorID() uint32 {
+	return WalletStakeTypeID
+}
+
+// Encode serializes WalletStakeRequest to a bytes.Buffer using the TL binary protocol.
+func (v *WalletStakeRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletStakeTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteLong(b, v.Amount)
+	return nil
+}
+
+// WalletStake invokes the wallet.stake RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) WalletStake(ctx context.Context, req *WalletStakeRequest) (*WalletStakingPrepared, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*WalletStakingPrepared); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// WalletUnstakeTypeID is the constructor ID for the RPC function wallet.unstake.
+const WalletUnstakeTypeID = 0xf46f432c
+
+// WalletUnstakeRequest represents TL type `wallet.unstake#f46f432c`.
+//
+// See https://core.telegram.org/method/wallet/unstake for reference.
+type WalletUnstakeRequest struct {
+	Flags       Fields `json:"-"`
+	WithdrawAll bool   `json:"withdraw_all,omitempty"`
+	Amount      int64  `json:"amount,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletUnstakeRequest) SetFlags() {
+	if v.WithdrawAll {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xf46f432c.
+func (v *WalletUnstakeRequest) ConstructorID() uint32 {
+	return WalletUnstakeTypeID
+}
+
+// Encode serializes WalletUnstakeRequest to a bytes.Buffer using the TL binary protocol.
+func (v *WalletUnstakeRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletUnstakeTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteLong(b, v.Amount)
+	return nil
+}
+
+// WalletUnstake invokes the wallet.unstake RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) WalletUnstake(ctx context.Context, req *WalletUnstakeRequest) (*WalletStakingPrepared, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*WalletStakingPrepared); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}

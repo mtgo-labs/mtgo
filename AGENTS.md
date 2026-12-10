@@ -64,7 +64,7 @@ If a TL type is missing or wrong, fix the schema/compiler (`compiler/`, `cmd/`) 
 
 | Path | Role | Editable? |
 |------|------|-----------|
-| `tg/` | Generated TL types (`Layer = 234` in `tg/layer_gen.go`) | **No** — `cmd/tlgen` |
+| `tg/` | Generated TL types (`Layer = 237` in `tg/layer_gen.go`) | **No** — `cmd/tlgen` |
 | `tgerr/` | Generated error types | **No** — `cmd/errgen` |
 | `telegram/generic/gen_helpers.go` | Generated peer-ID wrapper methods | **No** — `cmd/genhelpers` |
 | `compiler/` | TL compiler and templates | Yes |
@@ -88,7 +88,7 @@ If a TL type is missing or wrong, fix the schema/compiler (`compiler/`, `cmd/`) 
 - **Commit style:** Conventional Commits with scope: `feat(telegram):`, `fix(session):`, `chore(tg):`, etc.
 - **Branch prefixes:** `feat/`, `fix/`, `refactor/`, `docs/`, `test/`, `chore/`
 - **errcheck disabled** in golangci-lint — intentional project choice
-- **Scope:** mtgo is a protocol-first MTProto library with a full high-level Telegram API on top. The `telegram/` package is composed of domain method groups (messages, chats, folders, users, contacts, account, auth, bots, business, premium, stories, payments, stickers, invite links, utilities, phone, wallet, widgets, secret chats) whose methods promote onto `Client`; the promoted-method collision test forbids duplicate names. New client operations belong on the matching group, with constructor-ID-keyed mock tests; per-type convenience methods live in `telegram/types` behind minimal binder interfaces with Name/NameContext pairs. Protocol work (connection, auth, encryption, RPC lifecycle) keeps the engineering priority order in `ARCHITECTURE.md`; the API inventory is generated, never hand-maintained (`make apicoverage`).
+- **Scope:** mtgo is a protocol-first MTProto library with a full high-level Telegram API on top. The `telegram/` package is composed of domain method groups (messages, chats, folders, users, contacts, account, auth, bots, business, premium, stories, payments, stickers, invite links, utilities, phone, wallet, widgets, newsfeed, secret chats) whose methods promote onto `Client`; the promoted-method collision test forbids duplicate names. New client operations belong on the matching group, with constructor-ID-keyed mock tests; per-type convenience methods live in `telegram/types` behind minimal binder interfaces with Name/NameContext pairs. Protocol work (connection, auth, encryption, RPC lifecycle) keeps the engineering priority order in `ARCHITECTURE.md`; the API inventory is generated, never hand-maintained (`make apicoverage`).
 - **Engineering priority order** (details in `ARCHITECTURE.md`): (1) security and correctness, (2) maximum measured performance, (3) lowest real-world latency, (4) minimal raw MTProto overhead. Every hot-path abstraction must justify copies, allocations, queues, locks, and goroutines with correctness or benchmark evidence.
 
 ## CI & Performance Gates

@@ -121,4 +121,6 @@ var ConstructorMapAccount = map[uint32]func() TLObject{
 	0xe16b5ce1: func() TLObject { return &AccountPasskeyRegistrationOptions{} },
 	0xc31c8f4e: func() TLObject { return &AccountWebBrowserSettingsNotModified{} },
 	0x79eb8cb3: func() TLObject { return &AccountWebBrowserSettings{} },
+	0x0ea80490: func() TLObject { return &AccountSimBindState{} },
+	0x7a0a14f5: func() TLObject { return &AccountSimBindChallenge{} },
 }

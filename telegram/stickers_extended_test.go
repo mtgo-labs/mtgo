@@ -33,17 +33,19 @@ func TestGetFavoriteStickers(t *testing.T) {
 
 func TestGetOwnedStickerSets(t *testing.T) {
 	c, inv := newClientWithMock(t)
-	inv.setResult(tg.MessagesGetMyStickersTypeID, &tg.MessagesMyStickers{
-		Count: 2,
-		Sets:  []tg.StickerSetCoveredClass{&tg.StickerSetCovered{Set: &tg.StickerSet{ID: 9}}},
-	})
+	inv.setResultPages(tg.MessagesGetMyStickersTypeID,
+		&tg.MessagesMyStickers{
+			Count: 2,
+			Sets:  []tg.StickerSetCoveredClass{&tg.StickerSetCovered{Set: &tg.StickerSet{ID: 9}}},
+		},
+		&tg.MessagesMyStickers{Count: 2})
 
 	sets, count, err := c.GetOwnedStickerSets(t.Context(), 0, 0)
 	if err != nil || len(sets) != 1 || count != 2 {
 		t.Fatalf("GetOwnedStickerSets = %d sets, count %d, %v", len(sets), count, err)
 	}
 	req, ok := inv.lastCall().(*tg.MessagesGetMyStickersRequest)
-	if !ok || req.Limit != 100 || req.OffsetID != 0 {
+	if !ok || req.Limit != 100 || req.OffsetID != 9 {
 		t.Fatalf("request = %#v", inv.lastCall())
 	}
 }

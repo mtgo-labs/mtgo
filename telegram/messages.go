@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -186,7 +187,8 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 	if opt.NoForwards {
 		flags.Set(14)
 	}
-	if opt.InvertMedia {
+	invertMedia := opt.InvertMedia || opt.ShowCaptionAboveMedia
+	if invertMedia {
 		flags.Set(16)
 	}
 
@@ -205,6 +207,28 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		SortEntities(entities)
 		flags.Set(3)
 	}
+
+	// An ephemeral message goes through its own request. One with a preview
+	// URL is sent by the media path below, which takes the same turn.
+	if opt.Ephemeral != nil && opt.LinkPreviewURL == "" {
+		return c.sendEphemeralMessage(ctx, peer, nil, sendText, entities, opt)
+	}
+
+	// An explicit preview URL turns the text into a web-page media message.
+	if opt.LinkPreviewURL != "" {
+		// The text is already parsed; hand over its entities so the media
+		// path does not parse again.
+		mediaOpt := *opt
+		mediaOpt.ParseMode = params.ParseModeDisabled
+		mediaOpt.Entities = entities
+		mediaOpt.InvertMedia = invertMedia
+		return c.sendMediaInternal(ctx, peer, &tg.InputMediaWebPage{
+			URL:             opt.LinkPreviewURL,
+			ForceLargeMedia: opt.LinkPreferLargeMedia,
+			ForceSmallMedia: opt.LinkPreferSmallMedia,
+			Optional:        true,
+		}, sendText, &mediaOpt)
+	}
 	if opt.SendAs != nil {
 		flags |= (1 << 13)
 	}
@@ -218,7 +242,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		Background:  opt.Background,
 		ClearDraft:  opt.ClearDraft,
 		Noforwards:  opt.NoForwards,
-		InvertMedia: opt.InvertMedia,
+		InvertMedia: invertMedia,
 		Peer:        peer,
 		ReplyTo:     replyTo,
 		Message:     sendText,
@@ -517,20 +541,23 @@ func (c *MessageMethods) GetMessages(ctx context.Context, chatID int64, messageI
 	return extractMessagesFromMessagesClass(result, c)
 }
 
-// GetChatHistory retrieves a slice of message history from the specified chat,
-// paginated by offset ID. Use offsetID=0 to start from the most recent messages.
+// GetChatHistory retrieves messages from the history of a chat, fetching as
+// many pages as needed to reach the limit. The messages come in reverse
+// chronological order, oldest first with the Reverse option. Use offsetID=0 to
+// start from the most recent messages.
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
 //   - chatID: the chat whose history to retrieve
-//   - limit: maximum number of messages to return (defaults to 100 if <= 0)
+//   - limit: maximum number of messages to return; 0 returns the whole history
 //   - offsetID: message ID to start from; use 0 for the newest messages
+//   - opts: optional offset, date and ID boundaries, and reading order
 //
-// Returns the messages in reverse chronological order on success.
+// Returns the messages on success.
 //
 // Returns an error if:
 //   - the peer cannot be resolved
-//   - the RPC call fails
+//   - an RPC call fails
 //
 // Example:
 //
@@ -540,28 +567,73 @@ func (c *MessageMethods) GetMessages(ctx context.Context, chatID int64, messageI
 //	    log.Fatal(err)
 //	}
 //	for _, m := range msgs {
-//	    fmt.Println(m.ID, m.Text)
+//		fmt.Println(m.ID, m.Text)
 //	}
-func (c *MessageMethods) GetChatHistory(ctx context.Context, chatID int64, limit int, offsetID int32) ([]*types.Message, error) {
+func (c *MessageMethods) GetChatHistory(ctx context.Context, chatID int64, limit int, offsetID int32, opts ...*params.GetChatHistory) ([]*types.Message, error) {
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
+	opt := params.GetOptDef(&params.GetChatHistory{}, opts...)
 
-	if limit <= 0 {
-		limit = 100
+	total := listingTotal(limit)
+	size := pageLimit(total, chatHistoryPageSize)
+
+	// The boundaries are inclusive; the API takes them exclusive.
+	var minID, maxID int32
+	if opt.MinID != 0 {
+		minID = opt.MinID - 1
+	}
+	if opt.MaxID != 0 {
+		maxID = opt.MaxID + 1
+	}
+	addOffset := opt.Offset
+	if opt.Reverse {
+		addOffset -= size
+		if offsetID == 0 {
+			offsetID = 1
+			if minID != 0 {
+				offsetID = minID
+			}
+		}
+	} else if offsetID == 0 {
+		offsetID = maxID
 	}
 
-	rpc := c.Raw()
-	result, err := rpc.MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
-		Peer:     peer,
-		OffsetID: offsetID,
-		Limit:    int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get history: %w", err)
+	messages := make([]*types.Message, 0)
+	for {
+		result, err := c.Raw().MessagesGetHistory(ctx, &tg.MessagesGetHistoryRequest{
+			Peer:       peer,
+			OffsetID:   offsetID,
+			OffsetDate: opt.OffsetDate,
+			AddOffset:  int32(addOffset),
+			Limit:      int32(size),
+			MaxID:      maxID,
+			MinID:      minID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get history: %w", err)
+		}
+		page, err := extractMessagesFromMessagesClass(result, c)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return messages, nil
+		}
+		if opt.Reverse {
+			slices.Reverse(page)
+		}
+		offsetID = page[len(page)-1].ID
+		if opt.Reverse {
+			offsetID++
+		}
+		messages = append(messages, page...)
+		if len(messages) >= total {
+			break
+		}
 	}
-	return extractMessagesFromMessagesClass(result, c)
+	return trimListing(messages, total), nil
 }
 
 // SendMedia sends a media-attached message (photo, document, video, etc.) to the
@@ -654,6 +726,11 @@ func (c *Client) sendMediaInternal(ctx context.Context, peer tg.InputPeerClass, 
 		flags |= (1 << 3)
 	}
 
+	// An ephemeral message is sent through its own request, media included.
+	if opt.Ephemeral != nil {
+		return c.sendEphemeralMessage(ctx, peer, media, sendCaption, entities, opt)
+	}
+
 	req := &tg.MessagesSendMediaRequest{
 		Flags:       flags,
 		Silent:      opt.Silent || opt.DisableNotification,
@@ -710,6 +787,18 @@ func extractSingleMessage(result tg.UpdatesClass, binder types.MessageBinder) (*
 				return m, nil
 			case *tg.UpdateEditChannelMessage:
 				m := types.ParseMessage(upd.Message, pm)
+				if m != nil {
+					m.SetBinder(binder)
+				}
+				return m, nil
+			case *tg.UpdateNewEphemeralMessage:
+				m := types.ParseEphemeralMessage(upd.Message, pm)
+				if m != nil {
+					m.SetBinder(binder)
+				}
+				return m, nil
+			case *tg.UpdateEditEphemeralMessage:
+				m := types.ParseEphemeralMessage(upd.Message, pm)
 				if m != nil {
 					m.SetBinder(binder)
 				}

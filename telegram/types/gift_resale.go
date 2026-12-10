@@ -1,5 +1,7 @@
 package types
 
+import "github.com/mtgo-labs/mtgo/tg"
+
 type auctionStateMarker interface{ auctionState() }
 
 // GiftAuctionState represents the current auction state of a gift on the
@@ -38,6 +40,27 @@ type UpgradedGiftAttributeIDSymbol struct {
 // UpgradedGiftAttributeIDBackdrop identifies a backdrop attribute of an upgraded gift.
 type UpgradedGiftAttributeIDBackdrop struct {
 	BackdropID int32
+}
+
+// GiftForResaleAttribute is an upgraded gift attribute that selects the gifts
+// of a resale search: a model, a symbol or a backdrop.
+type GiftForResaleAttribute interface {
+	GiftForResaleAttributeID() tg.StarGiftAttributeIDClass
+}
+
+// GiftForResaleAttributeID is the protocol form of the model attribute.
+func (a UpgradedGiftAttributeIDModel) GiftForResaleAttributeID() tg.StarGiftAttributeIDClass {
+	return &tg.StarGiftAttributeIDModel{DocumentID: a.StickerID}
+}
+
+// GiftForResaleAttributeID is the protocol form of the symbol attribute.
+func (a UpgradedGiftAttributeIDSymbol) GiftForResaleAttributeID() tg.StarGiftAttributeIDClass {
+	return &tg.StarGiftAttributeIDPattern{DocumentID: a.StickerID}
+}
+
+// GiftForResaleAttributeID is the protocol form of the backdrop attribute.
+func (a UpgradedGiftAttributeIDBackdrop) GiftForResaleAttributeID() tg.StarGiftAttributeIDClass {
+	return &tg.StarGiftAttributeIDBackdrop{BackdropID: a.BackdropID}
 }
 
 // UpgradedGiftAttributeRarityPerMille represents gift rarity in per-mille.

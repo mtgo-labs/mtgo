@@ -459,6 +459,15 @@ func parsePhoto(raw *tg.Photo) *Photo {
 	return p
 }
 
+// ParsePhoto converts an MTProto PhotoClass into a Photo. Returns nil when raw
+// is nil, empty, or not a Photo.
+func ParsePhoto(raw tg.PhotoClass) *Photo {
+	if p, ok := raw.(*tg.Photo); ok {
+		return parsePhoto(p)
+	}
+	return nil
+}
+
 func parseDocument(raw *tg.MessageMediaDocument) *Document {
 	m := &Document{
 		IsSpoiler: raw.Spoiler,
@@ -1423,4 +1432,20 @@ func ParseChatTheme(raw *tg.ChatTheme) *ChatTheme {
 	return &ChatTheme{
 		Emoticon: raw.Emoticon,
 	}
+}
+
+// ParseDocument converts a bare document, such as one from a saved music or
+// sticker listing, into a Document.
+func ParseDocument(doc *tg.Document) *Document {
+	if doc == nil {
+		return nil
+	}
+	m := &Document{}
+	for _, attr := range doc.Attributes {
+		if audio, ok := attr.(*tg.DocumentAttributeAudio); ok && audio.Voice {
+			m.IsVoice = true
+		}
+	}
+	parseDocumentAttrs(doc, m)
+	return m
 }

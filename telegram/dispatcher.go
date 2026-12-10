@@ -162,6 +162,8 @@ func populateContext(ctx *Context, update *Update) {
 	ctx.CallbackQuery = update.CallbackQuery
 	ctx.InlineQuery = update.InlineQuery
 	ctx.WidgetQuery = update.WidgetQuery
+	ctx.SharedWidgetQuery = update.SharedWidgetQuery
+	ctx.MessageGenerationStopped = update.MessageGenerationStopped
 	ctx.ChosenInlineResult = update.ChosenInlineResult
 	ctx.UserStatus = update.UserStatus
 	ctx.ChatMember = update.ChatMember

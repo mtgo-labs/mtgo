@@ -3,7 +3,6 @@ package telegram
 import (
 	"context"
 	"fmt"
-	"math"
 
 	"github.com/mtgo-labs/mtgo/internal/peerid"
 	"github.com/mtgo-labs/mtgo/telegram/types"
@@ -14,27 +13,28 @@ import (
 const savedDialogsPageSize = 100
 
 // GetDirectMessagesTopics returns the topics of a channel's direct-messages
-// group, newest first. limit caps how many topics are returned (0 for all)
-// and excludePinned skips pinned topics.
+// group, newest first, fetching as many pages as needed to reach the limit (0
+// returns every topic). excludePinned skips pinned topics.
 func (c *ChatMethods) GetDirectMessagesTopics(ctx context.Context, chatID int64, limit int, excludePinned bool) ([]*types.DirectMessagesTopic, error) {
 	c.Log.Debugf("GetDirectMessagesTopics chat_id=%d limit=%d", chatID, limit)
 	parent, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-	total := limit
-	if total <= 0 {
-		total = math.MaxInt32
-	}
-	req := &tg.MessagesGetSavedDialogsRequest{
-		ParentPeer:    parent,
-		ExcludePinned: excludePinned,
-		OffsetPeer:    &tg.InputPeerEmpty{},
-		Limit:         int32(min(savedDialogsPageSize, total)),
-	}
-	var topics []*types.DirectMessagesTopic
-	for len(topics) < total {
-		result, err := c.Raw().MessagesGetSavedDialogs(ctx, req)
+	total := listingTotal(limit)
+	size := int32(pageLimit(total, savedDialogsPageSize))
+	offsetID, offsetDate := int32(0), int32(0)
+	offsetPeer := tg.InputPeerClass(&tg.InputPeerEmpty{})
+	topics := make([]*types.DirectMessagesTopic, 0)
+	for {
+		result, err := c.Raw().MessagesGetSavedDialogs(ctx, &tg.MessagesGetSavedDialogsRequest{
+			ParentPeer:    parent,
+			ExcludePinned: excludePinned,
+			OffsetID:      offsetID,
+			OffsetDate:    offsetDate,
+			OffsetPeer:    offsetPeer,
+			Limit:         size,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("get saved dialogs: %w", err)
 		}
@@ -42,36 +42,30 @@ func (c *ChatMethods) GetDirectMessagesTopics(ctx context.Context, chatID int64,
 		if err != nil {
 			return nil, err
 		}
-		parsed := parseDirectMessagesTopics(page)
-		if len(parsed) == 0 {
+		found := parseDirectMessagesTopics(page)
+		if len(found) == 0 {
 			break
 		}
-		for _, topic := range parsed {
-			topics = append(topics, topic)
-			if len(topics) == total {
-				return topics, nil
-			}
-		}
-		if len(page.Dialogs) < int(req.Limit) {
-			// A short page is the last one.
+		topics = append(topics, found...)
+		if len(topics) >= total {
 			break
 		}
+		// The next page starts right after the last topic of this one.
 		cursor, ok := topicCursorAfter(page)
 		if !ok {
 			break
 		}
-		req.OffsetID = cursor.id
-		req.OffsetDate = cursor.date
-		req.OffsetPeer = cursor.peer
-		if req.OffsetPeer == nil {
-			if peer, err := resolvePeer(ctx, c.Client, cursor.peerID); err == nil {
-				req.OffsetPeer = peer
-			} else {
+		offsetID, offsetDate = cursor.id, cursor.date
+		offsetPeer = cursor.peer
+		if offsetPeer == nil {
+			peer, err := resolvePeer(ctx, c.Client, cursor.peerID)
+			if err != nil {
 				return nil, fmt.Errorf("resolve topic peer: %w", err)
 			}
+			offsetPeer = peer
 		}
 	}
-	return topics, nil
+	return trimListing(topics, total), nil
 }
 
 // topicCursor is the offset that makes the next messages.getSavedDialogs page

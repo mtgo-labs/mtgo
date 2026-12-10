@@ -146,6 +146,20 @@ const (
 	MessageServiceTypeSuggestedPostPaid MessageServiceType = "suggested_post_paid"
 	// MessageServiceTypeSuggestedPostRefunded is sent when a suggested post payment is refunded.
 	MessageServiceTypeSuggestedPostRefunded MessageServiceType = "suggested_post_refunded"
+	// MessageServiceTypeGroupJoinedByRequest is sent when a user joins after their join request was approved.
+	MessageServiceTypeGroupJoinedByRequest MessageServiceType = "group_joined_by_request"
+	// MessageServiceTypeCommunityChatAdded is sent when the chat is added to a community.
+	MessageServiceTypeCommunityChatAdded MessageServiceType = "community_chat_added"
+	// MessageServiceTypeCommunityChatRemoved is sent when the chat is removed from a community.
+	MessageServiceTypeCommunityChatRemoved MessageServiceType = "community_chat_removed"
+	// MessageServiceTypeCommunityChatJoined is sent when a user joins the chat from a community.
+	MessageServiceTypeCommunityChatJoined MessageServiceType = "community_chat_joined"
+	// MessageServiceTypeGiftedGrams is sent when a transfer is made with a TON wallet.
+	MessageServiceTypeGiftedGrams MessageServiceType = "gifted_grams"
+	// MessageServiceTypeTonConnectRequest is sent when a dApp request arrives through TON Connect.
+	MessageServiceTypeTonConnectRequest MessageServiceType = "ton_connect_request"
+	// MessageServiceTypePaidMessagesWaived is sent when a message is sent without paying for it.
+	MessageServiceTypePaidMessagesWaived MessageServiceType = "paid_messages_waived"
 )
 
 // String returns the string representation of the MessageServiceType.

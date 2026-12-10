@@ -19,6 +19,9 @@ const (
 	// ChatJoinTypeMigrated indicates the user was migrated from another chat
 	// (e.g. when a basic group is upgraded to a supergroup).
 	ChatJoinTypeMigrated ChatJoinType = "migrated"
+	// ChatJoinTypeByRequest indicates the user joined after their join request
+	// was approved.
+	ChatJoinTypeByRequest ChatJoinType = "by_request"
 )
 
 // String returns the string representation of the ChatJoinType.

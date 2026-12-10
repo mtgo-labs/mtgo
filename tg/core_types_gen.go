@@ -16045,6 +16045,1525 @@ func init() {
 	}
 }
 
+// FeedPositionTypeID is the constructor ID for TL type feedPosition.
+const FeedPositionTypeID = 0x5059dc73
+
+// FeedPosition represents the TL constructor feedPosition (0x5059dc73).
+//
+// See https://core.telegram.org/constructor/feedPosition for reference.
+type FeedPosition struct {
+	Date int32     `json:"date,omitempty"`
+	Peer PeerClass `json:"peer,omitempty"`
+	ID   int32     `json:"id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x5059dc73.
+func (v *FeedPosition) ConstructorID() uint32 {
+	return FeedPositionTypeID
+}
+
+// Encode serializes FeedPosition to a bytes.Buffer using the TL binary protocol.
+func (v *FeedPosition) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, FeedPositionTypeID)
+	WriteInt(b, uint32(v.Date))
+	if _err := EncodeTLObject(b, v.Peer); _err != nil {
+		return fmt.Errorf("encode field peer: %w", _err)
+	}
+	WriteInt(b, uint32(v.ID))
+	return nil
+}
+
+// DecodeFeedPosition deserializes a FeedPosition from a reader using the TL binary protocol.
+func DecodeFeedPosition(r *Reader) (*FeedPosition, error) {
+	v := &FeedPosition{}
+	_rDate, _eDate := r.ReadInt32()
+	if _eDate != nil {
+		return nil, _eDate
+	}
+	v.Date = _rDate
+	_objPeer, _errPeer := ReadTLObject(r)
+	if _errPeer != nil {
+		return nil, _errPeer
+	}
+	_cPeer, _okPeer := _objPeer.(PeerClass)
+	if !_okPeer {
+		return nil, fmt.Errorf("decode: field peer: unexpected type %T", _objPeer)
+	}
+	v.Peer = _cPeer
+	_rID, _eID := r.ReadInt32()
+	if _eID != nil {
+		return nil, _eID
+	}
+	v.ID = _rID
+	return v, nil
+}
+
+func init() {
+	Registry[FeedPositionTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeFeedPosition(r)
+	}
+}
+
+// FeedItemClass is the interface for TL type FeedItem.
+// Implementations must satisfy TLObject and are used to represent
+// any constructor of the FeedItem TL type.
+type FeedItemClass interface {
+	TLObject
+	isFeedItem()
+}
+
+// FeedItemMessageTypeID is the constructor ID for TL type feedItemMessage.
+const FeedItemMessageTypeID = 0x7e73b3a5
+
+// FeedItemMessageGroupTypeID is the constructor ID for TL type feedItemMessageGroup.
+const FeedItemMessageGroupTypeID = 0x652f4c71
+
+// FeedItemInterestCategoriesTypeID is the constructor ID for TL type feedItemInterestCategories.
+const FeedItemInterestCategoriesTypeID = 0x6be7187b
+
+// isFeedItem marks FeedItemMessage as implementing the FeedItemClass interface.
+func (*FeedItemMessage) isFeedItem() {}
+
+// isFeedItem marks FeedItemMessageGroup as implementing the FeedItemClass interface.
+func (*FeedItemMessageGroup) isFeedItem() {}
+
+// isFeedItem marks FeedItemInterestCategories as implementing the FeedItemClass interface.
+func (*FeedItemInterestCategories) isFeedItem() {}
+
+// FeedItemMessage represents the TL constructor feedItemMessage (0x7e73b3a5).
+//
+// See https://core.telegram.org/constructor/feedItemMessage for reference.
+type FeedItemMessage struct {
+	Message MessageClass `json:"message,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x7e73b3a5.
+func (v *FeedItemMessage) ConstructorID() uint32 {
+	return FeedItemMessageTypeID
+}
+
+// Encode serializes FeedItemMessage to a bytes.Buffer using the TL binary protocol.
+func (v *FeedItemMessage) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, FeedItemMessageTypeID)
+	if _err := EncodeTLObject(b, v.Message); _err != nil {
+		return fmt.Errorf("encode field message: %w", _err)
+	}
+	return nil
+}
+
+// DecodeFeedItemMessage deserializes a FeedItemMessage from a reader using the TL binary protocol.
+func DecodeFeedItemMessage(r *Reader) (*FeedItemMessage, error) {
+	v := &FeedItemMessage{}
+	_objMessage, _errMessage := ReadTLObject(r)
+	if _errMessage != nil {
+		return nil, _errMessage
+	}
+	_cMessage, _okMessage := _objMessage.(MessageClass)
+	if !_okMessage {
+		return nil, fmt.Errorf("decode: field message: unexpected type %T", _objMessage)
+	}
+	v.Message = _cMessage
+	return v, nil
+}
+
+func init() {
+	Registry[FeedItemMessageTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeFeedItemMessage(r)
+	}
+}
+
+// FeedItemMessageGroup represents the TL constructor feedItemMessageGroup (0x652f4c71).
+//
+// See https://core.telegram.org/constructor/feedItemMessageGroup for reference.
+type FeedItemMessageGroup struct {
+	Messages []MessageClass `json:"messages,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x652f4c71.
+func (v *FeedItemMessageGroup) ConstructorID() uint32 {
+	return FeedItemMessageGroupTypeID
+}
+
+// Encode serializes FeedItemMessageGroup to a bytes.Buffer using the TL binary protocol.
+func (v *FeedItemMessageGroup) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, FeedItemMessageGroupTypeID)
+	WriteInt(b, 0x1cb5c415)
+	WriteInt(b, uint32(len(v.Messages)))
+	for _, _item := range v.Messages {
+		if _err := EncodeTLObject(b, _item); _err != nil {
+			return fmt.Errorf("encode field messages: %w", _err)
+		}
+	}
+	return nil
+}
+
+// DecodeFeedItemMessageGroup deserializes a FeedItemMessageGroup from a reader using the TL binary protocol.
+func DecodeFeedItemMessageGroup(r *Reader) (*FeedItemMessageGroup, error) {
+	v := &FeedItemMessageGroup{}
+	_vhdrMessages, _ehdrMessages := r.ReadUint32()
+	if _ehdrMessages != nil {
+		return nil, _ehdrMessages
+	}
+	if _errMessages := checkVectorConstructor(_vhdrMessages); _errMessages != nil {
+		return nil, _errMessages
+	}
+	_cntMessages, _ecntMessages := r.ReadUint32()
+	if _ecntMessages != nil {
+		return nil, _ecntMessages
+	}
+	if _errMessages := checkVectorCount(_cntMessages); _errMessages != nil {
+		return nil, _errMessages
+	}
+	v.Messages = make([]MessageClass, _cntMessages)
+	for _iMessages := range v.Messages {
+		_objMessages, _errMessages := ReadTLObject(r)
+		if _errMessages != nil {
+			return nil, _errMessages
+		}
+		_cMessages, _okMessages := _objMessages.(MessageClass)
+		if !_okMessages {
+			return nil, fmt.Errorf("decode: field messages: unexpected type %T", _objMessages)
+		}
+		v.Messages[_iMessages] = _cMessages
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[FeedItemMessageGroupTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeFeedItemMessageGroup(r)
+	}
+}
+
+// FeedItemInterestCategories represents the TL constructor feedItemInterestCategories (0x6be7187b).
+//
+// See https://core.telegram.org/constructor/feedItemInterestCategories for reference.
+type FeedItemInterestCategories struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0x6be7187b.
+func (v *FeedItemInterestCategories) ConstructorID() uint32 {
+	return FeedItemInterestCategoriesTypeID
+}
+
+// Encode serializes FeedItemInterestCategories to a bytes.Buffer using the TL binary protocol.
+func (v *FeedItemInterestCategories) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, FeedItemInterestCategoriesTypeID)
+	return nil
+}
+
+// DecodeFeedItemInterestCategories deserializes a FeedItemInterestCategories from a reader using the TL binary protocol.
+func DecodeFeedItemInterestCategories(r *Reader) (*FeedItemInterestCategories, error) {
+	v := &FeedItemInterestCategories{}
+	return v, nil
+}
+
+func init() {
+	Registry[FeedItemInterestCategoriesTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeFeedItemInterestCategories(r)
+	}
+}
+
+// InputFeedEventTypeID is the constructor ID for TL type inputFeedEvent.
+const InputFeedEventTypeID = 0x6f89170e
+
+// InputFeedEvent represents the TL constructor inputFeedEvent (0x6f89170e).
+//
+// See https://core.telegram.org/constructor/inputFeedEvent for reference.
+type InputFeedEvent struct {
+	Peer               InputPeerClass `json:"peer,omitempty"`
+	MsgID              int32          `json:"msg_id,omitempty"`
+	Action             string         `json:"action,omitempty"`
+	Surface            string         `json:"surface,omitempty"`
+	Flags              Fields         `json:"-"`
+	RecommendationID   int64          `json:"recommendation_id,omitempty"`
+	RecommendationRank int32          `json:"recommendation_rank,omitempty"`
+	RecommendationRole string         `json:"recommendation_role,omitempty"`
+	Kind               string         `json:"kind,omitempty"`
+	DurationMs         int32          `json:"duration_ms,omitempty"`
+	EventTime          int32          `json:"event_time,omitempty"`
+	RandomID           int64          `json:"random_id,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *InputFeedEvent) SetFlags() {
+	if v.RecommendationID != 0 {
+		v.Flags.Set(0)
+	}
+	if v.RecommendationRank != 0 {
+		v.Flags.Set(1)
+	}
+	if v.RecommendationRole != "" {
+		v.Flags.Set(2)
+	}
+	if v.Kind != "" {
+		v.Flags.Set(3)
+	}
+	if v.DurationMs != 0 {
+		v.Flags.Set(4)
+	}
+	if v.EventTime != 0 {
+		v.Flags.Set(5)
+	}
+	if v.RandomID != 0 {
+		v.Flags.Set(6)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x6f89170e.
+func (v *InputFeedEvent) ConstructorID() uint32 {
+	return InputFeedEventTypeID
+}
+
+// Encode serializes InputFeedEvent to a bytes.Buffer using the TL binary protocol.
+func (v *InputFeedEvent) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputFeedEventTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if _err := EncodeTLObject(b, v.Peer); _err != nil {
+		return fmt.Errorf("encode field peer: %w", _err)
+	}
+	WriteInt(b, uint32(v.MsgID))
+	WriteString(b, v.Action)
+	WriteString(b, v.Surface)
+	if v.Flags.Has(0) {
+		WriteLong(b, v.RecommendationID)
+	}
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.RecommendationRank))
+	}
+	if v.Flags.Has(2) {
+		WriteString(b, v.RecommendationRole)
+	}
+	if v.Flags.Has(3) {
+		WriteString(b, v.Kind)
+	}
+	if v.Flags.Has(4) {
+		WriteInt(b, uint32(v.DurationMs))
+	}
+	if v.Flags.Has(5) {
+		WriteInt(b, uint32(v.EventTime))
+	}
+	if v.Flags.Has(6) {
+		WriteLong(b, v.RandomID)
+	}
+	return nil
+}
+
+// DecodeInputFeedEvent deserializes a InputFeedEvent from a reader using the TL binary protocol.
+func DecodeInputFeedEvent(r *Reader) (*InputFeedEvent, error) {
+	v := &InputFeedEvent{}
+	_objPeer, _errPeer := ReadTLObject(r)
+	if _errPeer != nil {
+		return nil, _errPeer
+	}
+	_cPeer, _okPeer := _objPeer.(InputPeerClass)
+	if !_okPeer {
+		return nil, fmt.Errorf("decode: field peer: unexpected type %T", _objPeer)
+	}
+	v.Peer = _cPeer
+	_rMsgID, _eMsgID := r.ReadInt32()
+	if _eMsgID != nil {
+		return nil, _eMsgID
+	}
+	v.MsgID = _rMsgID
+	_rAction, _eAction := r.ReadString()
+	if _eAction != nil {
+		return nil, _eAction
+	}
+	v.Action = _rAction
+	_rSurface, _eSurface := r.ReadString()
+	if _eSurface != nil {
+		return nil, _eSurface
+	}
+	v.Surface = _rSurface
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	if v.Flags.Has(0) {
+		_rRecommendationID, _eRecommendationID := r.ReadInt64()
+		if _eRecommendationID != nil {
+			return nil, _eRecommendationID
+		}
+		v.RecommendationID = _rRecommendationID
+	}
+	if v.Flags.Has(1) {
+		_rRecommendationRank, _eRecommendationRank := r.ReadInt32()
+		if _eRecommendationRank != nil {
+			return nil, _eRecommendationRank
+		}
+		v.RecommendationRank = _rRecommendationRank
+	}
+	if v.Flags.Has(2) {
+		_rRecommendationRole, _eRecommendationRole := r.ReadString()
+		if _eRecommendationRole != nil {
+			return nil, _eRecommendationRole
+		}
+		v.RecommendationRole = _rRecommendationRole
+	}
+	if v.Flags.Has(3) {
+		_rKind, _eKind := r.ReadString()
+		if _eKind != nil {
+			return nil, _eKind
+		}
+		v.Kind = _rKind
+	}
+	if v.Flags.Has(4) {
+		_rDurationMs, _eDurationMs := r.ReadInt32()
+		if _eDurationMs != nil {
+			return nil, _eDurationMs
+		}
+		v.DurationMs = _rDurationMs
+	}
+	if v.Flags.Has(5) {
+		_rEventTime, _eEventTime := r.ReadInt32()
+		if _eEventTime != nil {
+			return nil, _eEventTime
+		}
+		v.EventTime = _rEventTime
+	}
+	if v.Flags.Has(6) {
+		_rRandomID, _eRandomID := r.ReadInt64()
+		if _eRandomID != nil {
+			return nil, _eRandomID
+		}
+		v.RandomID = _rRandomID
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[InputFeedEventTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputFeedEvent(r)
+	}
+}
+
+// VoipModelTypeID is the constructor ID for TL type voipModel.
+const VoipModelTypeID = 0x1736aece
+
+// VoipModel represents the TL constructor voipModel (0x1736aece).
+//
+// See https://core.telegram.org/constructor/voipModel for reference.
+type VoipModel struct {
+	Document DocumentClass `json:"document,omitempty"`
+	Version  int32         `json:"version,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x1736aece.
+func (v *VoipModel) ConstructorID() uint32 {
+	return VoipModelTypeID
+}
+
+// Encode serializes VoipModel to a bytes.Buffer using the TL binary protocol.
+func (v *VoipModel) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, VoipModelTypeID)
+	if _err := EncodeTLObject(b, v.Document); _err != nil {
+		return fmt.Errorf("encode field document: %w", _err)
+	}
+	WriteInt(b, uint32(v.Version))
+	return nil
+}
+
+// DecodeVoipModel deserializes a VoipModel from a reader using the TL binary protocol.
+func DecodeVoipModel(r *Reader) (*VoipModel, error) {
+	v := &VoipModel{}
+	_objDocument, _errDocument := ReadTLObject(r)
+	if _errDocument != nil {
+		return nil, _errDocument
+	}
+	_cDocument, _okDocument := _objDocument.(DocumentClass)
+	if !_okDocument {
+		return nil, fmt.Errorf("decode: field document: unexpected type %T", _objDocument)
+	}
+	v.Document = _cDocument
+	_rVersion, _eVersion := r.ReadInt32()
+	if _eVersion != nil {
+		return nil, _eVersion
+	}
+	v.Version = _rVersion
+	return v, nil
+}
+
+func init() {
+	Registry[VoipModelTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeVoipModel(r)
+	}
+}
+
+// WalletStakingInfoTypeID is the constructor ID for TL type walletStakingInfo.
+const WalletStakingInfoTypeID = 0x77f36bf3
+
+// WalletStakingInfo represents the TL constructor walletStakingInfo (0x77f36bf3).
+//
+// See https://core.telegram.org/constructor/walletStakingInfo for reference.
+type WalletStakingInfo struct {
+	Flags          Fields  `json:"-"`
+	Halted         bool    `json:"halted,omitempty"`
+	DepositsClosed bool    `json:"deposits_closed,omitempty"`
+	Apr            float64 `json:"apr,omitempty"`
+	Staked         int64   `json:"staked,omitempty"`
+	Available      int64   `json:"available,omitempty"`
+	PendingTon     int64   `json:"pending_ton,omitempty"`
+	RoundClosesAt  int32   `json:"round_closes_at,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *WalletStakingInfo) SetFlags() {
+	if v.Halted {
+		v.Flags.Set(0)
+	}
+	if v.DepositsClosed {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x77f36bf3.
+func (v *WalletStakingInfo) ConstructorID() uint32 {
+	return WalletStakingInfoTypeID
+}
+
+// Encode serializes WalletStakingInfo to a bytes.Buffer using the TL binary protocol.
+func (v *WalletStakingInfo) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletStakingInfoTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteDouble(b, v.Apr)
+	WriteLong(b, v.Staked)
+	WriteLong(b, v.Available)
+	WriteLong(b, v.PendingTon)
+	WriteInt(b, uint32(v.RoundClosesAt))
+	return nil
+}
+
+// DecodeWalletStakingInfo deserializes a WalletStakingInfo from a reader using the TL binary protocol.
+func DecodeWalletStakingInfo(r *Reader) (*WalletStakingInfo, error) {
+	v := &WalletStakingInfo{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Halted = v.Flags.Has(0)
+	v.DepositsClosed = v.Flags.Has(1)
+	_rApr, _eApr := r.ReadFloat64()
+	if _eApr != nil {
+		return nil, _eApr
+	}
+	v.Apr = _rApr
+	_rStaked, _eStaked := r.ReadInt64()
+	if _eStaked != nil {
+		return nil, _eStaked
+	}
+	v.Staked = _rStaked
+	_rAvailable, _eAvailable := r.ReadInt64()
+	if _eAvailable != nil {
+		return nil, _eAvailable
+	}
+	v.Available = _rAvailable
+	_rPendingTon, _ePendingTon := r.ReadInt64()
+	if _ePendingTon != nil {
+		return nil, _ePendingTon
+	}
+	v.PendingTon = _rPendingTon
+	_rRoundClosesAt, _eRoundClosesAt := r.ReadInt32()
+	if _eRoundClosesAt != nil {
+		return nil, _eRoundClosesAt
+	}
+	v.RoundClosesAt = _rRoundClosesAt
+	return v, nil
+}
+
+func init() {
+	Registry[WalletStakingInfoTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletStakingInfo(r)
+	}
+}
+
+// WalletStakingPreparedTypeID is the constructor ID for TL type walletStakingPrepared.
+const WalletStakingPreparedTypeID = 0x3ea23faf
+
+// WalletStakingPrepared represents the TL constructor walletStakingPrepared (0x3ea23faf).
+//
+// See https://core.telegram.org/constructor/walletStakingPrepared for reference.
+type WalletStakingPrepared struct {
+	Destination string `json:"destination,omitempty"`
+	Value       int64  `json:"value,omitempty"`
+	Body        []byte `json:"body,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x3ea23faf.
+func (v *WalletStakingPrepared) ConstructorID() uint32 {
+	return WalletStakingPreparedTypeID
+}
+
+// Encode serializes WalletStakingPrepared to a bytes.Buffer using the TL binary protocol.
+func (v *WalletStakingPrepared) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletStakingPreparedTypeID)
+	WriteString(b, v.Destination)
+	WriteLong(b, v.Value)
+	WriteBytes(b, v.Body)
+	return nil
+}
+
+// DecodeWalletStakingPrepared deserializes a WalletStakingPrepared from a reader using the TL binary protocol.
+func DecodeWalletStakingPrepared(r *Reader) (*WalletStakingPrepared, error) {
+	v := &WalletStakingPrepared{}
+	_rDestination, _eDestination := r.ReadString()
+	if _eDestination != nil {
+		return nil, _eDestination
+	}
+	v.Destination = _rDestination
+	_rValue, _eValue := r.ReadInt64()
+	if _eValue != nil {
+		return nil, _eValue
+	}
+	v.Value = _rValue
+	_rBody, _eBody := r.ReadBytes()
+	if _eBody != nil {
+		return nil, _eBody
+	}
+	v.Body = _rBody
+	return v, nil
+}
+
+func init() {
+	Registry[WalletStakingPreparedTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletStakingPrepared(r)
+	}
+}
+
+// WalletStakingActionClass is the interface for TL type WalletStakingAction.
+// Implementations must satisfy TLObject and are used to represent
+// any constructor of the WalletStakingAction TL type.
+type WalletStakingActionClass interface {
+	TLObject
+	isWalletStakingAction()
+}
+
+// WalletStakingActionDepositTypeID is the constructor ID for TL type walletStakingActionDeposit.
+const WalletStakingActionDepositTypeID = 0x55b9ed3b
+
+// WalletStakingActionWithdrawTypeID is the constructor ID for TL type walletStakingActionWithdraw.
+const WalletStakingActionWithdrawTypeID = 0x0f18bd73
+
+// WalletStakingActionWithdrawPendingTypeID is the constructor ID for TL type walletStakingActionWithdrawPending.
+const WalletStakingActionWithdrawPendingTypeID = 0x34e46ca8
+
+// isWalletStakingAction marks WalletStakingActionDeposit as implementing the WalletStakingActionClass interface.
+func (*WalletStakingActionDeposit) isWalletStakingAction() {}
+
+// isWalletStakingAction marks WalletStakingActionWithdraw as implementing the WalletStakingActionClass interface.
+func (*WalletStakingActionWithdraw) isWalletStakingAction() {}
+
+// isWalletStakingAction marks WalletStakingActionWithdrawPending as implementing the WalletStakingActionClass interface.
+func (*WalletStakingActionWithdrawPending) isWalletStakingAction() {}
+
+// WalletStakingActionDeposit represents the TL constructor walletStakingActionDeposit (0x55b9ed3b).
+//
+// See https://core.telegram.org/constructor/walletStakingActionDeposit for reference.
+type WalletStakingActionDeposit struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0x55b9ed3b.
+func (v *WalletStakingActionDeposit) ConstructorID() uint32 {
+	return WalletStakingActionDepositTypeID
+}
+
+// Encode serializes WalletStakingActionDeposit to a bytes.Buffer using the TL binary protocol.
+func (v *WalletStakingActionDeposit) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletStakingActionDepositTypeID)
+	return nil
+}
+
+// DecodeWalletStakingActionDeposit deserializes a WalletStakingActionDeposit from a reader using the TL binary protocol.
+func DecodeWalletStakingActionDeposit(r *Reader) (*WalletStakingActionDeposit, error) {
+	v := &WalletStakingActionDeposit{}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletStakingActionDepositTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletStakingActionDeposit(r)
+	}
+}
+
+// WalletStakingActionWithdraw represents the TL constructor walletStakingActionWithdraw (0x0f18bd73).
+//
+// See https://core.telegram.org/constructor/walletStakingActionWithdraw for reference.
+type WalletStakingActionWithdraw struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0x0f18bd73.
+func (v *WalletStakingActionWithdraw) ConstructorID() uint32 {
+	return WalletStakingActionWithdrawTypeID
+}
+
+// Encode serializes WalletStakingActionWithdraw to a bytes.Buffer using the TL binary protocol.
+func (v *WalletStakingActionWithdraw) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletStakingActionWithdrawTypeID)
+	return nil
+}
+
+// DecodeWalletStakingActionWithdraw deserializes a WalletStakingActionWithdraw from a reader using the TL binary protocol.
+func DecodeWalletStakingActionWithdraw(r *Reader) (*WalletStakingActionWithdraw, error) {
+	v := &WalletStakingActionWithdraw{}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletStakingActionWithdrawTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletStakingActionWithdraw(r)
+	}
+}
+
+// WalletStakingActionWithdrawPending represents the TL constructor walletStakingActionWithdrawPending (0x34e46ca8).
+//
+// See https://core.telegram.org/constructor/walletStakingActionWithdrawPending for reference.
+type WalletStakingActionWithdrawPending struct {
+}
+
+// ConstructorID returns the TL constructor identifier 0x34e46ca8.
+func (v *WalletStakingActionWithdrawPending) ConstructorID() uint32 {
+	return WalletStakingActionWithdrawPendingTypeID
+}
+
+// Encode serializes WalletStakingActionWithdrawPending to a bytes.Buffer using the TL binary protocol.
+func (v *WalletStakingActionWithdrawPending) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, WalletStakingActionWithdrawPendingTypeID)
+	return nil
+}
+
+// DecodeWalletStakingActionWithdrawPending deserializes a WalletStakingActionWithdrawPending from a reader using the TL binary protocol.
+func DecodeWalletStakingActionWithdrawPending(r *Reader) (*WalletStakingActionWithdrawPending, error) {
+	v := &WalletStakingActionWithdrawPending{}
+	return v, nil
+}
+
+func init() {
+	Registry[WalletStakingActionWithdrawPendingTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeWalletStakingActionWithdrawPending(r)
+	}
+}
+
+// InputSimInfoTypeID is the constructor ID for TL type inputSimInfo.
+const InputSimInfoTypeID = 0xaa73cfff
+
+// InputSimInfo represents the TL constructor inputSimInfo (0xaa73cfff).
+//
+// See https://core.telegram.org/constructor/inputSimInfo for reference.
+type InputSimInfo struct {
+	Flags          Fields `json:"-"`
+	Ambiguous      bool   `json:"ambiguous,omitempty"`
+	SubscriptionID int32  `json:"subscription_id,omitempty"`
+	Carrier        string `json:"carrier,omitempty"`
+	IosToken       string `json:"ios_token,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *InputSimInfo) SetFlags() {
+	if v.Ambiguous {
+		v.Flags.Set(1)
+	}
+	if v.SubscriptionID != 0 {
+		v.Flags.Set(0)
+	}
+	if v.Carrier != "" {
+		v.Flags.Set(2)
+	}
+	if v.IosToken != "" {
+		v.Flags.Set(3)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xaa73cfff.
+func (v *InputSimInfo) ConstructorID() uint32 {
+	return InputSimInfoTypeID
+}
+
+// Encode serializes InputSimInfo to a bytes.Buffer using the TL binary protocol.
+func (v *InputSimInfo) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputSimInfoTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteInt(b, uint32(v.SubscriptionID))
+	}
+	if v.Flags.Has(2) {
+		WriteString(b, v.Carrier)
+	}
+	if v.Flags.Has(3) {
+		WriteString(b, v.IosToken)
+	}
+	return nil
+}
+
+// DecodeInputSimInfo deserializes a InputSimInfo from a reader using the TL binary protocol.
+func DecodeInputSimInfo(r *Reader) (*InputSimInfo, error) {
+	v := &InputSimInfo{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.Ambiguous = v.Flags.Has(1)
+	if v.Flags.Has(0) {
+		_rSubscriptionID, _eSubscriptionID := r.ReadInt32()
+		if _eSubscriptionID != nil {
+			return nil, _eSubscriptionID
+		}
+		v.SubscriptionID = _rSubscriptionID
+	}
+	if v.Flags.Has(2) {
+		_rCarrier, _eCarrier := r.ReadString()
+		if _eCarrier != nil {
+			return nil, _eCarrier
+		}
+		v.Carrier = _rCarrier
+	}
+	if v.Flags.Has(3) {
+		_rIosToken, _eIosToken := r.ReadString()
+		if _eIosToken != nil {
+			return nil, _eIosToken
+		}
+		v.IosToken = _rIosToken
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[InputSimInfoTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputSimInfo(r)
+	}
+}
+
+// InputSimBindDiagnosticSubscriptionTypeID is the constructor ID for TL type inputSimBindDiagnosticSubscription.
+const InputSimBindDiagnosticSubscriptionTypeID = 0x24ece61c
+
+// InputSimBindDiagnosticSubscription represents the TL constructor inputSimBindDiagnosticSubscription (0x24ece61c).
+//
+// See https://core.telegram.org/constructor/inputSimBindDiagnosticSubscription for reference.
+type InputSimBindDiagnosticSubscription struct {
+	Flags          Fields `json:"-"`
+	SubscriptionID int32  `json:"subscription_id,omitempty"`
+	SlotIndex      int32  `json:"slot_index,omitempty"`
+	SimState       int32  `json:"sim_state,omitempty"`
+	HomeMccMnc     string `json:"home_mcc_mnc,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *InputSimBindDiagnosticSubscription) SetFlags() {
+	if v.SlotIndex != 0 {
+		v.Flags.Set(0)
+	}
+	if v.SimState != 0 {
+		v.Flags.Set(1)
+	}
+	if v.HomeMccMnc != "" {
+		v.Flags.Set(2)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x24ece61c.
+func (v *InputSimBindDiagnosticSubscription) ConstructorID() uint32 {
+	return InputSimBindDiagnosticSubscriptionTypeID
+}
+
+// Encode serializes InputSimBindDiagnosticSubscription to a bytes.Buffer using the TL binary protocol.
+func (v *InputSimBindDiagnosticSubscription) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputSimBindDiagnosticSubscriptionTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteInt(b, uint32(v.SubscriptionID))
+	if v.Flags.Has(0) {
+		WriteInt(b, uint32(v.SlotIndex))
+	}
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.SimState))
+	}
+	if v.Flags.Has(2) {
+		WriteString(b, v.HomeMccMnc)
+	}
+	return nil
+}
+
+// DecodeInputSimBindDiagnosticSubscription deserializes a InputSimBindDiagnosticSubscription from a reader using the TL binary protocol.
+func DecodeInputSimBindDiagnosticSubscription(r *Reader) (*InputSimBindDiagnosticSubscription, error) {
+	v := &InputSimBindDiagnosticSubscription{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	_rSubscriptionID, _eSubscriptionID := r.ReadInt32()
+	if _eSubscriptionID != nil {
+		return nil, _eSubscriptionID
+	}
+	v.SubscriptionID = _rSubscriptionID
+	if v.Flags.Has(0) {
+		_rSlotIndex, _eSlotIndex := r.ReadInt32()
+		if _eSlotIndex != nil {
+			return nil, _eSlotIndex
+		}
+		v.SlotIndex = _rSlotIndex
+	}
+	if v.Flags.Has(1) {
+		_rSimState, _eSimState := r.ReadInt32()
+		if _eSimState != nil {
+			return nil, _eSimState
+		}
+		v.SimState = _rSimState
+	}
+	if v.Flags.Has(2) {
+		_rHomeMccMnc, _eHomeMccMnc := r.ReadString()
+		if _eHomeMccMnc != nil {
+			return nil, _eHomeMccMnc
+		}
+		v.HomeMccMnc = _rHomeMccMnc
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[InputSimBindDiagnosticSubscriptionTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputSimBindDiagnosticSubscription(r)
+	}
+}
+
+// InputSimBindDiagnosticEventTypeID is the constructor ID for TL type inputSimBindDiagnosticEvent.
+const InputSimBindDiagnosticEventTypeID = 0xca57b6f6
+
+// InputSimBindDiagnosticEvent represents the TL constructor inputSimBindDiagnosticEvent (0xca57b6f6).
+//
+// See https://core.telegram.org/constructor/inputSimBindDiagnosticEvent for reference.
+type InputSimBindDiagnosticEvent struct {
+	Flags                    Fields                                `json:"-"`
+	SimPresent               bool                                  `json:"sim_present,omitempty"`
+	SimChanged               bool                                  `json:"sim_changed,omitempty"`
+	EventID                  string                                `json:"event_id,omitempty"`
+	CorrelationID            string                                `json:"correlation_id,omitempty"`
+	Trigger                  string                                `json:"trigger,omitempty"`
+	Network                  string                                `json:"network,omitempty"`
+	ClientDate               int32                                 `json:"client_date,omitempty"`
+	Subscriptions            []*InputSimBindDiagnosticSubscription `json:"subscriptions,omitempty"`
+	ActiveSubscriptionCount  int32                                 `json:"active_subscription_count,omitempty"`
+	BackgroundSeconds        int32                                 `json:"background_seconds,omitempty"`
+	CheckDurationMs          int32                                 `json:"check_duration_ms,omitempty"`
+	Reason                   string                                `json:"reason,omitempty"`
+	UiEvent                  string                                `json:"ui_event,omitempty"`
+	LocalBoundSubscriptionID int32                                 `json:"local_bound_subscription_id,omitempty"`
+	CodeEntry                string                                `json:"code_entry,omitempty"`
+	RetrieverResult          string                                `json:"retriever_result,omitempty"`
+	RetrieverError           string                                `json:"retriever_error,omitempty"`
+	CachedStateAgeSeconds    int32                                 `json:"cached_state_age_seconds,omitempty"`
+	LastServerOutcome        string                                `json:"last_server_outcome,omitempty"`
+	Sim                      *InputSimInfo                         `json:"sim,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *InputSimBindDiagnosticEvent) SetFlags() {
+	if v.SimPresent {
+		v.Flags.Set(11)
+	}
+	if v.SimChanged {
+		v.Flags.Set(12)
+	}
+	if v.CorrelationID != "" {
+		v.Flags.Set(14)
+	}
+	if v.Subscriptions != nil {
+		v.Flags.Set(0)
+	}
+	if v.ActiveSubscriptionCount != 0 {
+		v.Flags.Set(1)
+	}
+	if v.BackgroundSeconds != 0 {
+		v.Flags.Set(2)
+	}
+	if v.CheckDurationMs != 0 {
+		v.Flags.Set(3)
+	}
+	if v.Reason != "" {
+		v.Flags.Set(4)
+	}
+	if v.UiEvent != "" {
+		v.Flags.Set(5)
+	}
+	if v.LocalBoundSubscriptionID != 0 {
+		v.Flags.Set(6)
+	}
+	if v.CodeEntry != "" {
+		v.Flags.Set(7)
+	}
+	if v.RetrieverResult != "" {
+		v.Flags.Set(8)
+	}
+	if v.RetrieverError != "" {
+		v.Flags.Set(15)
+	}
+	if v.CachedStateAgeSeconds != 0 {
+		v.Flags.Set(9)
+	}
+	if v.LastServerOutcome != "" {
+		v.Flags.Set(10)
+	}
+	if v.Sim != nil {
+		v.Flags.Set(13)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0xca57b6f6.
+func (v *InputSimBindDiagnosticEvent) ConstructorID() uint32 {
+	return InputSimBindDiagnosticEventTypeID
+}
+
+// Encode serializes InputSimBindDiagnosticEvent to a bytes.Buffer using the TL binary protocol.
+func (v *InputSimBindDiagnosticEvent) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputSimBindDiagnosticEventTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteString(b, v.EventID)
+	if v.Flags.Has(14) {
+		WriteString(b, v.CorrelationID)
+	}
+	WriteString(b, v.Trigger)
+	WriteString(b, v.Network)
+	WriteInt(b, uint32(v.ClientDate))
+	if v.Flags.Has(0) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Subscriptions)))
+		for _, _item := range v.Subscriptions {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field subscriptions: %w", _err)
+			}
+		}
+	}
+	if v.Flags.Has(1) {
+		WriteInt(b, uint32(v.ActiveSubscriptionCount))
+	}
+	if v.Flags.Has(2) {
+		WriteInt(b, uint32(v.BackgroundSeconds))
+	}
+	if v.Flags.Has(3) {
+		WriteInt(b, uint32(v.CheckDurationMs))
+	}
+	if v.Flags.Has(4) {
+		WriteString(b, v.Reason)
+	}
+	if v.Flags.Has(5) {
+		WriteString(b, v.UiEvent)
+	}
+	if v.Flags.Has(6) {
+		WriteInt(b, uint32(v.LocalBoundSubscriptionID))
+	}
+	if v.Flags.Has(7) {
+		WriteString(b, v.CodeEntry)
+	}
+	if v.Flags.Has(8) {
+		WriteString(b, v.RetrieverResult)
+	}
+	if v.Flags.Has(15) {
+		WriteString(b, v.RetrieverError)
+	}
+	if v.Flags.Has(9) {
+		WriteInt(b, uint32(v.CachedStateAgeSeconds))
+	}
+	if v.Flags.Has(10) {
+		WriteString(b, v.LastServerOutcome)
+	}
+	if v.Flags.Has(13) {
+		if _err := EncodeTLObject(b, v.Sim); _err != nil {
+			return fmt.Errorf("encode field sim: %w", _err)
+		}
+	}
+	return nil
+}
+
+// DecodeInputSimBindDiagnosticEvent deserializes a InputSimBindDiagnosticEvent from a reader using the TL binary protocol.
+func DecodeInputSimBindDiagnosticEvent(r *Reader) (*InputSimBindDiagnosticEvent, error) {
+	v := &InputSimBindDiagnosticEvent{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.SimPresent = v.Flags.Has(11)
+	v.SimChanged = v.Flags.Has(12)
+	_rEventID, _eEventID := r.ReadString()
+	if _eEventID != nil {
+		return nil, _eEventID
+	}
+	v.EventID = _rEventID
+	if v.Flags.Has(14) {
+		_rCorrelationID, _eCorrelationID := r.ReadString()
+		if _eCorrelationID != nil {
+			return nil, _eCorrelationID
+		}
+		v.CorrelationID = _rCorrelationID
+	}
+	_rTrigger, _eTrigger := r.ReadString()
+	if _eTrigger != nil {
+		return nil, _eTrigger
+	}
+	v.Trigger = _rTrigger
+	_rNetwork, _eNetwork := r.ReadString()
+	if _eNetwork != nil {
+		return nil, _eNetwork
+	}
+	v.Network = _rNetwork
+	_rClientDate, _eClientDate := r.ReadInt32()
+	if _eClientDate != nil {
+		return nil, _eClientDate
+	}
+	v.ClientDate = _rClientDate
+	if v.Flags.Has(0) {
+		_vhdrSubscriptions, _ehdrSubscriptions := r.ReadUint32()
+		if _ehdrSubscriptions != nil {
+			return nil, _ehdrSubscriptions
+		}
+		if _errSubscriptions := checkVectorConstructor(_vhdrSubscriptions); _errSubscriptions != nil {
+			return nil, _errSubscriptions
+		}
+		_cntSubscriptions, _ecntSubscriptions := r.ReadUint32()
+		if _ecntSubscriptions != nil {
+			return nil, _ecntSubscriptions
+		}
+		if _errSubscriptions := checkVectorCount(_cntSubscriptions); _errSubscriptions != nil {
+			return nil, _errSubscriptions
+		}
+		v.Subscriptions = make([]*InputSimBindDiagnosticSubscription, _cntSubscriptions)
+		for _iSubscriptions := range v.Subscriptions {
+			_objSubscriptions, _errSubscriptions := ReadTLObject(r)
+			if _errSubscriptions != nil {
+				return nil, _errSubscriptions
+			}
+			_cSubscriptions, _okSubscriptions := _objSubscriptions.(*InputSimBindDiagnosticSubscription)
+			if !_okSubscriptions {
+				return nil, fmt.Errorf("decode: field subscriptions: unexpected type %T", _objSubscriptions)
+			}
+			v.Subscriptions[_iSubscriptions] = _cSubscriptions
+		}
+	}
+	if v.Flags.Has(1) {
+		_rActiveSubscriptionCount, _eActiveSubscriptionCount := r.ReadInt32()
+		if _eActiveSubscriptionCount != nil {
+			return nil, _eActiveSubscriptionCount
+		}
+		v.ActiveSubscriptionCount = _rActiveSubscriptionCount
+	}
+	if v.Flags.Has(2) {
+		_rBackgroundSeconds, _eBackgroundSeconds := r.ReadInt32()
+		if _eBackgroundSeconds != nil {
+			return nil, _eBackgroundSeconds
+		}
+		v.BackgroundSeconds = _rBackgroundSeconds
+	}
+	if v.Flags.Has(3) {
+		_rCheckDurationMs, _eCheckDurationMs := r.ReadInt32()
+		if _eCheckDurationMs != nil {
+			return nil, _eCheckDurationMs
+		}
+		v.CheckDurationMs = _rCheckDurationMs
+	}
+	if v.Flags.Has(4) {
+		_rReason, _eReason := r.ReadString()
+		if _eReason != nil {
+			return nil, _eReason
+		}
+		v.Reason = _rReason
+	}
+	if v.Flags.Has(5) {
+		_rUiEvent, _eUiEvent := r.ReadString()
+		if _eUiEvent != nil {
+			return nil, _eUiEvent
+		}
+		v.UiEvent = _rUiEvent
+	}
+	if v.Flags.Has(6) {
+		_rLocalBoundSubscriptionID, _eLocalBoundSubscriptionID := r.ReadInt32()
+		if _eLocalBoundSubscriptionID != nil {
+			return nil, _eLocalBoundSubscriptionID
+		}
+		v.LocalBoundSubscriptionID = _rLocalBoundSubscriptionID
+	}
+	if v.Flags.Has(7) {
+		_rCodeEntry, _eCodeEntry := r.ReadString()
+		if _eCodeEntry != nil {
+			return nil, _eCodeEntry
+		}
+		v.CodeEntry = _rCodeEntry
+	}
+	if v.Flags.Has(8) {
+		_rRetrieverResult, _eRetrieverResult := r.ReadString()
+		if _eRetrieverResult != nil {
+			return nil, _eRetrieverResult
+		}
+		v.RetrieverResult = _rRetrieverResult
+	}
+	if v.Flags.Has(15) {
+		_rRetrieverError, _eRetrieverError := r.ReadString()
+		if _eRetrieverError != nil {
+			return nil, _eRetrieverError
+		}
+		v.RetrieverError = _rRetrieverError
+	}
+	if v.Flags.Has(9) {
+		_rCachedStateAgeSeconds, _eCachedStateAgeSeconds := r.ReadInt32()
+		if _eCachedStateAgeSeconds != nil {
+			return nil, _eCachedStateAgeSeconds
+		}
+		v.CachedStateAgeSeconds = _rCachedStateAgeSeconds
+	}
+	if v.Flags.Has(10) {
+		_rLastServerOutcome, _eLastServerOutcome := r.ReadString()
+		if _eLastServerOutcome != nil {
+			return nil, _eLastServerOutcome
+		}
+		v.LastServerOutcome = _rLastServerOutcome
+	}
+	if v.Flags.Has(13) {
+		_objSim, _errSim := ReadTLObject(r)
+		if _errSim != nil {
+			return nil, _errSim
+		}
+		_cSim, _okSim := _objSim.(*InputSimInfo)
+		if !_okSim {
+			return nil, fmt.Errorf("decode: field sim: unexpected type %T", _objSim)
+		}
+		v.Sim = _cSim
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[InputSimBindDiagnosticEventTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputSimBindDiagnosticEvent(r)
+	}
+}
+
+// FeedSourcesSettingsTypeID is the constructor ID for TL type feedSourcesSettings.
+const FeedSourcesSettingsTypeID = 0x13e71cbc
+
+// FeedSourcesSettings represents the TL constructor feedSourcesSettings (0x13e71cbc).
+//
+// See https://core.telegram.org/constructor/feedSourcesSettings for reference.
+type FeedSourcesSettings struct {
+	Flags          Fields  `json:"-"`
+	ExcludeArchive bool    `json:"exclude_archive,omitempty"`
+	FilterIds      []int32 `json:"filter_ids,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *FeedSourcesSettings) SetFlags() {
+	if v.ExcludeArchive {
+		v.Flags.Set(0)
+	}
+	if v.FilterIds != nil {
+		v.Flags.Set(1)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x13e71cbc.
+func (v *FeedSourcesSettings) ConstructorID() uint32 {
+	return FeedSourcesSettingsTypeID
+}
+
+// Encode serializes FeedSourcesSettings to a bytes.Buffer using the TL binary protocol.
+func (v *FeedSourcesSettings) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, FeedSourcesSettingsTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(1) {
+		WriteVectorInt(b, v.FilterIds)
+	}
+	return nil
+}
+
+// DecodeFeedSourcesSettings deserializes a FeedSourcesSettings from a reader using the TL binary protocol.
+func DecodeFeedSourcesSettings(r *Reader) (*FeedSourcesSettings, error) {
+	v := &FeedSourcesSettings{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.ExcludeArchive = v.Flags.Has(0)
+	if v.Flags.Has(1) {
+		_vvFilterIds, _veFilterIds := r.ReadVectorInt()
+		if _veFilterIds != nil {
+			return nil, _veFilterIds
+		}
+		v.FilterIds = _vvFilterIds
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[FeedSourcesSettingsTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeFeedSourcesSettings(r)
+	}
+}
+
+// FeedSettingsTypeID is the constructor ID for TL type feedSettings.
+const FeedSettingsTypeID = 0x721251fe
+
+// FeedSettings represents the TL constructor feedSettings (0x721251fe).
+//
+// See https://core.telegram.org/constructor/feedSettings for reference.
+type FeedSettings struct {
+	Flags                     Fields   `json:"-"`
+	ExcludeArchive            bool     `json:"exclude_archive,omitempty"`
+	OpenAdded                 bool     `json:"open_added,omitempty"`
+	ExpandedView              bool     `json:"expanded_view,omitempty"`
+	FilterIds                 []int32  `json:"filter_ids,omitempty"`
+	ForYouTranslateToLang     string   `json:"for_you_translate_to_lang,omitempty"`
+	ForYouDoNotTranslateLangs []string `json:"for_you_do_not_translate_langs,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *FeedSettings) SetFlags() {
+	if v.ExcludeArchive {
+		v.Flags.Set(0)
+	}
+	if v.OpenAdded {
+		v.Flags.Set(1)
+	}
+	if v.ExpandedView {
+		v.Flags.Set(4)
+	}
+	if v.ForYouTranslateToLang != "" {
+		v.Flags.Set(2)
+	}
+	if v.ForYouDoNotTranslateLangs != nil {
+		v.Flags.Set(3)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x721251fe.
+func (v *FeedSettings) ConstructorID() uint32 {
+	return FeedSettingsTypeID
+}
+
+// Encode serializes FeedSettings to a bytes.Buffer using the TL binary protocol.
+func (v *FeedSettings) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, FeedSettingsTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	WriteVectorInt(b, v.FilterIds)
+	if v.Flags.Has(2) {
+		WriteString(b, v.ForYouTranslateToLang)
+	}
+	if v.Flags.Has(3) {
+		WriteVectorString(b, v.ForYouDoNotTranslateLangs)
+	}
+	return nil
+}
+
+// DecodeFeedSettings deserializes a FeedSettings from a reader using the TL binary protocol.
+func DecodeFeedSettings(r *Reader) (*FeedSettings, error) {
+	v := &FeedSettings{}
+	_rFlags, _eFlags := r.ReadUint32()
+	if _eFlags != nil {
+		return nil, _eFlags
+	}
+	v.Flags = Fields(_rFlags)
+	v.ExcludeArchive = v.Flags.Has(0)
+	v.OpenAdded = v.Flags.Has(1)
+	v.ExpandedView = v.Flags.Has(4)
+	_vvFilterIds, _veFilterIds := r.ReadVectorInt()
+	if _veFilterIds != nil {
+		return nil, _veFilterIds
+	}
+	v.FilterIds = _vvFilterIds
+	if v.Flags.Has(2) {
+		_rForYouTranslateToLang, _eForYouTranslateToLang := r.ReadString()
+		if _eForYouTranslateToLang != nil {
+			return nil, _eForYouTranslateToLang
+		}
+		v.ForYouTranslateToLang = _rForYouTranslateToLang
+	}
+	if v.Flags.Has(3) {
+		_vvForYouDoNotTranslateLangs, _veForYouDoNotTranslateLangs := r.ReadVectorString()
+		if _veForYouDoNotTranslateLangs != nil {
+			return nil, _veForYouDoNotTranslateLangs
+		}
+		v.ForYouDoNotTranslateLangs = _vvForYouDoNotTranslateLangs
+	}
+	return v, nil
+}
+
+func init() {
+	Registry[FeedSettingsTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeFeedSettings(r)
+	}
+}
+
+// InputFeedPostClass is the interface for TL type InputFeedPost.
+// Implementations must satisfy TLObject and are used to represent
+// any constructor of the InputFeedPost TL type.
+type InputFeedPostClass interface {
+	TLObject
+	isInputFeedPost()
+}
+
+// InputFeedPostTypeID is the constructor ID for TL type inputFeedPost.
+const InputFeedPostTypeID = 0x86083459
+
+// InputFeedPostTextTypeID is the constructor ID for TL type inputFeedPostText.
+const InputFeedPostTextTypeID = 0xebbccfce
+
+// isInputFeedPost marks InputFeedPost as implementing the InputFeedPostClass interface.
+func (*InputFeedPost) isInputFeedPost() {}
+
+// isInputFeedPost marks InputFeedPostText as implementing the InputFeedPostClass interface.
+func (*InputFeedPostText) isInputFeedPost() {}
+
+// InputFeedPost represents the TL constructor inputFeedPost (0x86083459).
+//
+// See https://core.telegram.org/constructor/inputFeedPost for reference.
+type InputFeedPost struct {
+	Peer  InputPeerClass `json:"peer,omitempty"`
+	MsgID int32          `json:"msg_id,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x86083459.
+func (v *InputFeedPost) ConstructorID() uint32 {
+	return InputFeedPostTypeID
+}
+
+// Encode serializes InputFeedPost to a bytes.Buffer using the TL binary protocol.
+func (v *InputFeedPost) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputFeedPostTypeID)
+	if _err := EncodeTLObject(b, v.Peer); _err != nil {
+		return fmt.Errorf("encode field peer: %w", _err)
+	}
+	WriteInt(b, uint32(v.MsgID))
+	return nil
+}
+
+// DecodeInputFeedPost deserializes a InputFeedPost from a reader using the TL binary protocol.
+func DecodeInputFeedPost(r *Reader) (*InputFeedPost, error) {
+	v := &InputFeedPost{}
+	_objPeer, _errPeer := ReadTLObject(r)
+	if _errPeer != nil {
+		return nil, _errPeer
+	}
+	_cPeer, _okPeer := _objPeer.(InputPeerClass)
+	if !_okPeer {
+		return nil, fmt.Errorf("decode: field peer: unexpected type %T", _objPeer)
+	}
+	v.Peer = _cPeer
+	_rMsgID, _eMsgID := r.ReadInt32()
+	if _eMsgID != nil {
+		return nil, _eMsgID
+	}
+	v.MsgID = _rMsgID
+	return v, nil
+}
+
+func init() {
+	Registry[InputFeedPostTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputFeedPost(r)
+	}
+}
+
+// InputFeedPostText represents the TL constructor inputFeedPostText (0xebbccfce).
+//
+// See https://core.telegram.org/constructor/inputFeedPostText for reference.
+type InputFeedPostText struct {
+	Text *TextWithEntities `json:"text,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xebbccfce.
+func (v *InputFeedPostText) ConstructorID() uint32 {
+	return InputFeedPostTextTypeID
+}
+
+// Encode serializes InputFeedPostText to a bytes.Buffer using the TL binary protocol.
+func (v *InputFeedPostText) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, InputFeedPostTextTypeID)
+	if _err := EncodeTLObject(b, v.Text); _err != nil {
+		return fmt.Errorf("encode field text: %w", _err)
+	}
+	return nil
+}
+
+// DecodeInputFeedPostText deserializes a InputFeedPostText from a reader using the TL binary protocol.
+func DecodeInputFeedPostText(r *Reader) (*InputFeedPostText, error) {
+	v := &InputFeedPostText{}
+	_objText, _errText := ReadTLObject(r)
+	if _errText != nil {
+		return nil, _errText
+	}
+	_cText, _okText := _objText.(*TextWithEntities)
+	if !_okText {
+		return nil, fmt.Errorf("decode: field text: unexpected type %T", _objText)
+	}
+	v.Text = _cText
+	return v, nil
+}
+
+func init() {
+	Registry[InputFeedPostTextTypeID] = func(r *Reader) (TLObject, error) {
+		return DecodeInputFeedPostText(r)
+	}
+}
+
 // ResPQTypeID is the constructor ID for TL type resPQ.
 const ResPQTypeID = 0x05162463
 

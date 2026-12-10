@@ -2070,3 +2070,589 @@ func (c *RPCClient) BotsRemoveUsername(ctx context.Context, req *BotsRemoveUsern
 	_ = result
 	return true, nil
 }
+
+// BotsSetBotSettingsTypeID is the constructor ID for the RPC function bots.setBotSettings.
+const BotsSetBotSettingsTypeID = 0x7cc0c0ca
+
+// BotsSetBotSettingsRequest represents TL type `bots.setBotSettings#7cc0c0ca`.
+//
+// See https://core.telegram.org/method/bots/setBotSettings for reference.
+type BotsSetBotSettingsRequest struct {
+	Flags                     Fields         `json:"-"`
+	Bot                       InputUserClass `json:"bot,omitempty"`
+	InlineMode                bool           `json:"inline_mode,omitempty"`
+	InlinePlaceholder         string         `json:"inline_placeholder,omitempty"`
+	InlineGeo                 bool           `json:"inline_geo,omitempty"`
+	InlineFeedback            int32          `json:"inline_feedback,omitempty"`
+	Nochats                   bool           `json:"nochats,omitempty"`
+	ChatHistory               bool           `json:"chat_history,omitempty"`
+	Business                  bool           `json:"business,omitempty"`
+	CanManageBots             bool           `json:"can_manage_bots,omitempty"`
+	Guestchat                 bool           `json:"guestchat,omitempty"`
+	Guard                     bool           `json:"guard,omitempty"`
+	ForumView                 bool           `json:"forum_view,omitempty"`
+	ForumCanManageTopics      bool           `json:"forum_can_manage_topics,omitempty"`
+	ForumSidebar              bool           `json:"forum_sidebar,omitempty"`
+	BotToBotCommunicationMode bool           `json:"bot_to_bot_communication_mode,omitempty"`
+	CallbackMode              string         `json:"callback_mode,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *BotsSetBotSettingsRequest) SetFlags() {
+	if v.Bot != nil {
+		v.Flags.Set(0)
+	}
+	if v.InlineMode {
+		v.Flags.Set(1)
+	}
+	if v.InlinePlaceholder != "" {
+		v.Flags.Set(2)
+	}
+	if v.InlineGeo {
+		v.Flags.Set(3)
+	}
+	if v.InlineFeedback != 0 {
+		v.Flags.Set(4)
+	}
+	if v.Nochats {
+		v.Flags.Set(5)
+	}
+	if v.ChatHistory {
+		v.Flags.Set(6)
+	}
+	if v.Business {
+		v.Flags.Set(7)
+	}
+	if v.CanManageBots {
+		v.Flags.Set(8)
+	}
+	if v.Guestchat {
+		v.Flags.Set(9)
+	}
+	if v.Guard {
+		v.Flags.Set(10)
+	}
+	if v.ForumView {
+		v.Flags.Set(11)
+	}
+	if v.ForumCanManageTopics {
+		v.Flags.Set(12)
+	}
+	if v.ForumSidebar {
+		v.Flags.Set(13)
+	}
+	if v.BotToBotCommunicationMode {
+		v.Flags.Set(14)
+	}
+	if v.CallbackMode != "" {
+		v.Flags.Set(15)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x7cc0c0ca.
+func (v *BotsSetBotSettingsRequest) ConstructorID() uint32 {
+	return BotsSetBotSettingsTypeID
+}
+
+// Encode serializes BotsSetBotSettingsRequest to a bytes.Buffer using the TL binary protocol.
+func (v *BotsSetBotSettingsRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, BotsSetBotSettingsTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		if _err := EncodeTLObject(b, v.Bot); _err != nil {
+			return fmt.Errorf("encode field bot: %w", _err)
+		}
+	}
+	if v.Flags.Has(1) {
+		WriteBool(b, v.InlineMode)
+	}
+	if v.Flags.Has(2) {
+		WriteString(b, v.InlinePlaceholder)
+	}
+	if v.Flags.Has(3) {
+		WriteBool(b, v.InlineGeo)
+	}
+	if v.Flags.Has(4) {
+		WriteInt(b, uint32(v.InlineFeedback))
+	}
+	if v.Flags.Has(5) {
+		WriteBool(b, v.Nochats)
+	}
+	if v.Flags.Has(6) {
+		WriteBool(b, v.ChatHistory)
+	}
+	if v.Flags.Has(7) {
+		WriteBool(b, v.Business)
+	}
+	if v.Flags.Has(8) {
+		WriteBool(b, v.CanManageBots)
+	}
+	if v.Flags.Has(9) {
+		WriteBool(b, v.Guestchat)
+	}
+	if v.Flags.Has(10) {
+		WriteBool(b, v.Guard)
+	}
+	if v.Flags.Has(11) {
+		WriteBool(b, v.ForumView)
+	}
+	if v.Flags.Has(12) {
+		WriteBool(b, v.ForumCanManageTopics)
+	}
+	if v.Flags.Has(13) {
+		WriteBool(b, v.ForumSidebar)
+	}
+	if v.Flags.Has(14) {
+		WriteBool(b, v.BotToBotCommunicationMode)
+	}
+	if v.Flags.Has(15) {
+		WriteString(b, v.CallbackMode)
+	}
+	return nil
+}
+
+// SetInlineMode sets value of InlineMode conditional field.
+func (v *BotsSetBotSettingsRequest) SetInlineMode(value bool) {
+	v.Flags.Set(1)
+	v.InlineMode = value
+}
+
+// GetInlineMode returns value of InlineMode conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetInlineMode() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(1) {
+		return value, false
+	}
+	return v.InlineMode, true
+}
+
+// SetInlineGeo sets value of InlineGeo conditional field.
+func (v *BotsSetBotSettingsRequest) SetInlineGeo(value bool) {
+	v.Flags.Set(3)
+	v.InlineGeo = value
+}
+
+// GetInlineGeo returns value of InlineGeo conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetInlineGeo() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(3) {
+		return value, false
+	}
+	return v.InlineGeo, true
+}
+
+// SetNochats sets value of Nochats conditional field.
+func (v *BotsSetBotSettingsRequest) SetNochats(value bool) {
+	v.Flags.Set(5)
+	v.Nochats = value
+}
+
+// GetNochats returns value of Nochats conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetNochats() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(5) {
+		return value, false
+	}
+	return v.Nochats, true
+}
+
+// SetChatHistory sets value of ChatHistory conditional field.
+func (v *BotsSetBotSettingsRequest) SetChatHistory(value bool) {
+	v.Flags.Set(6)
+	v.ChatHistory = value
+}
+
+// GetChatHistory returns value of ChatHistory conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetChatHistory() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(6) {
+		return value, false
+	}
+	return v.ChatHistory, true
+}
+
+// SetBusiness sets value of Business conditional field.
+func (v *BotsSetBotSettingsRequest) SetBusiness(value bool) {
+	v.Flags.Set(7)
+	v.Business = value
+}
+
+// GetBusiness returns value of Business conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetBusiness() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(7) {
+		return value, false
+	}
+	return v.Business, true
+}
+
+// SetCanManageBots sets value of CanManageBots conditional field.
+func (v *BotsSetBotSettingsRequest) SetCanManageBots(value bool) {
+	v.Flags.Set(8)
+	v.CanManageBots = value
+}
+
+// GetCanManageBots returns value of CanManageBots conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetCanManageBots() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(8) {
+		return value, false
+	}
+	return v.CanManageBots, true
+}
+
+// SetGuestchat sets value of Guestchat conditional field.
+func (v *BotsSetBotSettingsRequest) SetGuestchat(value bool) {
+	v.Flags.Set(9)
+	v.Guestchat = value
+}
+
+// GetGuestchat returns value of Guestchat conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetGuestchat() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(9) {
+		return value, false
+	}
+	return v.Guestchat, true
+}
+
+// SetGuard sets value of Guard conditional field.
+func (v *BotsSetBotSettingsRequest) SetGuard(value bool) {
+	v.Flags.Set(10)
+	v.Guard = value
+}
+
+// GetGuard returns value of Guard conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetGuard() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(10) {
+		return value, false
+	}
+	return v.Guard, true
+}
+
+// SetForumView sets value of ForumView conditional field.
+func (v *BotsSetBotSettingsRequest) SetForumView(value bool) {
+	v.Flags.Set(11)
+	v.ForumView = value
+}
+
+// GetForumView returns value of ForumView conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetForumView() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(11) {
+		return value, false
+	}
+	return v.ForumView, true
+}
+
+// SetForumCanManageTopics sets value of ForumCanManageTopics conditional field.
+func (v *BotsSetBotSettingsRequest) SetForumCanManageTopics(value bool) {
+	v.Flags.Set(12)
+	v.ForumCanManageTopics = value
+}
+
+// GetForumCanManageTopics returns value of ForumCanManageTopics conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetForumCanManageTopics() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(12) {
+		return value, false
+	}
+	return v.ForumCanManageTopics, true
+}
+
+// SetForumSidebar sets value of ForumSidebar conditional field.
+func (v *BotsSetBotSettingsRequest) SetForumSidebar(value bool) {
+	v.Flags.Set(13)
+	v.ForumSidebar = value
+}
+
+// GetForumSidebar returns value of ForumSidebar conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetForumSidebar() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(13) {
+		return value, false
+	}
+	return v.ForumSidebar, true
+}
+
+// SetBotToBotCommunicationMode sets value of BotToBotCommunicationMode conditional field.
+func (v *BotsSetBotSettingsRequest) SetBotToBotCommunicationMode(value bool) {
+	v.Flags.Set(14)
+	v.BotToBotCommunicationMode = value
+}
+
+// GetBotToBotCommunicationMode returns value of BotToBotCommunicationMode conditional field and a boolean
+// that is true if the field was set.
+func (v *BotsSetBotSettingsRequest) GetBotToBotCommunicationMode() (value bool, ok bool) {
+	if v == nil {
+		return
+	}
+	if !v.Flags.Has(14) {
+		return value, false
+	}
+	return v.BotToBotCommunicationMode, true
+}
+
+// BotsSetBotSettings invokes the bots.setBotSettings RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) BotsSetBotSettings(ctx context.Context, req *BotsSetBotSettingsRequest) (UserClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(UserClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// BotsGetProfileWidgetQueryAnswerTypeID is the constructor ID for the RPC function bots.getProfileWidgetQueryAnswer.
+const BotsGetProfileWidgetQueryAnswerTypeID = 0x85748074
+
+// BotsGetProfileWidgetQueryAnswerRequest represents TL type `bots.getProfileWidgetQueryAnswer#85748074`.
+//
+// See https://core.telegram.org/method/bots/getProfileWidgetQueryAnswer for reference.
+type BotsGetProfileWidgetQueryAnswerRequest struct {
+	Bot       InputUserClass       `json:"bot,omitempty"`
+	QueryType WidgetQueryTypeClass `json:"query_type,omitempty"`
+	Data      []byte               `json:"data,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x85748074.
+func (v *BotsGetProfileWidgetQueryAnswerRequest) ConstructorID() uint32 {
+	return BotsGetProfileWidgetQueryAnswerTypeID
+}
+
+// Encode serializes BotsGetProfileWidgetQueryAnswerRequest to a bytes.Buffer using the TL binary protocol.
+func (v *BotsGetProfileWidgetQueryAnswerRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, BotsGetProfileWidgetQueryAnswerTypeID)
+	if _err := EncodeTLObject(b, v.Bot); _err != nil {
+		return fmt.Errorf("encode field bot: %w", _err)
+	}
+	if _err := EncodeTLObject(b, v.QueryType); _err != nil {
+		return fmt.Errorf("encode field query_type: %w", _err)
+	}
+	WriteBytes(b, v.Data)
+	return nil
+}
+
+// BotsGetProfileWidgetQueryAnswer invokes the bots.getProfileWidgetQueryAnswer RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) BotsGetProfileWidgetQueryAnswer(ctx context.Context, req *BotsGetProfileWidgetQueryAnswerRequest) (*MessagesBotWidgetQueryAnswer, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*MessagesBotWidgetQueryAnswer); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}
+
+// BotsEditProfileWidgetDataTypeID is the constructor ID for the RPC function bots.editProfileWidgetData.
+const BotsEditProfileWidgetDataTypeID = 0x35ff9572
+
+// BotsEditProfileWidgetDataRequest represents TL type `bots.editProfileWidgetData#35ff9572`.
+//
+// See https://core.telegram.org/method/bots/editProfileWidgetData for reference.
+type BotsEditProfileWidgetDataRequest struct {
+	Flags      Fields `json:"-"`
+	CacheTime  int32  `json:"cache_time,omitempty"`
+	PublicData string `json:"public_data,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *BotsEditProfileWidgetDataRequest) SetFlags() {
+	if v.CacheTime != 0 {
+		v.Flags.Set(0)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x35ff9572.
+func (v *BotsEditProfileWidgetDataRequest) ConstructorID() uint32 {
+	return BotsEditProfileWidgetDataTypeID
+}
+
+// Encode serializes BotsEditProfileWidgetDataRequest to a bytes.Buffer using the TL binary protocol.
+func (v *BotsEditProfileWidgetDataRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, BotsEditProfileWidgetDataTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteInt(b, uint32(v.CacheTime))
+	}
+	WriteString(b, v.PublicData)
+	return nil
+}
+
+// BotsEditProfileWidgetData invokes the bots.editProfileWidgetData RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) BotsEditProfileWidgetData(ctx context.Context, req *BotsEditProfileWidgetDataRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}
+
+// BotsEditProfileWidgetChatDataTypeID is the constructor ID for the RPC function bots.editProfileWidgetChatData.
+const BotsEditProfileWidgetChatDataTypeID = 0xfcc22359
+
+// BotsEditProfileWidgetChatDataRequest represents TL type `bots.editProfileWidgetChatData#fcc22359`.
+//
+// See https://core.telegram.org/method/bots/editProfileWidgetChatData for reference.
+type BotsEditProfileWidgetChatDataRequest struct {
+	UserID   InputUserClass `json:"user_id,omitempty"`
+	ChatData string         `json:"chat_data,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0xfcc22359.
+func (v *BotsEditProfileWidgetChatDataRequest) ConstructorID() uint32 {
+	return BotsEditProfileWidgetChatDataTypeID
+}
+
+// Encode serializes BotsEditProfileWidgetChatDataRequest to a bytes.Buffer using the TL binary protocol.
+func (v *BotsEditProfileWidgetChatDataRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, BotsEditProfileWidgetChatDataTypeID)
+	if _err := EncodeTLObject(b, v.UserID); _err != nil {
+		return fmt.Errorf("encode field user_id: %w", _err)
+	}
+	WriteString(b, v.ChatData)
+	return nil
+}
+
+// BotsEditProfileWidgetChatData invokes the bots.editProfileWidgetChatData RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) BotsEditProfileWidgetChatData(ctx context.Context, req *BotsEditProfileWidgetChatDataRequest) (bool, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return false, err
+	}
+	_ = result
+	return true, nil
+}
+
+// BotsGetProfileWidgetPublicDataTypeID is the constructor ID for the RPC function bots.getProfileWidgetPublicData.
+const BotsGetProfileWidgetPublicDataTypeID = 0x72a0d773
+
+// BotsGetProfileWidgetPublicDataRequest represents TL type `bots.getProfileWidgetPublicData#72a0d773`.
+//
+// See https://core.telegram.org/method/bots/getProfileWidgetPublicData for reference.
+type BotsGetProfileWidgetPublicDataRequest struct {
+	Bot  InputUserClass `json:"bot,omitempty"`
+	Hash int64          `json:"hash,omitempty"`
+}
+
+// ConstructorID returns the TL constructor identifier 0x72a0d773.
+func (v *BotsGetProfileWidgetPublicDataRequest) ConstructorID() uint32 {
+	return BotsGetProfileWidgetPublicDataTypeID
+}
+
+// Encode serializes BotsGetProfileWidgetPublicDataRequest to a bytes.Buffer using the TL binary protocol.
+func (v *BotsGetProfileWidgetPublicDataRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, BotsGetProfileWidgetPublicDataTypeID)
+	if _err := EncodeTLObject(b, v.Bot); _err != nil {
+		return fmt.Errorf("encode field bot: %w", _err)
+	}
+	WriteLong(b, v.Hash)
+	return nil
+}
+
+// BotsGetProfileWidgetPublicData invokes the bots.getProfileWidgetPublicData RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) BotsGetProfileWidgetPublicData(ctx context.Context, req *BotsGetProfileWidgetPublicDataRequest) (WidgetPublicDataClass, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(WidgetPublicDataClass); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}

@@ -24,7 +24,7 @@ low latency, and minimal raw-protocol overhead.
 ## Features
 
 - **Full MTProto 2.0** — encryption, key generation, CDNs, file transfers
-- **High-level client API** — twenty domain groups covering messages, chats, folders, users, contacts, account, auth, bots, business, premium, stories, payments and gifts, stickers, invite links, the TON wallet, and interactive widgets
+- **High-level client API** — twenty-one domain groups covering messages, chats, folders, users, contacts, account, auth, bots, business, premium, stories, payments and gifts, stickers, invite links, the TON wallet, interactive widgets, and the newsfeed
 - **Handler-based updates** — register handlers with filters, priorities, and handler groups
 - **Middleware** — invoker-level (RPC calls) and handler-level (update dispatch) middleware chains
 - **Plugin system** — lifecycle plugins with `Start`/`Stop` hooks
@@ -151,6 +151,8 @@ Every update category has a typed handler, constructed with `New<Type>Handler`
 | `NewGuestMessageHandler` | guest messages |
 | `NewCallbackQueryHandler` / `NewInlineQueryHandler` / `NewChosenInlineResultHandler` | inline interaction |
 | `NewWidgetQueryHandler` | widget queries (HTML widgets calling back to the bot) |
+| `NewSharedWidgetQueryHandler` | shared widget queries (a forwarded message carrying one of the bot's widgets) |
+| `NewMessageGenerationStoppedHandler` | a user stopping the generation of a message the bot was composing |
 | `NewChatJoinRequestHandler` / `NewChatMemberHandler` (alias `ChatMemberUpdatedHandler`) | membership |
 | `NewChatBoostHandler` / `NewStoryHandler` / `NewPollHandler` | boosts, stories, polls |
 | `NewMessageReactionHandler` / `NewMessageReactionCountHandler` | reactions |
@@ -181,7 +183,7 @@ client.OnCallbackQuery(func(client *telegram.Client, cb *types.CallbackQuery) {
 })
 ```
 
-Built-in filters: `Private`, `Group`, `HasText`, `Command`, `Regex`, `Media`, `Photo`, `Video`, `Document`, `Audio`, `Voice`, `VideoNote`, `Sticker`, `Animation`, `Contact`, `Location`, `Venue`, `Poll`, `Game`, `Forwarded`, `Reply`, `Outgoing`, and composable with `.And()`, `.Or()`, `.Not()`.
+Built-in filters: `Private`, `Group`, `HasText`, `Command`, `Regex`, `Media`, `Photo`, `Video`, `Document`, `Audio`, `Voice`, `VideoNote`, `Sticker`, `Animation`, `Contact`, `Location`, `Venue`, `Poll`, `Game`, `Forwarded`, `Reply`, `Outgoing`, `Quote`, `Admin`, `Scheduled`, `FromScheduled`, `Ephemeral`, `Gift`, `GiftCode`, `UsersShared`, `ChatShared`, `GiftOffer`, and composable with `.And()`, `.Or()`, `.Not()`.
 
 ## Middleware
 

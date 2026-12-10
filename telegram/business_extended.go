@@ -63,41 +63,46 @@ func (c *BusinessMethods) DeleteBusinessMessages(ctx context.Context, connection
 	return int(result.PTSCount), nil
 }
 
-// GetBusinessAccountGifts returns the gifts displayed on the profile of the
-// user behind a business connection, together with the offset of the next
-// page. A limit of 0 fetches 100.
+// GetBusinessAccountGifts returns the gifts a business account received and
+// kept, fetching as many pages as needed to reach the limit of opts (0 returns
+// every gift).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - connectionID: ID of the business connection to act through
+//   - opts: optional filters, collection, sorting, pagination token and limit
+//
+// Returns the gifts and the pagination token of the page after the last one
+// returned, empty once the listing is exhausted.
 func (c *BusinessMethods) GetBusinessAccountGifts(ctx context.Context, connectionID string, opts ...*params.GetGifts) ([]*types.Gift, string, error) {
 	c.Log.Debugf("GetBusinessAccountGifts connection=%s", connectionID)
 	peer, err := c.businessPeer(ctx, connectionID)
 	if err != nil {
 		return nil, "", err
 	}
-	opt := params.GetOptDef(&params.GetGifts{Limit: 100}, opts...)
-	if opt.Limit <= 0 {
-		opt.Limit = 100
+	opt := params.GetOptDef(&params.GetGifts{}, opts...)
+	total := absListingTotal(int(opt.Limit))
+	size := int32(pageLimit(total, giftsPageSize))
+	offset := opt.Offset
+	gifts := make([]*types.Gift, 0)
+	next := ""
+	for {
+		result, err := invokeBusiness[*tg.PaymentsSavedStarGifts](ctx, c.Client, connectionID, savedGiftsRequest(peer, opt, offset, size))
+		if err != nil {
+			return nil, "", fmt.Errorf("get business account gifts: %w", err)
+		}
+		found := parseSavedGifts(result)
+		if len(found) == 0 {
+			break
+		}
+		gifts = append(gifts, found...)
+		next = result.NextOffset
+		if len(gifts) >= total || next == "" {
+			break
+		}
+		offset = next
 	}
-	req := &tg.PaymentsGetSavedStarGiftsRequest{
-		Peer:                peer,
-		ExcludeUnsaved:      opt.ExcludeUnsaved,
-		ExcludeSaved:        opt.ExcludeSaved,
-		ExcludeUnlimited:    opt.ExcludeUnlimited,
-		ExcludeUnique:       opt.ExcludeUnique,
-		SortByValue:         opt.SortByValue,
-		ExcludeUpgradable:   opt.ExcludeUpgradable,
-		ExcludeUnupgradable: opt.ExcludeUnupgradable,
-		PeerColorAvailable:  opt.PeerColorAvailable,
-		ExcludeHosted:       opt.ExcludeHosted,
-		Offset:              opt.Offset,
-		Limit:               opt.Limit,
-	}
-	if opt.CollectionID != 0 {
-		req.CollectionID = opt.CollectionID
-	}
-	result, err := invokeBusiness[*tg.PaymentsSavedStarGifts](ctx, c.Client, connectionID, req)
-	if err != nil {
-		return nil, "", fmt.Errorf("get business account gifts: %w", err)
-	}
-	return parseSavedGifts(result), result.NextOffset, nil
+	return trimListing(gifts, total), next, nil
 }
 
 // GetBusinessAccountStarBalance returns the Stars balance of the user behind

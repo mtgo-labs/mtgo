@@ -462,6 +462,7 @@ type Authorization struct {
 	EncryptedRequestsDisabled bool   `json:"encrypted_requests_disabled,omitempty"`
 	CallRequestsDisabled      bool   `json:"call_requests_disabled,omitempty"`
 	Unconfirmed               bool   `json:"unconfirmed,omitempty"`
+	SimBindPrimary            bool   `json:"sim_bind_primary,omitempty"`
 	Hash                      int64  `json:"hash,omitempty"`
 	DeviceModel               string `json:"device_model,omitempty"`
 	Platform                  string `json:"platform,omitempty"`
@@ -495,6 +496,9 @@ func (v *Authorization) SetFlags() {
 	}
 	if v.Unconfirmed {
 		v.Flags.Set(5)
+	}
+	if v.SimBindPrimary {
+		v.Flags.Set(6)
 	}
 }
 
@@ -540,6 +544,7 @@ func DecodeAuthorization(r *Reader) (*Authorization, error) {
 	v.EncryptedRequestsDisabled = v.Flags.Has(3)
 	v.CallRequestsDisabled = v.Flags.Has(4)
 	v.Unconfirmed = v.Flags.Has(5)
+	v.SimBindPrimary = v.Flags.Has(6)
 	_rHash, _eHash := r.ReadInt64()
 	if _eHash != nil {
 		return nil, _eHash

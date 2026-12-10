@@ -1424,6 +1424,10 @@ func streamFileRPC(ctx context.Context, rpc *tg.RPCClient, location tg.InputFile
 
 func streamFileRPCWithMigration(ctx context.Context, rpc *tg.RPCClient, location tg.InputFileLocationClass, fileSize int64, opts *params.Download, migrate func(written int64, err error) (*tg.RPCClient, bool, error)) (<-chan FileChunk, error) {
 	chunkSize := chunkSizeForDownload(opts)
+	offset, limit, err := streamWindow(opts, int64(chunkSize), fileSize)
+	if err != nil {
+		return nil, err
+	}
 
 	ch := make(chan FileChunk, 2)
 
@@ -1434,8 +1438,8 @@ func streamFileRPCWithMigration(ctx context.Context, rpc *tg.RPCClient, location
 				sendOrCancel(ctx, ch, FileChunk{Err: fmt.Errorf("download: stream panic: %v", r)})
 			}
 		}()
-		offset := int64(0)
 		var totalWritten int64
+		var chunks int
 		refRetries := 0
 
 		for {
@@ -1505,6 +1509,7 @@ func streamFileRPCWithMigration(ctx context.Context, rpc *tg.RPCClient, location
 			})
 
 			offset += int64(len(file.Bytes))
+			chunks++
 
 			if opts != nil && opts.Progress != nil {
 				opts.Progress(params.ProgressInfo{
@@ -1514,13 +1519,39 @@ func streamFileRPCWithMigration(ctx context.Context, rpc *tg.RPCClient, location
 				})
 			}
 
-			if fileSize > 0 && totalWritten >= fileSize {
+			if fileSize > 0 && offset >= fileSize {
+				return
+			}
+			if chunks >= limit {
 				return
 			}
 		}
 	}()
 
 	return ch, nil
+}
+
+// streamWindow returns the byte offset a stream starts from and the number of
+// chunks it delivers. Both come from the chunk offset and limit of the
+// download options, counted in chunks of chunkSize bytes.
+func streamWindow(opts *params.Download, chunkSize, fileSize int64) (int64, int, error) {
+	if opts == nil || opts.Offset == 0 && opts.Limit == 0 {
+		return 0, allItems, nil
+	}
+	index, limit := 0, 0
+	if opts != nil {
+		index, limit = opts.Offset, opts.Limit
+	}
+	if index < 0 {
+		if fileSize <= 0 {
+			return 0, 0, fmt.Errorf("download: a negative chunk offset needs the file size")
+		}
+		index += int((fileSize + chunkSize - 1) / chunkSize)
+		if index < 0 {
+			index = -index
+		}
+	}
+	return int64(index) * chunkSize, absListingTotal(limit), nil
 }
 
 func getMediaFileSize(media types.Media) int64 {
@@ -2240,7 +2271,9 @@ type StreamChunk struct {
 
 // StreamMedia downloads media from a message or media object chunk by chunk,
 // returning a channel that yields [StreamChunk] values. Each chunk contains up
-// to 1 MiB of data (configurable via ChunkSize in opts).
+// to 1 MiB of data (configurable via ChunkSize in opts). The whole file is
+// streamed unless opts limits it: Offset skips to a chunk of the file (a
+// negative value counts from the end) and Limit caps the number of chunks.
 //
 // The channel is always closed by the sender. A chunk with a non-nil Err field
 // signals the terminal error. The caller should drain the channel until it closes.
@@ -2248,7 +2281,7 @@ type StreamChunk struct {
 // Parameters:
 //   - ctx: context for cancellation and timeout
 //   - input: *types.Message or types.Media to stream
-//   - opts: optional download settings (chunk size). May be nil for defaults.
+//   - opts: optional download settings (chunk size, chunk offset and limit). May be nil for defaults.
 func (c *MessageMethods) StreamMedia(ctx context.Context, input any, opts *params.Download) (<-chan StreamChunk, error) {
 	if err := c.ensureConnectedContext(ctx); err != nil {
 		return nil, err

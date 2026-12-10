@@ -17,6 +17,9 @@ const (
 	// GiftForResaleOrderDateDesc sorts resale listings from newest to oldest
 	// listing date.
 	GiftForResaleOrderDateDesc GiftForResaleOrder = "date_desc"
+	// GiftForResaleOrderNumber sorts resale listings by model number, from the
+	// smallest to the largest.
+	GiftForResaleOrderNumber GiftForResaleOrder = "number"
 )
 
 // String returns the string representation of the GiftForResaleOrder.

@@ -120,6 +120,16 @@ type SendMessage struct {
 	// RichMessage attaches a rich message (Bot API sendRichMessage). When set,
 	// it is sent alongside an empty plain-text body and rendered in place of it.
 	RichMessage tl.InputRichMessageClass
+	// LinkPreviewURL previews this URL instead of the first URL found in the
+	// text.
+	LinkPreviewURL string
+	// LinkPreferLargeMedia enlarges the preview media and
+	// LinkPreferSmallMedia shrinks it. Both need LinkPreviewURL.
+	LinkPreferLargeMedia bool
+	LinkPreferSmallMedia bool
+	// Ephemeral sends the message as an ephemeral message instead of a
+	// regular one, through the ephemeral message request.
+	Ephemeral *EphemeralMessageParameters
 }
 
 // EditMessage holds all configurable options for the edit-message Telegram
@@ -344,6 +354,16 @@ type Download struct {
 	// Useful for bulk downloads where some files may be unavailable and
 	// would otherwise hang indefinitely.
 	StallTimeout time.Duration
+
+	// Offset is the index of the first chunk to stream, counting from the
+	// start of the file. A negative value counts from the end and needs the
+	// file size to be known. Zero starts at the beginning of the file. Only
+	// the streaming downloads use it.
+	Offset int
+
+	// Limit is the maximum number of chunks to stream. Zero streams to the
+	// end of the file. Only the streaming downloads use it.
+	Limit int
 }
 
 // FileRefresher refreshes expired file references by re-fetching the source
@@ -368,8 +388,12 @@ type GetGifts struct {
 	PeerColorAvailable  bool
 	ExcludeHosted       bool
 	CollectionID        int32
-	Offset              string
-	Limit               int32
+	// Offset is the pagination token of a previous page; empty starts from
+	// the beginning.
+	Offset string
+	// Limit is the maximum number of gifts to return across all pages. Zero
+	// returns every gift.
+	Limit int32
 }
 
 // SendPoll holds all configurable options for the send-poll Telegram API call.
@@ -1327,6 +1351,22 @@ type GiftSend struct {
 	Entities      []tl.MessageEntityClass
 	IsPrivate     bool
 	PayForUpgrade bool
+}
+
+// GiftPremium holds options for gifting a Telegram Premium subscription.
+// ParseMode and Entities control the attached message; Entities, when set,
+// override the parsed ones. StarCount, when set, bounds the price in Telegram
+// Stars: the gift is not bought when the server asks for more.
+//
+// Example:
+//
+//	cap := int64(2500)
+//	msg, err := client.GiftPremiumWithStars(ctx, userID, 3, "Enjoy!",
+//	    &params.GiftPremium{StarCount: &cap})
+type GiftPremium struct {
+	ParseMode ParseMode
+	Entities  []tl.MessageEntityClass
+	StarCount *int64
 }
 
 // BuyGift holds options for purchasing a gift. Set Ton to true to pay with

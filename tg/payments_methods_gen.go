@@ -4716,3 +4716,106 @@ func (c *RPCClient) PaymentsCancelStarGiftOnchainOffer(ctx context.Context, req 
 	}
 	return nil, fmt.Errorf("unexpected result type %T", result)
 }
+
+// PaymentsGetResaleStarGiftsMergedTypeID is the constructor ID for the RPC function payments.getResaleStarGiftsMerged.
+const PaymentsGetResaleStarGiftsMergedTypeID = 0x6d2df2ad
+
+// PaymentsGetResaleStarGiftsMergedRequest represents TL type `payments.getResaleStarGiftsMerged#6d2df2ad`.
+//
+// See https://core.telegram.org/method/payments/getResaleStarGiftsMerged for reference.
+type PaymentsGetResaleStarGiftsMergedRequest struct {
+	Flags          Fields                     `json:"-"`
+	SortByPrice    bool                       `json:"sort_by_price,omitempty"`
+	SortByNum      bool                       `json:"sort_by_num,omitempty"`
+	SortDesc       bool                       `json:"sort_desc,omitempty"`
+	StarsOnly      bool                       `json:"stars_only,omitempty"`
+	TonOnly        bool                       `json:"ton_only,omitempty"`
+	AttributesHash int64                      `json:"attributes_hash,omitempty"`
+	GiftIds        []int64                    `json:"gift_ids,omitempty"`
+	Attributes     []StarGiftAttributeIDClass `json:"attributes,omitempty"`
+	Query          string                     `json:"query,omitempty"`
+	Offset         string                     `json:"offset,omitempty"`
+	Limit          int32                      `json:"limit,omitempty"`
+}
+
+// SetFlags computes flags from non-zero optional fields.
+func (v *PaymentsGetResaleStarGiftsMergedRequest) SetFlags() {
+	if v.SortByPrice {
+		v.Flags.Set(1)
+	}
+	if v.SortByNum {
+		v.Flags.Set(2)
+	}
+	if v.SortDesc {
+		v.Flags.Set(4)
+	}
+	if v.StarsOnly {
+		v.Flags.Set(5)
+	}
+	if v.TonOnly {
+		v.Flags.Set(6)
+	}
+	if v.AttributesHash != 0 {
+		v.Flags.Set(0)
+	}
+	if v.Attributes != nil {
+		v.Flags.Set(3)
+	}
+	if v.Query != "" {
+		v.Flags.Set(7)
+	}
+}
+
+// ConstructorID returns the TL constructor identifier 0x6d2df2ad.
+func (v *PaymentsGetResaleStarGiftsMergedRequest) ConstructorID() uint32 {
+	return PaymentsGetResaleStarGiftsMergedTypeID
+}
+
+// Encode serializes PaymentsGetResaleStarGiftsMergedRequest to a bytes.Buffer using the TL binary protocol.
+func (v *PaymentsGetResaleStarGiftsMergedRequest) Encode(b *bytes.Buffer) error {
+	if v == nil {
+		return ErrNilTLObject
+	}
+	WriteInt(b, PaymentsGetResaleStarGiftsMergedTypeID)
+	v.SetFlags()
+	WriteInt(b, uint32(v.Flags))
+	if v.Flags.Has(0) {
+		WriteLong(b, v.AttributesHash)
+	}
+	WriteVectorLong(b, v.GiftIds)
+	if v.Flags.Has(3) {
+		WriteInt(b, 0x1cb5c415)
+		WriteInt(b, uint32(len(v.Attributes)))
+		for _, _item := range v.Attributes {
+			if _err := EncodeTLObject(b, _item); _err != nil {
+				return fmt.Errorf("encode field attributes: %w", _err)
+			}
+		}
+	}
+	if v.Flags.Has(7) {
+		WriteString(b, v.Query)
+	}
+	WriteString(b, v.Offset)
+	WriteInt(b, uint32(v.Limit))
+	return nil
+}
+
+// PaymentsGetResaleStarGiftsMerged invokes the payments.getResaleStarGiftsMerged RPC method on the server.
+//
+// Parameters:
+//   - ctx: context for cancellation and timeout
+//   - req: the request parameters
+//
+// Returns the result of the RPC call, or an error if the invocation fails.
+func (c *RPCClient) PaymentsGetResaleStarGiftsMerged(ctx context.Context, req *PaymentsGetResaleStarGiftsMergedRequest) (*PaymentsResaleStarGifts, error) {
+	result, err := c.invoke(ctx, req, func(r *Reader) (TLObject, error) {
+		return ReadTLObject(r)
+	})
+	if err != nil {
+		return nil, err
+	}
+	if _c, _ok := result.(*PaymentsResaleStarGifts); _ok {
+		return _c, nil
+	}
+	return nil, fmt.Errorf("unexpected result type %T", result)
+}

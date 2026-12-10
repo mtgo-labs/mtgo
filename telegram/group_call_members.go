@@ -12,29 +12,29 @@ import (
 const groupParticipantsPageSize = 20
 
 // GetCallMembers returns the participants of the active group call or live
-// stream of a chat. A limit of 0 fetches every participant.
+// stream of a chat, fetching as many pages as needed to reach the limit (0
+// returns every participant).
 func (c *PhoneMethods) GetCallMembers(ctx context.Context, chatID int64, limit int) ([]*types.GroupCallMember, error) {
 	c.Log.Debugf("GetCallMembers chat_id=%d limit=%d", chatID, limit)
 	call, err := c.GetActiveCall(ctx, chatID)
 	if err != nil {
 		return nil, err
 	}
-	total := limit
-	if total <= 0 {
-		total = int(^uint(0) >> 1)
-	}
-	req := &tg.PhoneGetGroupParticipantsRequest{
-		Call:    call,
-		Ids:     []tg.InputPeerClass{},
-		Sources: []int32{},
-		Limit:   int32(min(groupParticipantsPageSize, total)),
-	}
-	var members []*types.GroupCallMember
-	for len(members) < total {
-		page, err := c.Raw().PhoneGetGroupParticipants(ctx, req)
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, groupParticipantsPageSize))
+	members := make([]*types.GroupCallMember, 0)
+	for offset := ""; ; {
+		page, err := c.Raw().PhoneGetGroupParticipants(ctx, &tg.PhoneGetGroupParticipantsRequest{
+			Call:    call,
+			Ids:     []tg.InputPeerClass{},
+			Sources: []int32{},
+			Offset:  offset,
+			Limit:   size,
+		})
 		if err != nil {
 			return nil, fmt.Errorf("get group participants: %w", err)
 		}
+		found := make([]*types.GroupCallMember, 0, len(page.Participants))
 		// The parser has no access to the page's users and chats, so the
 		// member's chat is rebuilt from them.
 		chats := types.NewPeerMapFromClasses(page.Users, page.Chats)
@@ -48,15 +48,16 @@ func (c *PhoneMethods) GetCallMembers(ctx context.Context, chatID int64, limit i
 					member.Chat = chat
 				}
 			}
-			members = append(members, member)
-			if len(members) == total {
-				return members, nil
-			}
+			found = append(found, member)
 		}
-		if page.NextOffset == "" {
+		if len(found) == 0 {
 			break
 		}
-		req.Offset = page.NextOffset
+		members = append(members, found...)
+		if len(members) >= total || page.NextOffset == "" {
+			break
+		}
+		offset = page.NextOffset
 	}
-	return members, nil
+	return trimListing(members, total), nil
 }

@@ -139,25 +139,26 @@ func (c *MessageMethods) TranslateMessageText(ctx context.Context, chatID int64,
 	return result.Result, nil
 }
 
-// SearchPostsResult is one page of the post search.
+// SearchPostsResult is the result of the post search.
 type SearchPostsResult struct {
 	// Messages are the matching posts in chronological order.
 	Messages []*types.Message
-	// Count is the total number of matching posts.
+	// Count is the total number of matching posts reported by the server.
 	Count int32
-	// NextOffsetRate and NextOffsetID position the next page.
+	// NextOffsetRate, NextOffsetPeer and NextOffsetID position the page that
+	// follows the last returned post.
 	NextOffsetRate int32
 	NextOffsetID   int32
-	// NextOffsetPeer is the peer cursor for the next page.
 	NextOffsetPeer tg.InputPeerClass
 }
 
 // SearchPosts searches public posts by hashtag or free-text query, ordered
-// from oldest to newest. Pass an empty query to search by hashtag only.
+// from oldest to newest, fetching as many pages as needed to reach the limit
+// (0 returns every match). Pass an empty query to search by hashtag only.
+// offsetRate, offsetID and offsetPeer continue a previous search from its
+// result page.
 func (c *MessageMethods) SearchPosts(ctx context.Context, query, hashtag string, offsetRate int32, offsetID int32, offsetPeer int64, limit int) (*SearchPostsResult, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 10
-	}
+	total := absListingTotal(limit)
 	var offsetPeerInput tg.InputPeerClass
 	if offsetPeer != 0 {
 		p, err := resolvePeer(ctx, c.Client, offsetPeer)
@@ -166,33 +167,58 @@ func (c *MessageMethods) SearchPosts(ctx context.Context, query, hashtag string,
 		}
 		offsetPeerInput = p
 	}
-	result, err := c.Raw().ChannelsSearchPosts(ctx, &tg.ChannelsSearchPostsRequest{
-		Hashtag:    hashtag,
-		Query:      query,
-		OffsetRate: offsetRate,
-		OffsetPeer: offsetPeerInput,
-		OffsetID:   offsetID,
-		Limit:      int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("search posts: %w", err)
+	size := int32(pageLimit(total, chatHistoryPageSize))
+	result := &SearchPostsResult{Messages: make([]*types.Message, 0)}
+	for {
+		raw, err := c.Raw().ChannelsSearchPosts(ctx, &tg.ChannelsSearchPostsRequest{
+			Hashtag:    hashtag,
+			Query:      query,
+			OffsetRate: offsetRate,
+			OffsetPeer: offsetPeerInput,
+			OffsetID:   offsetID,
+			Limit:      size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("search posts: %w", err)
+		}
+		c.cacheMessagesPeers(raw)
+		page, err := extractMessagesFromMessagesClass(raw, c)
+		if err != nil {
+			return nil, fmt.Errorf("search posts: %w", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		result.Messages = append(result.Messages, page...)
+		result.Count, _ = extractMessagesCount(raw)
+		if len(result.Messages) >= total {
+			break
+		}
+		last := page[len(page)-1]
+		if last.Chat == nil {
+			break
+		}
+		// The next page starts right after the last post of this one.
+		offsetPeerInput, err = resolvePeer(ctx, c.Client, last.Chat.ID)
+		if err != nil {
+			return nil, fmt.Errorf("search posts: resolve offset peer: %w", err)
+		}
+		offsetRate = int32(last.Date.Unix())
+		offsetID = last.ID
 	}
-	msgs, ok := result.(*tg.MessagesMessages)
-	if ok {
-		return &SearchPostsResult{
-			Messages: parseMessageClasses(msgs.Messages, types.NewPeerMapFromClasses(msgs.Users, msgs.Chats), c),
-			Count:    int32(len(msgs.Messages)),
-		}, nil
+	result.Messages = trimListing(result.Messages, total)
+	// The cursor follows the last returned post, so a limited search can be
+	// continued from where it stopped.
+	if len(result.Messages) > 0 {
+		if last := result.Messages[len(result.Messages)-1]; last.Chat != nil {
+			if peer, err := resolvePeer(ctx, c.Client, last.Chat.ID); err == nil {
+				result.NextOffsetRate = int32(last.Date.Unix())
+				result.NextOffsetPeer = peer
+				result.NextOffsetID = last.ID
+			}
+		}
 	}
-	slice, ok := result.(*tg.MessagesMessagesSlice)
-	if !ok {
-		return nil, fmt.Errorf("search posts: unexpected result %T", result)
-	}
-	return &SearchPostsResult{
-		Messages:       parseMessageClasses(slice.Messages, types.NewPeerMapFromClasses(slice.Users, slice.Chats), c),
-		Count:          slice.Count,
-		NextOffsetRate: slice.NextRate,
-	}, nil
+	return result, nil
 }
 
 // StartBot starts a conversation with a bot in the given chat, delivering the

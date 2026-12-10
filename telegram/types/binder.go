@@ -62,9 +62,9 @@ type ChatBinder interface {
 	DeleteChatPhoto(ctx context.Context, chatID int64) error
 	ExportChatInviteLink(ctx context.Context, chatID int64) (string, error)
 	GetChat(ctx context.Context, chatID int64) (*Chat, error)
-	GetChatEventLog(ctx context.Context, chatID int64, query string, limit int) ([]*ChatEvent, error)
+	GetChatEventLog(ctx context.Context, chatID int64, query string, limit int, opts ...*params.GetChatEventLog) ([]*ChatEvent, error)
 	GetChatMember(ctx context.Context, chatID int64, userID int64) (*ChatMember, error)
-	GetChatMembers(ctx context.Context, chatID int64, limit int, offset int) ([]*ChatMember, error)
+	GetChatMembers(ctx context.Context, chatID int64, limit int, offset int, opts ...*params.GetChatMembers) ([]*ChatMember, error)
 	JoinChat(ctx context.Context, link string) (*Chat, error)
 	LeaveChat(ctx context.Context, chatID int64) error
 	MarkChatUnread(ctx context.Context, chatID int64, unread bool) error

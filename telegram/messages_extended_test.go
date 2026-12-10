@@ -123,7 +123,7 @@ func TestGetUserPersonalChatMessages(t *testing.T) {
 		Chats:    []tg.ChatClass{&tg.Channel{ID: 300, Title: "Posts"}},
 	})
 
-	messages, err := c.GetUserPersonalChatMessages(t.Context(), 10, 20, 0, 100)
+	messages, err := c.GetUserPersonalChatMessages(t.Context(), 10, 20, 40, 100)
 	if err != nil {
 		t.Fatalf("GetUserPersonalChatMessages: %v", err)
 	}
@@ -131,21 +131,54 @@ func TestGetUserPersonalChatMessages(t *testing.T) {
 		t.Fatalf("messages = %+v", messages)
 	}
 	req, ok := inv.lastCall().(*tg.MessagesGetPersonalChannelHistoryRequest)
-	if !ok || req.Limit != 20 || req.MaxID != 100 {
+	// The ID bounds are inclusive for the caller and exclusive on the wire.
+	if !ok || req.Limit != 20 || req.MaxID != 101 || req.MinID != 39 {
 		t.Fatalf("request = %#v", inv.lastCall())
 	}
 }
 
-func TestGetDirectMessagesChatTopicHistory(t *testing.T) {
+func TestGetUserPersonalChatMessages_Limit(t *testing.T) {
 	c, inv := newClientWithMock(t)
-	c.CachePeer(testForumChat, &tg.InputPeerChannel{ChannelID: 200, AccessHash: 7})
-	c.CachePeer(55, &tg.InputPeerUser{UserID: 55, AccessHash: 9})
-	inv.setResult(tg.MessagesGetSavedHistoryTypeID, &tg.MessagesMessages{
-		Messages: []tg.MessageClass{
+	c.CachePeer(10, &tg.InputPeerUser{UserID: 10, AccessHash: 20})
+	inv.setResult(tg.MessagesGetPersonalChannelHistoryTypeID, &tg.MessagesMessages{
+		Messages: []tg.MessageClass{&tg.Message{ID: 5, PeerID: &tg.PeerChannel{ChannelID: 300}, Message: "post"}},
+		Chats:    []tg.ChatClass{&tg.Channel{ID: 300, Title: "Posts"}},
+	})
+
+	// The listing is a single page of at most 20 posts, whatever the limit.
+	for limit, want := range map[int]int32{0: 20, 1: 1, 20: 20, 500: 20} {
+		messages, err := c.GetUserPersonalChatMessages(t.Context(), 10, limit, 0, 0)
+		if err != nil {
+			t.Fatalf("GetUserPersonalChatMessages(limit %d): %v", limit, err)
+		}
+		req, ok := inv.lastCall().(*tg.MessagesGetPersonalChannelHistoryRequest)
+		if !ok || req.Limit != want {
+			t.Errorf("limit %d: request = %#v, want a page of %d", limit, inv.lastCall(), want)
+		}
+		if len(messages) != 1 {
+			t.Errorf("limit %d: messages = %+v, want the single post", limit, messages)
+		}
+	}
+	if inv.callCount() != 4 {
+		t.Errorf("RPC calls = %d, want one per limit", inv.callCount())
+	}
+}
+
+func TestGetDirectMessagesChatTopicHistory(t *testing.T) {
+	c, inv := newClientWithQueue(t,
+		&tg.MessagesMessages{Messages: []tg.MessageClass{
 			&tg.Message{ID: 9, PeerID: &tg.PeerUser{UserID: 55}, Message: "new"},
 			&tg.Message{ID: 7, PeerID: &tg.PeerUser{UserID: 55}, Message: "old"},
-		},
-	})
+		}},
+		&tg.MessagesMessages{},
+		&tg.MessagesMessages{Messages: []tg.MessageClass{
+			&tg.Message{ID: 9, PeerID: &tg.PeerUser{UserID: 55}, Message: "new"},
+			&tg.Message{ID: 7, PeerID: &tg.PeerUser{UserID: 55}, Message: "old"},
+		}},
+		&tg.MessagesMessages{},
+	)
+	c.CachePeer(testForumChat, &tg.InputPeerChannel{ChannelID: 200, AccessHash: 7})
+	c.CachePeer(55, &tg.InputPeerUser{UserID: 55, AccessHash: 9})
 
 	messages, err := c.GetDirectMessagesChatTopicHistory(t.Context(), testForumChat, 55, 0, 0, 0, 0, 0, 0, false)
 	if err != nil {
@@ -154,12 +187,20 @@ func TestGetDirectMessagesChatTopicHistory(t *testing.T) {
 	if len(messages) != 2 || messages[0].ID != 9 {
 		t.Fatalf("messages = %+v", messages)
 	}
-	req, ok := inv.lastCall().(*tg.MessagesGetSavedHistoryRequest)
-	if !ok || req.Limit != 100 || req.AddOffset != 0 {
-		t.Fatalf("request = %#v", inv.lastCall())
+	// A zero limit reads the whole history: the empty second page ends it.
+	if inv.callCount() != 2 {
+		t.Fatalf("RPC calls = %d, want 2", inv.callCount())
+	}
+	req, ok := inv.callAt(t, 0).(*tg.MessagesGetSavedHistoryRequest)
+	if !ok || req.Limit != 100 || req.AddOffset != 0 || req.OffsetID != 0 {
+		t.Fatalf("request = %#v", inv.callAt(t, 0))
 	}
 	if parent, ok := req.ParentPeer.(*tg.InputPeerChannel); !ok || parent.ChannelID != 200 {
 		t.Fatalf("parent = %#v", req.ParentPeer)
+	}
+	next, ok := inv.callAt(t, 1).(*tg.MessagesGetSavedHistoryRequest)
+	if !ok || next.OffsetID != 7 || next.AddOffset != 0 {
+		t.Fatalf("second request = %#v, want it to continue after message 7", inv.callAt(t, 1))
 	}
 
 	messages, err = c.GetDirectMessagesChatTopicHistory(t.Context(), testForumChat, 55, 50, 2, 9, 0, 0, 0, true)
@@ -169,9 +210,14 @@ func TestGetDirectMessagesChatTopicHistory(t *testing.T) {
 	if len(messages) != 2 || messages[0].ID != 7 {
 		t.Fatalf("reversed messages = %+v", messages)
 	}
-	req, ok = inv.lastCall().(*tg.MessagesGetSavedHistoryRequest)
+	req, ok = inv.callAt(t, 2).(*tg.MessagesGetSavedHistoryRequest)
 	if !ok || req.AddOffset != -52 || req.OffsetID != 9 {
-		t.Fatalf("reverse request = %#v", inv.lastCall())
+		t.Fatalf("reverse request = %#v", inv.callAt(t, 2))
+	}
+	// Read oldest first, the next page starts right after the newest message.
+	next, ok = inv.callAt(t, 3).(*tg.MessagesGetSavedHistoryRequest)
+	if !ok || next.OffsetID != 10 || next.AddOffset != -52 {
+		t.Fatalf("second reverse request = %#v, want it to continue after message 9", inv.callAt(t, 3))
 	}
 }
 

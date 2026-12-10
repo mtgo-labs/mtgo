@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/mtgo-labs/mtgo/telegram/params"
 	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
 )
@@ -238,86 +239,126 @@ func extractInviteLink(result tg.ExportedChatInviteClass) (*types.ChatInviteLink
 	}
 }
 
-// GetChatInviteLinkJoiners retrieves the list of users who joined the chat via
-// the specified invite link.
+// GetChatInviteLinkJoiners returns the users who joined the chat through an
+// invite link, fetching as many pages as needed to reach the limit (0 returns
+// every joiner).
 //
 // Parameters:
-//   - ctx: context for cancellation and timeout
-//   - chatID: identifier of the chat or channel
-//   - link: the invite link to query joiners for
-//   - limit: maximum number of joiners to return (defaults to 50 if <= 0)
+//   - ctx: context for cancellation and deadlines
+//   - chatID: the chat the invite link belongs to
+//   - link: the invite link to list the joiners of
+//   - limit: maximum number of joiners to return; 0 returns every joiner
 //
-// Returns a slice of ChatInviteLinkJoiner objects or an error if the peer
-// cannot be resolved or the RPC call fails.
+// Returns the joiners on success.
+//
+// Returns an error if:
+//   - the peer cannot be resolved
+//   - an RPC call fails
 func (c *InviteLinkMethods) GetChatInviteLinkJoiners(ctx context.Context, chatID int64, link string, limit int) ([]*types.ChatInviteLinkJoiner, error) {
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
 	}
-	if limit <= 0 {
-		limit = 50
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, chatInvitesPageSize))
+	offsetDate, offsetUser := int32(0), tg.InputUserClass(&tg.InputUserEmpty{})
+	joiners := make([]*types.ChatInviteLinkJoiner, 0)
+	for {
+		result, err := c.Raw().MessagesGetChatInviteImporters(ctx, &tg.MessagesGetChatInviteImportersRequest{
+			Peer:       peer,
+			Link:       link,
+			Limit:      size,
+			OffsetDate: offsetDate,
+			OffsetUser: offsetUser,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get chat invite importers: %w", err)
+		}
+		if len(result.Importers) == 0 {
+			break
+		}
+		for _, imp := range result.Importers {
+			joiners = append(joiners, types.ParseChatInviteImporter(imp))
+		}
+		if len(joiners) >= total {
+			break
+		}
+		// The next page starts after the last joiner of this one.
+		last := result.Importers[len(result.Importers)-1]
+		offsetDate = last.Date
+		offsetUser = importerOffsetUser(result.Users, last.UserID)
 	}
-	rpc := c.Raw()
-	result, err := rpc.MessagesGetChatInviteImporters(ctx, &tg.MessagesGetChatInviteImportersRequest{
-		Peer:  peer,
-		Link:  link,
-		Limit: int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get chat invite importers: %w", err)
-	}
-	joiners := make([]*types.ChatInviteLinkJoiner, 0, len(result.Importers))
-	for _, imp := range result.Importers {
-		joiners = append(joiners, types.ParseChatInviteImporter(imp))
-	}
-	return joiners, nil
+	return trimListing(joiners, total), nil
 }
 
-// GetChatAdminInviteLinks retrieves invite links created by a specific admin in
-// the specified chat.
+// GetChatAdminInviteLinks returns the invite links an administrator created
+// for a chat, fetching as many pages as needed to reach the limit (0 returns
+// every link).
 //
 // Parameters:
-//   - ctx: context for cancellation and timeout
-//   - chatID: identifier of the chat or channel
-//   - adminID: user ID of the admin whose links to retrieve
-//   - limit: maximum number of links to return (defaults to 50 if <= 0)
+//   - ctx: context for cancellation and deadlines
+//   - chatID: the chat the invite links belong to
+//   - adminID: the administrator who created the invite links
+//   - limit: maximum number of invite links to return; 0 returns every link
+//   - opts: optional choice of the revoked links instead of the active ones
 //
-// Returns a slice of ChatInviteLink objects or an error if the peer or admin
-// cannot be resolved or the RPC call fails.
-func (c *InviteLinkMethods) GetChatAdminInviteLinks(ctx context.Context, chatID int64, adminID int64, limit int) ([]*types.ChatInviteLink, error) {
+// Returns the invite links on success.
+//
+// Returns an error if:
+//   - the peer or the administrator cannot be resolved
+//   - an RPC call fails
+func (c *InviteLinkMethods) GetChatAdminInviteLinks(ctx context.Context, chatID int64, adminID int64, limit int, opts ...*params.GetChatAdminInviteLinks) ([]*types.ChatInviteLink, error) {
+	opt := params.GetOptDef(&params.GetChatAdminInviteLinks{}, opts...)
 	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve peer: %w", err)
-	}
-	if limit <= 0 {
-		limit = 50
 	}
 	user, err := resolveUserID(ctx, c.Client, adminID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve admin: %w", err)
 	}
-	rpc := c.Raw()
-	result, err := rpc.MessagesGetExportedChatInvites(ctx, &tg.MessagesGetExportedChatInvitesRequest{
-		Peer:    peer,
-		AdminID: user,
-		Limit:   int32(limit),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get exported chat invites: %w", err)
-	}
+	total := absListingTotal(limit)
+	size := int32(pageLimit(total, chatInvitesPageSize))
+	offsetDate, offsetLink := int32(0), ""
 	links := make([]*types.ChatInviteLink, 0)
-	users := make(map[int64]tg.UserClass)
-	for _, u := range result.Users {
-		if v, ok := u.(*tg.User); ok {
-			users[v.ID] = u
+	for {
+		result, err := c.Raw().MessagesGetExportedChatInvites(ctx, &tg.MessagesGetExportedChatInvitesRequest{
+			Peer:       peer,
+			AdminID:    user,
+			Revoked:    opt.Revoked,
+			OffsetDate: offsetDate,
+			OffsetLink: offsetLink,
+			Limit:      size,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get exported chat invites: %w", err)
+		}
+		if len(result.Invites) == 0 {
+			break
+		}
+		users := make(map[int64]tg.UserClass, len(result.Users))
+		for _, u := range result.Users {
+			if v, ok := u.(*tg.User); ok {
+				users[v.ID] = u
+			}
+		}
+		for _, inv := range result.Invites {
+			if exported, ok := inv.(*tg.ChatInviteExported); ok {
+				links = append(links, types.ParseChatInviteLink(exported, users))
+			}
+		}
+		if len(links) >= total {
+			break
+		}
+		// The next page starts after the last link of this one.
+		if exported, ok := result.Invites[len(result.Invites)-1].(*tg.ChatInviteExported); ok {
+			offsetDate = exported.Date
+			offsetLink = exported.Link
+		} else {
+			break
 		}
 	}
-	for _, inv := range result.Invites {
-		if exported, ok := inv.(*tg.ChatInviteExported); ok {
-			links = append(links, types.ParseChatInviteLink(exported, users))
-		}
-	}
-	return links, nil
+	return trimListing(links, total), nil
 }
 
 // DeleteChatInviteLink permanently deletes an invite link.

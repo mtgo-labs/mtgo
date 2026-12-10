@@ -16,7 +16,7 @@ type UserFullClass interface {
 }
 
 // UserFullTypeID is the constructor ID for TL type userFull.
-const UserFullTypeID = 0xb90c2afd
+const UserFullTypeID = 0x12c774ad
 
 // UsersUserFullTypeID is the constructor ID for TL type users.userFull.
 const UsersUserFullTypeID = 0x3b6d152e
@@ -27,7 +27,7 @@ func (*UserFull) isUserFull() {}
 // isUserFull marks UsersUserFull as implementing the UserFullClass interface.
 func (*UsersUserFull) isUserFull() {}
 
-// UserFull represents the TL constructor userFull (0xb90c2afd).
+// UserFull represents the TL constructor userFull (0x12c774ad).
 //
 // See https://core.telegram.org/constructor/userFull for reference.
 type UserFull struct {
@@ -93,6 +93,7 @@ type UserFull struct {
 	BotManagerID             int64                    `json:"bot_manager_id,omitempty"`
 	WalletCard               *WalletCard              `json:"wallet_card,omitempty"`
 	ShareTheme               ShareThemeClass          `json:"share_theme,omitempty"`
+	BotProfileWidget         *BotProfileWidget        `json:"bot_profile_widget,omitempty"`
 }
 
 // SetFlags computes flags from non-zero optional fields.
@@ -265,9 +266,12 @@ func (v *UserFull) SetFlags() {
 	if v.ShareTheme != nil {
 		v.Flags2.Set(27)
 	}
+	if v.BotProfileWidget != nil {
+		v.Flags2.Set(28)
+	}
 }
 
-// ConstructorID returns the TL constructor identifier 0xb90c2afd.
+// ConstructorID returns the TL constructor identifier 0x12c774ad.
 func (v *UserFull) ConstructorID() uint32 {
 	return UserFullTypeID
 }
@@ -445,6 +449,11 @@ func (v *UserFull) Encode(b *bytes.Buffer) error {
 	if v.Flags2.Has(27) {
 		if _err := EncodeTLObject(b, v.ShareTheme); _err != nil {
 			return fmt.Errorf("encode field share_theme: %w", _err)
+		}
+	}
+	if v.Flags2.Has(28) {
+		if _err := EncodeTLObject(b, v.BotProfileWidget); _err != nil {
+			return fmt.Errorf("encode field bot_profile_widget: %w", _err)
 		}
 	}
 	return nil
@@ -862,6 +871,17 @@ func DecodeUserFull(r *Reader) (*UserFull, error) {
 			return nil, fmt.Errorf("decode: field share_theme: unexpected type %T", _objShareTheme)
 		}
 		v.ShareTheme = _cShareTheme
+	}
+	if v.Flags2.Has(28) {
+		_objBotProfileWidget, _errBotProfileWidget := ReadTLObject(r)
+		if _errBotProfileWidget != nil {
+			return nil, _errBotProfileWidget
+		}
+		_cBotProfileWidget, _okBotProfileWidget := _objBotProfileWidget.(*BotProfileWidget)
+		if !_okBotProfileWidget {
+			return nil, fmt.Errorf("decode: field bot_profile_widget: unexpected type %T", _objBotProfileWidget)
+		}
+		v.BotProfileWidget = _cBotProfileWidget
 	}
 	return v, nil
 }

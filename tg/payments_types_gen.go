@@ -6781,6 +6781,7 @@ type StarGift struct {
 	LimitedPerUser      bool                `json:"limited_per_user,omitempty"`
 	PeerColorAvailable  bool                `json:"peer_color_available,omitempty"`
 	Auction             bool                `json:"auction,omitempty"`
+	New                 bool                `json:"new,omitempty"`
 	ID                  int64               `json:"id,omitempty"`
 	Sticker             DocumentClass       `json:"sticker,omitempty"`
 	Stars               int64               `json:"stars,omitempty"`
@@ -6826,6 +6827,9 @@ func (v *StarGift) SetFlags() {
 	}
 	if v.Auction {
 		v.Flags.Set(11)
+	}
+	if v.New {
+		v.Flags.Set(14)
 	}
 	if v.AvailabilityRemains != 0 {
 		v.Flags.Set(0)
@@ -6972,6 +6976,7 @@ func DecodeStarGift(r *Reader) (*StarGift, error) {
 	v.LimitedPerUser = v.Flags.Has(8)
 	v.PeerColorAvailable = v.Flags.Has(10)
 	v.Auction = v.Flags.Has(11)
+	v.New = v.Flags.Has(14)
 	_rID, _eID := r.ReadInt64()
 	if _eID != nil {
 		return nil, _eID

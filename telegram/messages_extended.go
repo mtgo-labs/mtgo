@@ -3,6 +3,7 @@ package telegram
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/mtgo-labs/mtgo/telegram/params"
@@ -155,65 +156,94 @@ func (c *MessageMethods) DeletePollOption(ctx context.Context, chatID int64, mes
 
 // GetUserPersonalChatMessages returns the latest posts of the personal
 // channel linked to a user's profile, newest first. limit caps how many are
-// returned and minID / maxID bound the message IDs.
+// returned (0 returns a full page of 20) and minID / maxID bound the message
+// IDs inclusively.
 func (c *MessageMethods) GetUserPersonalChatMessages(ctx context.Context, userID int64, limit int, minID int32, maxID int32) ([]*types.Message, error) {
 	c.Log.Debugf("GetUserPersonalChatMessages user_id=%d limit=%d", userID, limit)
 	user, err := resolveUserID(ctx, c.Client, userID)
 	if err != nil {
 		return nil, fmt.Errorf("resolve user: %w", err)
 	}
+	total := listingTotal(limit)
+
+	// The boundaries are inclusive; the API takes them exclusive.
+	if minID != 0 {
+		minID--
+	}
+	if maxID != 0 {
+		maxID++
+	}
 	result, err := c.Raw().MessagesGetPersonalChannelHistory(ctx, &tg.MessagesGetPersonalChannelHistoryRequest{
 		UserID: user,
-		Limit:  int32(limit),
+		Limit:  int32(pageLimit(total, personalChannelHistoryPageSize)),
 		MinID:  minID,
 		MaxID:  maxID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("get personal channel history: %w", err)
 	}
-	return extractMessagesFromMessagesClass(result, c)
+	messages, err := extractMessagesFromMessagesClass(result, c)
+	if err != nil {
+		return nil, err
+	}
+	return trimListing(messages, total), nil
 }
 
 // GetDirectMessagesChatTopicHistory returns the history of one topic of a
-// channel's direct-messages group, newest first unless reverse is set. limit
-// caps how many messages are returned, offset skips that many, and offsetID /
-// offsetDate continue from a message. minID and maxID bound the message IDs.
+// channel's direct-messages group, fetching as many pages as needed to reach
+// the limit (0 returns the whole history). The messages come newest first
+// unless reverse is set. offset skips that many, and offsetID / offsetDate
+// continue from a message. minID and maxID bound the message IDs.
 func (c *MessageMethods) GetDirectMessagesChatTopicHistory(ctx context.Context, chatID int64, topicID int64, limit int, offset int, offsetID int32, offsetDate int32, minID int32, maxID int32, reverse bool) ([]*types.Message, error) {
 	c.Log.Debugf("GetDirectMessagesChatTopicHistory chat_id=%d topic_id=%d limit=%d", chatID, topicID, limit)
 	parent, peer, err := c.resolveDirectMessagesTopic(ctx, chatID, topicID)
 	if err != nil {
 		return nil, err
 	}
-	if limit <= 0 {
-		limit = 100
-	}
+	total := listingTotal(limit)
+	size := pageLimit(total, chatHistoryPageSize)
 	addOffset := offset
 	if reverse {
-		addOffset = -offset - limit
-	}
-	result, err := c.Raw().MessagesGetSavedHistory(ctx, &tg.MessagesGetSavedHistoryRequest{
-		ParentPeer: parent,
-		Peer:       peer,
-		OffsetID:   offsetID,
-		OffsetDate: offsetDate,
-		AddOffset:  int32(addOffset),
-		Limit:      int32(limit),
-		MinID:      minID,
-		MaxID:      maxID,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("get saved history: %w", err)
-	}
-	messages, err := extractMessagesFromMessagesClass(result, c)
-	if err != nil {
-		return nil, err
-	}
-	if reverse {
-		for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
-			messages[i], messages[j] = messages[j], messages[i]
+		addOffset = -offset - size
+		if offsetID == 0 {
+			offsetID = 1
 		}
 	}
-	return messages, nil
+	messages := make([]*types.Message, 0)
+	for {
+		result, err := c.Raw().MessagesGetSavedHistory(ctx, &tg.MessagesGetSavedHistoryRequest{
+			ParentPeer: parent,
+			Peer:       peer,
+			OffsetID:   offsetID,
+			OffsetDate: offsetDate,
+			AddOffset:  int32(addOffset),
+			Limit:      int32(size),
+			MinID:      minID,
+			MaxID:      maxID,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("get saved history: %w", err)
+		}
+		page, err := extractMessagesFromMessagesClass(result, c)
+		if err != nil {
+			return nil, err
+		}
+		if len(page) == 0 {
+			return messages, nil
+		}
+		if reverse {
+			slices.Reverse(page)
+		}
+		offsetID = page[len(page)-1].ID
+		if reverse {
+			offsetID++
+		}
+		messages = append(messages, page...)
+		if len(messages) >= total {
+			break
+		}
+	}
+	return trimListing(messages, total), nil
 }
 
 // DeleteDirectMessagesChatTopicHistory deletes the history of one topic of a

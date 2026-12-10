@@ -28,6 +28,10 @@ type UserMethods struct{ *Client }
 // searching, and listing contacts.
 type ContactsMethods struct{ *Client }
 
+// FeedMethods groups newsfeed operations: reading the channel feed,
+// recommendations and interests, sponsored messages, and feed settings.
+type FeedMethods struct{ *Client }
+
 // AccountMethods groups account-level settings: privacy rules, global privacy,
 // and account lifetime.
 type AccountMethods struct{ *Client }
@@ -96,6 +100,7 @@ func (c *Client) initMethodGroups() {
 	c.ChatMethods = &ChatMethods{Client: c}
 	c.UserMethods = &UserMethods{Client: c}
 	c.ContactsMethods = &ContactsMethods{Client: c}
+	c.FeedMethods = &FeedMethods{Client: c}
 	c.AccountMethods = &AccountMethods{Client: c}
 	c.AuthMethods = &AuthMethods{Client: c}
 	c.PasswordMethods = &PasswordMethods{Client: c}

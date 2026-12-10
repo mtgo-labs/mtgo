@@ -107,6 +107,7 @@ type Client struct {
 	*BusinessMethods
 	*ChatMethods
 	*ContactsMethods
+	*FeedMethods
 	*FolderMethods
 	*InviteLinkMethods
 	*MessageMethods
@@ -3698,19 +3699,68 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 		upd.EditedMessage = types.ParseMessage(v.Message, pm)
 		bindMessage(upd.EditedMessage, c)
 		c.resolveMessagePeers(upd.EditedMessage, users, chats)
+	case *tg.UpdateNewEphemeralMessage:
+		upd.Message = types.ParseEphemeralMessage(v.Message, pm)
+		bindMessage(upd.Message, c)
+		c.resolveMessagePeers(upd.Message, users, chats)
+	case *tg.UpdateEditEphemeralMessage:
+		upd.EditedMessage = types.ParseEphemeralMessage(v.Message, pm)
+		bindMessage(upd.EditedMessage, c)
+		c.resolveMessagePeers(upd.EditedMessage, users, chats)
+	case *tg.UpdateNewScheduledMessage:
+		// A scheduled message is not sent yet; Message.Scheduled tells it
+		// apart from the message it becomes.
+		upd.Message = types.ParseMessage(v.Message, pm)
+		if upd.Message != nil {
+			upd.Message.Scheduled = true
+		}
+		bindMessage(upd.Message, c)
+		c.resolveMessagePeers(upd.Message, users, chats)
 	case *tg.UpdateDeleteMessages:
 		upd.DeletedMessages = &types.DeletedMessages{Messages: v.Messages}
 	case *tg.UpdateDeleteChannelMessages:
 		upd.DeletedMessages = &types.DeletedMessages{Messages: v.Messages, ChatID: v.ChannelID}
+	case *tg.UpdateDeleteEphemeralMessages:
+		deleted := &types.DeletedMessages{Messages: v.Ids}
+		if chat, ok := peerid.RawFromPeer(v.Peer); ok {
+			deleted.ChatID = chat
+		}
+		upd.DeletedMessages = deleted
 	case *tg.UpdateBotCallbackQuery:
 		upd.CallbackQuery = types.ParseCallbackQuery(v)
 		if upd.CallbackQuery != nil {
 			upd.CallbackQuery.SetBinder(c)
+			if v.Peer != nil {
+				upd.CallbackQuery.Chat = chats[types.GetPeerID(v.Peer)]
+			}
 		}
 	case *tg.UpdateBotWidgetQuery:
 		upd.WidgetQuery = types.ParseWidgetQuery(v)
 		if upd.WidgetQuery != nil {
 			upd.WidgetQuery.SetBinder(c)
+			upd.WidgetQuery.FromUser = users[v.UserID]
+		}
+	case *tg.UpdateBotWidgetCopyQuery:
+		upd.SharedWidgetQuery = types.ParseSharedWidgetQuery(v)
+		if upd.SharedWidgetQuery != nil {
+			upd.SharedWidgetQuery.SetBinder(c)
+			upd.SharedWidgetQuery.FromUser = users[v.UserID]
+		}
+	case *tg.UpdateUserTyping:
+		if action, ok := v.Action.(*tg.SendMessageStopDraftAction); ok {
+			upd.MessageGenerationStopped = &types.MessageGenerationStopped{
+				Chat:            chatFromParsedUser(users[v.UserID]),
+				MessageThreadID: v.TopMsgID,
+				DraftID:         action.RandomID,
+			}
+		}
+	case *tg.UpdateChannelUserTyping:
+		if action, ok := v.Action.(*tg.SendMessageStopDraftAction); ok {
+			upd.MessageGenerationStopped = &types.MessageGenerationStopped{
+				Chat:            chatFromParsedChat(chats[peerid.MarkChannel(v.ChannelID)]),
+				MessageThreadID: v.TopMsgID,
+				DraftID:         action.RandomID,
+			}
 		}
 	case *tg.UpdateBotInlineQuery:
 		upd.InlineQuery = &types.InlineQuery{ID: v.QueryID, UserID: v.UserID, Query: v.Query, Offset: v.Offset}
@@ -3889,6 +3939,27 @@ func buildChatMap(chats []tg.ChatClass) map[int64]*types.Chat {
 		}
 	}
 	return m
+}
+
+// chatFromParsedUser describes a parsed user as the private chat it forms.
+// Nil when the user is missing from the update.
+func chatFromParsedUser(u *types.User) *types.Chat {
+	if u == nil {
+		return nil
+	}
+	return types.ParseChatFromUser(u.Raw)
+}
+
+// chatFromParsedChat re-parses the raw chat a parsed chat carries. Nil when
+// the chat is missing from the update.
+func chatFromParsedChat(ch *types.Chat) *types.Chat {
+	if ch == nil {
+		return nil
+	}
+	if raw, ok := ch.Raw.(tg.ChatClass); ok {
+		return types.ParseChatFromChat(raw)
+	}
+	return nil
 }
 
 func userClassesFromPeerMap(pm *types.PeerMap) map[int64]tg.UserClass {

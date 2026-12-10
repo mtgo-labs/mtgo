@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/mtgo-labs/mtgo/internal/peerid"
+	"github.com/mtgo-labs/mtgo/telegram/params"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
@@ -49,6 +50,8 @@ type Chat struct {
 	IsPreview                bool
 	IsContactRequirePremium  bool
 	HasForumTabs             bool
+	HasForumSidebar          bool
+	HasWelcomeMessages       bool
 	HasLink                  bool
 	HasGeo                   bool
 	SignMessages             bool
@@ -114,6 +117,18 @@ type Chat struct {
 	ProfileColor    *ChatColor
 	Birthday        *Birthday
 	BotVerification *BotVerification
+	// CommunityID is the identifier of the community the chat belongs to. It
+	// is zero when the chat belongs to no community.
+	CommunityID int64
+	// Community is the community the chat belongs to. It is set when the
+	// community was part of the response the chat was parsed from.
+	Community *Community
+	// ShareTheme is the theme of the screen shown when sharing a link to the
+	// chat. It is filled from the full chat information.
+	ShareTheme *ChatShareTheme
+	// TonWalletCard is the TON wallet card shown on the profile page of the
+	// user. It is filled from the full user information.
+	TonWalletCard *TonWalletCard
 
 	AccessHash            int64
 	MembersCount          int
@@ -422,15 +437,15 @@ func (c *Chat) GetMemberContext(ctx context.Context, userID int64) (*ChatMember,
 	return c.binder.GetChatMember(ctx, c.ID, userID)
 }
 
-func (c *Chat) GetMembers(limit int, offset int) ([]*ChatMember, error) {
-	return c.GetMembersContext(context.Background(), limit, offset)
+func (c *Chat) GetMembers(limit int, offset int, opts ...*params.GetChatMembers) ([]*ChatMember, error) {
+	return c.GetMembersContext(context.Background(), limit, offset, opts...)
 }
 
-func (c *Chat) GetMembersContext(ctx context.Context, limit int, offset int) ([]*ChatMember, error) {
+func (c *Chat) GetMembersContext(ctx context.Context, limit int, offset int, opts ...*params.GetChatMembers) ([]*ChatMember, error) {
 	if err := c.requireBinder(); err != nil {
 		return nil, err
 	}
-	return c.binder.GetChatMembers(ctx, c.ID, limit, offset)
+	return c.binder.GetChatMembers(ctx, c.ID, limit, offset, opts...)
 }
 
 func (c *Chat) AddMembers(userID int64) error {
@@ -558,15 +573,15 @@ func (c *Chat) GetChatContext(ctx context.Context) (*Chat, error) {
 	return c.binder.GetChat(ctx, c.ID)
 }
 
-func (c *Chat) GetEventLog(query string, limit int) ([]*ChatEvent, error) {
-	return c.GetEventLogContext(context.Background(), query, limit)
+func (c *Chat) GetEventLog(query string, limit int, opts ...*params.GetChatEventLog) ([]*ChatEvent, error) {
+	return c.GetEventLogContext(context.Background(), query, limit, opts...)
 }
 
-func (c *Chat) GetEventLogContext(ctx context.Context, query string, limit int) ([]*ChatEvent, error) {
+func (c *Chat) GetEventLogContext(ctx context.Context, query string, limit int, opts ...*params.GetChatEventLog) ([]*ChatEvent, error) {
 	if err := c.requireBinder(); err != nil {
 		return nil, err
 	}
-	return c.binder.GetChatEventLog(ctx, c.ID, query, limit)
+	return c.binder.GetChatEventLog(ctx, c.ID, query, limit, opts...)
 }
 
 // DC returns the data center ID where the chat's photo is stored, or 0 if no photo.
@@ -723,6 +738,7 @@ func ParseChatFromChat(raw tg.ChatClass) *Chat {
 			HasAutoTranslation:     r.Autotranslation,
 			HasDirectMessagesGroup: r.BroadcastMessagesAllowed,
 			HasForumTabs:           r.ForumTabs,
+			HasForumSidebar:        r.ForumSidebar,
 			Photo:                  parseChatPhoto(r.Photo),
 			Permissions:            ParseChatPermissions(r.DefaultBannedRights),
 			AdminRights:            ParseChatAdminRights(r.AdminRights),
@@ -737,6 +753,7 @@ func ParseChatFromChat(raw tg.ChatClass) *Chat {
 			SubscriptionUntilDate:  time.Unix(int64(r.SubscriptionUntilDate), 0),
 			BotVerificationIcon:    r.BotVerificationIcon,
 			PaidMessageStarCount:   r.SendPaidMessagesStars,
+			CommunityID:            r.LinkedCommunityID,
 			Raw:                    r,
 		}
 		if r.Username != "" {
@@ -784,7 +801,7 @@ func ParseChatFromPeer(peer tg.PeerClass, pm *PeerMap) *Chat {
 		return &Chat{ID: -p.ChatID, Type: ChatTypeGroup}
 	case *tg.PeerChannel:
 		if ch, ok := pm.Channels[p.ChannelID]; ok {
-			return ParseChatFromChat(ch)
+			return FillChatCommunity(ParseChatFromChat(ch), pm)
 		}
 		return &Chat{ID: peerid.MarkChannel(p.ChannelID), Type: ChatTypeChannel}
 	}
@@ -845,6 +862,7 @@ func enrichChatFromChatFull(c *Chat, f *tg.ChatFull) {
 	c.CanSetUsername = f.CanSetUsername
 	c.CanScheduleMessages = f.HasScheduled
 	c.IsTranslationsDisabled = f.TranslationsDisabled
+	c.HasWelcomeMessages = f.HasWelcomeMessages
 	c.FolderID = f.FolderID
 	c.MessageAutoDelete = f.TTLPeriod
 	c.PinnedMessageID = f.PinnedMsgID
@@ -877,6 +895,7 @@ func enrichChatFromChannelFull(c *Chat, f *tg.ChannelFull) {
 	c.IsTranslationsDisabled = f.TranslationsDisabled
 	c.IsPinnedStoriesAvailable = f.StoriesPinnedAvailable
 	c.IsAdsRestricted = f.RestrictedSponsored
+	c.HasWelcomeMessages = f.HasWelcomeMessages
 	c.CanViewRevenue = f.CanViewRevenue
 	c.CanSendPaidMedia = f.PaidMediaAllowed
 	c.CanViewStarsRevenue = f.CanViewStarsRevenue
@@ -932,6 +951,7 @@ func enrichChatFromChannelFull(c *Chat, f *tg.ChannelFull) {
 			c.CustomEmojiStickerSet = es.ShortName
 		}
 	}
+	c.ShareTheme = ParseChatShareTheme(f.ShareTheme)
 }
 
 func enrichChatFromUserFull(c *Chat, f *tg.UserFull) {
@@ -977,4 +997,6 @@ func enrichChatFromUserFull(c *Chat, f *tg.UserFull) {
 			Description:   textWithEntitiesText(f.BotVerification.Description),
 		}
 	}
+	c.ShareTheme = ParseChatShareTheme(f.ShareTheme)
+	c.TonWalletCard = ParseTonWalletCard(f.WalletCard)
 }

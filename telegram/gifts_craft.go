@@ -153,33 +153,87 @@ func (c *PaymentMethods) payStarGiftInvoice(ctx context.Context, invoice tg.Inpu
 	}
 }
 
-// GetGiftsForCrafting lists the upgraded gifts of a model that the logged-in
-// user owns and can craft with, together with the offset of the next page.
+// GetGiftsForCrafting returns the upgraded gifts of the logged-in user that
+// can craft a gift, fetching as many pages as needed to reach the limit (0
+// returns every gift).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - giftID: ID of the regular gift the upgraded gifts belong to
+//   - offset: pagination token of a previous page; empty starts from the
+//     beginning
+//   - limit: maximum number of gifts to return; 0 returns every gift
+//
+// Returns the gifts and the pagination token of the page after the last one
+// returned, empty once the listing is exhausted.
 func (c *PaymentMethods) GetGiftsForCrafting(ctx context.Context, giftID int64, offset string, limit int32) ([]*types.Gift, string, error) {
 	c.Log.Debugf("GetGiftsForCrafting gift_id=%d limit=%d", giftID, limit)
-	if limit <= 0 {
-		limit = 100
+	total := absListingTotal(int(limit))
+	size := int32(pageLimit(total, giftsPageSize))
+	gifts := make([]*types.Gift, 0)
+	next := ""
+	for {
+		result, err := c.Raw().PaymentsGetCraftStarGifts(ctx, &tg.PaymentsGetCraftStarGiftsRequest{
+			GiftID: giftID,
+			Offset: offset,
+			Limit:  size,
+		})
+		if err != nil {
+			return nil, "", fmt.Errorf("get craft star gifts: %w", err)
+		}
+		found := parseSavedGifts(result)
+		if len(found) == 0 {
+			break
+		}
+		gifts = append(gifts, found...)
+		next = result.NextOffset
+		if len(gifts) >= total || next == "" {
+			break
+		}
+		offset = next
 	}
-	result, err := c.Raw().PaymentsGetCraftStarGifts(ctx, &tg.PaymentsGetCraftStarGiftsRequest{
-		GiftID: giftID,
-		Offset: offset,
-		Limit:  limit,
-	})
-	if err != nil {
-		return nil, "", fmt.Errorf("get craft star gifts: %w", err)
-	}
-	return parseSavedGifts(result), result.NextOffset, nil
+	return trimListing(gifts, total), next, nil
 }
 
-// GetChatGifts returns the gifts displayed on a chat's profile, newest first,
-// together with the offset of the next page. A limit of 0 fetches 100.
+// GetChatGifts returns the gifts a chat received and kept, fetching as many
+// pages as needed to reach the limit of opts (0 returns every gift).
+//
+// Parameters:
+//   - ctx: context for cancellation and deadlines
+//   - chatID: the chat whose gifts to list
+//   - opts: optional filters, collection, sorting, pagination token and limit
+//
+// Returns the gifts and the pagination token of the page after the last one
+// returned, empty once the listing is exhausted.
 func (c *PaymentMethods) GetChatGifts(ctx context.Context, chatID int64, opts ...*params.GetGifts) ([]*types.Gift, string, error) {
 	c.Log.Debugf("GetChatGifts chat_id=%d", chatID)
-	result, err := c.GetSavedGifts(ctx, chatID, opts...)
+	peer, err := resolvePeer(ctx, c.Client, chatID)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("resolve peer: %w", err)
 	}
-	return parseSavedGifts(result), result.NextOffset, nil
+	opt := params.GetOptDef(&params.GetGifts{}, opts...)
+	total := absListingTotal(int(opt.Limit))
+	size := int32(pageLimit(total, giftsPageSize))
+	offset := opt.Offset
+	gifts := make([]*types.Gift, 0)
+	next := ""
+	for {
+		result, err := c.Raw().PaymentsGetSavedStarGifts(ctx, savedGiftsRequest(peer, opt, offset, size))
+		if err != nil {
+			return nil, "", fmt.Errorf("get saved star gifts: %w", err)
+		}
+		found := parseSavedGifts(result)
+		if len(found) == 0 {
+			break
+		}
+		gifts = append(gifts, found...)
+		next = result.NextOffset
+		if len(gifts) >= total || next == "" {
+			break
+		}
+		offset = next
+	}
+	return trimListing(gifts, total), next, nil
 }
 
 // GetChatGiftsCount returns how many gifts a chat's profile displays.
