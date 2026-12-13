@@ -123,5 +123,5 @@ func (c *Client) invokeEphemeralEdit(ctx context.Context, req *tg.EphemeralEditM
 	if err != nil {
 		return nil, fmt.Errorf("edit ephemeral message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c, req.Peer)
 }

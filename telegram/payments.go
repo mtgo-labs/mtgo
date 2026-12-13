@@ -82,7 +82,7 @@ func (c *PaymentMethods) SendInvoice(ctx context.Context, chatID int64, invoice 
 	if err != nil {
 		return nil, fmt.Errorf("send media: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // invoiceForWire returns invoice as it goes on the wire. provider_data is a
@@ -194,7 +194,7 @@ func (c *PaymentMethods) PayMessage(ctx context.Context, chatID int64, messageID
 	}
 	switch v := result.(type) {
 	case *tg.PaymentsPaymentResult:
-		if msg, err := extractSingleMessage(v.Updates, c); err == nil && msg != nil {
+		if msg, err := extractSingleMessage(v.Updates, c.Client, peer); err == nil && msg != nil {
 			return msg, nil
 		}
 		return nil, fmt.Errorf("payment sent: receipt message not found in updates")

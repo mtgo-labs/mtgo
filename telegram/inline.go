@@ -209,7 +209,7 @@ func (c *BotsMethods) SendInlineBotResult(ctx context.Context, chatID int64, que
 		return nil, fmt.Errorf("send inline bot result: %w", err)
 	}
 
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // Compatibility aliases: these option structs live in params so that the

@@ -38,5 +38,5 @@ func (c *Client) sendEphemeralMessage(ctx context.Context, peer tg.InputPeerClas
 	if err != nil {
 		return nil, fmt.Errorf("send ephemeral message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c, peer)
 }

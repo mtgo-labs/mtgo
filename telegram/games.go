@@ -46,7 +46,7 @@ func (c *BotsMethods) SetGameScore(ctx context.Context, chatID int64, messageID 
 	if err != nil {
 		return nil, fmt.Errorf("set game score: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // GetGameHighScores returns the high score table for a game message.

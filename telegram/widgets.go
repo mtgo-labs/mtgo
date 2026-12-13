@@ -55,7 +55,7 @@ func (c *MessageMethods) EditMessageWidgetData(ctx context.Context, chatID int64
 	if err != nil {
 		return nil, fmt.Errorf("edit message widget data: %w", err)
 	}
-	if msg, err := extractSingleMessage(result, c); err == nil && msg != nil {
+	if msg, err := extractSingleMessage(result, c.Client, peer); err == nil && msg != nil {
 		return msg, nil
 	}
 	if msgs, err := c.GetMessages(ctx, chatID, []int32{messageID}); err == nil && len(msgs) > 0 && msgs[0] != nil {

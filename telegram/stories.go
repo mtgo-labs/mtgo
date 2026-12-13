@@ -380,7 +380,7 @@ func (c *StoryMethods) ForwardStory(ctx context.Context, targetChatID int64, sou
 		return nil, fmt.Errorf("send media: %w", err)
 	}
 
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, targetPeer)
 }
 
 // PinChatStoriesOption configures [StoryMethods.PinChatStories].

@@ -59,7 +59,7 @@ func (c *MessageMethods) EditMessageChecklist(ctx context.Context, chatID int64,
 	if err != nil {
 		return nil, fmt.Errorf("edit message checklist: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // buildChecklistMedia turns a checklist into the input media that carries it.

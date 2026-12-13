@@ -87,7 +87,7 @@ func (c *MessageMethods) EditMessageCaption(ctx context.Context, chatID int64, m
 	if err != nil {
 		return nil, fmt.Errorf("edit message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // EditMessageMedia replaces the media content of an existing message (photo, video,
@@ -174,7 +174,7 @@ func (c *MessageMethods) EditMessageMedia(ctx context.Context, chatID int64, mes
 	if err != nil {
 		return nil, fmt.Errorf("edit message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // EditMessageReplyMarkup changes only the inline keyboard (reply markup) of an
@@ -226,5 +226,5 @@ func (c *MessageMethods) EditMessageReplyMarkup(ctx context.Context, chatID int6
 	if err != nil {
 		return nil, fmt.Errorf("edit message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }

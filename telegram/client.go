@@ -3763,7 +3763,8 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 			}
 		}
 	case *tg.UpdateBotInlineQuery:
-		upd.InlineQuery = &types.InlineQuery{ID: v.QueryID, UserID: v.UserID, Query: v.Query, Offset: v.Offset}
+		upd.InlineQuery = types.ParseInlineQuery(v)
+		upd.InlineQuery.SetBinder(c)
 	case *tg.UpdateBotInlineSend:
 		upd.ChosenInlineResult = types.ParseChosenInlineResult(v)
 	case *tg.UpdateUserStatus:

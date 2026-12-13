@@ -86,7 +86,7 @@ func (c *MessageMethods) CopyMessage(ctx context.Context, chatID int64, fromChat
 		return 0, err
 	}
 
-	msg, err := extractSingleMessage(result, c)
+	msg, err := extractSingleMessage(result, c.Client, peer)
 	if err != nil {
 		return 0, nil
 	}
