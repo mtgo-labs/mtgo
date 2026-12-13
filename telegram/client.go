@@ -3734,6 +3734,9 @@ func (c *Client) toUpdate(raw tg.UpdateClass, users map[int64]*types.User, chats
 				upd.CallbackQuery.Chat = chats[types.GetPeerID(v.Peer)]
 			}
 		}
+	case *tg.UpdateInlineBotCallbackQuery:
+		upd.CallbackQuery = types.ParseCallbackQuery(v)
+		upd.CallbackQuery.SetBinder(c)
 	case *tg.UpdateBotWidgetQuery:
 		upd.WidgetQuery = types.ParseWidgetQuery(v)
 		if upd.WidgetQuery != nil {
