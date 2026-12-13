@@ -748,6 +748,8 @@ func (r *updateRecovery) trackUpdate(upd tg.UpdateClass) bool {
 		return true
 	case *tg.UpdateNewEncryptedMessage:
 		return r.trackQTS(v.Qts)
+	case *tg.UpdateBotGuestChatQuery:
+		return r.trackQTS(v.Qts)
 	case *tg.UpdateNewChannelMessage:
 		if ch, ok := channelOfMessage(v.Message); ok {
 			return r.trackChannelPTS(ch, v.PTS, v.PTSCount)
