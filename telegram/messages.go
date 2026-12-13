@@ -828,6 +828,21 @@ func extractSingleMessage(result tg.UpdatesClass, binder *Client, peer tg.InputP
 		}
 		return nil, ErrNoMessageShort
 	case *tg.UpdateShortSentMessage:
+		if peer == nil {
+			// Gift and payment RPCs carry no destination peer, so a short
+			// response cannot name the chat. Return the context-free message
+			// those callers always received instead of failing the call.
+			message := types.ParseMessage(&tg.Message{
+				ID:        v.ID,
+				Date:      v.Date,
+				Out:       v.Out,
+				Media:     v.Media,
+				Entities:  v.Entities,
+				TTLPeriod: v.TTLPeriod,
+			}, nil)
+			message.SetBinder(binder)
+			return message, nil
+		}
 		var destination tg.PeerClass
 		switch p := peer.(type) {
 		case *tg.InputPeerUser:
@@ -841,9 +856,11 @@ func extractSingleMessage(result tg.UpdatesClass, binder *Client, peer tg.InputP
 		case *tg.InputPeerChannelFromMessage:
 			destination = &tg.PeerChannel{ChannelID: p.ChannelID}
 		case *tg.InputPeerSelf:
-			if me := binder.Me(); me != nil {
-				destination = &tg.PeerUser{UserID: me.ID}
+			me := binder.Me()
+			if me == nil {
+				return nil, fmt.Errorf("short sent message to %T: authenticated user unavailable", peer)
 			}
+			destination = &tg.PeerUser{UserID: me.ID}
 		default:
 			return nil, fmt.Errorf("short sent message has no destination peer: %T", peer)
 		}
