@@ -25,7 +25,7 @@ func (c *MessageMethods) EditLiveLocation(ctx context.Context, chatID int64, mes
 	if err != nil {
 		return nil, fmt.Errorf("edit message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // StopLiveLocation terminates a live-location message, keeping the last known
@@ -46,7 +46,7 @@ func (c *MessageMethods) StopLiveLocation(ctx context.Context, chatID int64, mes
 	if err != nil {
 		return nil, fmt.Errorf("edit message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // SummarizeMessage asks the server to summarize a message and returns the
@@ -304,5 +304,5 @@ func (c *PaymentMethods) ResolveStarGiftOffer(ctx context.Context, offerMessageI
 	if err != nil {
 		return nil, fmt.Errorf("payments resolve star gift offer: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, nil)
 }

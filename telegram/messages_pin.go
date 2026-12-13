@@ -60,7 +60,7 @@ func (c *MessageMethods) PinMessage(ctx context.Context, chatID int64, messageID
 	if err != nil {
 		return nil, fmt.Errorf("update pinned message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // UnpinMessage removes a single message from the pinned messages list in the
@@ -106,7 +106,7 @@ func (c *MessageMethods) UnpinMessage(ctx context.Context, chatID int64, message
 	if err != nil {
 		return nil, fmt.Errorf("update pinned message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // UnpinAllMessages removes all pinned messages from the specified chat in a single

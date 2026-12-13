@@ -269,7 +269,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		return nil, fmt.Errorf("send message: %w", err)
 	}
 
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // ForwardMessages forwards one or more messages from a source chat to a destination
@@ -481,7 +481,7 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 	if err != nil {
 		return nil, fmt.Errorf("edit message: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 // GetMessages retrieves one or more messages by their IDs from a specific chat.
@@ -758,10 +758,10 @@ func (c *Client) sendMediaInternal(ctx context.Context, peer tg.InputPeerClass, 
 	if err != nil {
 		return nil, fmt.Errorf("send media: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c, peer)
 }
 
-func extractSingleMessage(result tg.UpdatesClass, binder types.MessageBinder) (*types.Message, error) {
+func extractSingleMessage(result tg.UpdatesClass, binder *Client, peer tg.InputPeerClass) (*types.Message, error) {
 	switch v := result.(type) {
 	case *tg.Updates:
 		pm := types.NewPeerMapFromClasses(v.Users, v.Chats)
@@ -828,7 +828,36 @@ func extractSingleMessage(result tg.UpdatesClass, binder types.MessageBinder) (*
 		}
 		return nil, ErrNoMessageShort
 	case *tg.UpdateShortSentMessage:
-		return &types.Message{ID: v.ID}, nil
+		var destination tg.PeerClass
+		switch p := peer.(type) {
+		case *tg.InputPeerUser:
+			destination = &tg.PeerUser{UserID: p.UserID}
+		case *tg.InputPeerUserFromMessage:
+			destination = &tg.PeerUser{UserID: p.UserID}
+		case *tg.InputPeerChat:
+			destination = &tg.PeerChat{ChatID: p.ChatID}
+		case *tg.InputPeerChannel:
+			destination = &tg.PeerChannel{ChannelID: p.ChannelID}
+		case *tg.InputPeerChannelFromMessage:
+			destination = &tg.PeerChannel{ChannelID: p.ChannelID}
+		case *tg.InputPeerSelf:
+			if me := binder.Me(); me != nil {
+				destination = &tg.PeerUser{UserID: me.ID}
+			}
+		default:
+			return nil, fmt.Errorf("short sent message has no destination peer: %T", peer)
+		}
+		message := types.ParseMessage(&tg.Message{
+			ID:        v.ID,
+			PeerID:    destination,
+			Date:      v.Date,
+			Out:       v.Out,
+			Media:     v.Media,
+			Entities:  v.Entities,
+			TTLPeriod: v.TTLPeriod,
+		}, nil)
+		message.SetBinder(binder)
+		return message, nil
 	default:
 		return nil, fmt.Errorf("unexpected updates type %T", result)
 	}

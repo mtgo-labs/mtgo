@@ -45,7 +45,7 @@ func (c *PaymentMethods) ResolveGiftOffer(ctx context.Context, messageID int32, 
 	if err != nil {
 		return nil, fmt.Errorf("payments resolve star gift offer: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, nil)
 }
 
 func (c *PaymentMethods) GetStarGiftUpgradeOptions(ctx context.Context, giftID int64) (*tg.PaymentsStarGiftUpgradeAttributes, error) {
@@ -173,7 +173,7 @@ func (c *PaymentMethods) TransferGift(ctx context.Context, gift tg.InputSavedSta
 	if updates == nil {
 		return nil, nil
 	}
-	return extractSingleMessage(updates, c)
+	return extractSingleMessage(updates, c.Client, peer)
 }
 
 func (c *PaymentMethods) UpgradeGift(ctx context.Context, gift tg.InputSavedStarGiftClass, keepOriginalDetails bool) (*types.Message, error) {
@@ -196,7 +196,7 @@ func (c *PaymentMethods) UpgradeGift(ctx context.Context, gift tg.InputSavedStar
 	if updates == nil {
 		return nil, nil
 	}
-	return extractSingleMessage(updates, c)
+	return extractSingleMessage(updates, c.Client, nil)
 }
 
 func (c *PaymentMethods) PrepayGiftUpgrade(ctx context.Context, peerID int64, hash string) (*types.Message, error) {
@@ -309,7 +309,7 @@ func (c *PaymentMethods) SendGiftOffer(ctx context.Context, peerID int64, slug s
 	if err != nil {
 		return nil, fmt.Errorf("payments send star gift offer: %w", err)
 	}
-	return extractSingleMessage(result, c)
+	return extractSingleMessage(result, c.Client, peer)
 }
 
 func (c *PaymentMethods) GetGiftWithdrawalURL(ctx context.Context, gift tg.InputSavedStarGiftClass, password string) (string, error) {
@@ -367,7 +367,7 @@ func (c *Client) payForUpdates(ctx context.Context, formID int64, invoice tg.Inp
 	if !ok {
 		return nil, nil
 	}
-	return extractSingleMessage(paymentResult.Updates, c)
+	return extractSingleMessage(paymentResult.Updates, c, nil)
 }
 
 func (c *Client) payOrFreeFallback(ctx context.Context, invoice tg.InputInvoiceClass, freeFn func() (tg.UpdatesClass, error)) (tg.UpdatesClass, error) {
