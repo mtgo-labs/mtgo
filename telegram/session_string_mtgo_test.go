@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"strings"
 	"testing"
-
-	tgconv "github.com/mtgo-labs/session-converter"
 )
 
 func mtgoTestKey(b byte) []byte {
@@ -16,8 +14,8 @@ func mtgoTestKey(b byte) []byte {
 	return key
 }
 
-func mtgoTestSession() *tgconv.Session {
-	return &tgconv.Session{
+func mtgoTestSession() *sessionStringData {
+	return &sessionStringData{
 		DCID:        4,
 		AuthKey:     mtgoTestKey(0x33),
 		AppID:       22333936,
@@ -32,7 +30,7 @@ func mtgoTestSession() *tgconv.Session {
 // DC, auth key, user ID, API hash, and phone number into storage and config.
 func TestImportMTGOSessionString(t *testing.T) {
 	s := mtgoTestSession()
-	str, err := tgconv.EncodeSession(s)
+	str, err := encodeMTGOSession(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +72,7 @@ func TestImportMTGOSessionString(t *testing.T) {
 // values supplied by the caller are not overwritten by the session string.
 func TestImportMTGOSessionStringKeepsExplicitCredentials(t *testing.T) {
 	s := mtgoTestSession()
-	str, err := tgconv.EncodeSession(s)
+	str, err := encodeMTGOSession(s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +135,7 @@ func TestExportSessionString(t *testing.T) {
 	if !strings.HasPrefix(str, "MTGO1.") {
 		t.Fatalf("not an MTGO1 string: %q", str)
 	}
-	decoded, err := tgconv.DecodeSession(str)
+	decoded, err := decodeMTGOSession(str)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,11 +222,11 @@ func TestExportSessionStringFallsBackToPyrogram(t *testing.T) {
 	if str == "" || strings.HasPrefix(str, "MTGO") {
 		t.Fatalf("expected Pyrogram fallback, got %q", str)
 	}
-	decoded, format, err := tgconv.Decode(str)
+	decoded, format, err := decodeSessionString(str)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if format != tgconv.FormatPyrogram || decoded.DCID != s.DCID {
+	if format != formatPyrogram || decoded.DCID != s.DCID {
 		t.Fatalf("decoded=%+v format=%s", decoded, format)
 	}
 }
@@ -261,11 +259,11 @@ func TestMemoryStorageExportSessionStringStillPyrogram(t *testing.T) {
 	if strings.HasPrefix(str, "MTGO") {
 		t.Fatalf("Pyrogram export must stay Pyrogram, got %q", str)
 	}
-	decoded, format, err := tgconv.Decode(str)
+	decoded, format, err := decodeSessionString(str)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if format != tgconv.FormatPyrogram || decoded.UserID != s.UserID || decoded.DCID != s.DCID {
+	if format != formatPyrogram || decoded.UserID != s.UserID || decoded.DCID != s.DCID {
 		t.Fatalf("decoded=%+v format=%s", decoded, format)
 	}
 }

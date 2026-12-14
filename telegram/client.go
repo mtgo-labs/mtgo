@@ -5,7 +5,7 @@
 //
 // Basic usage:
 //
-//	client, err := telegram.NewClient(apiID, apiHash)
+//	client, err := telegram.NewClient(apiID, apiHash, nil)
 //	if err := client.Connect(30 * time.Second); err != nil {
 //	    log.Fatal(err)
 //	}
@@ -27,12 +27,9 @@ import (
 	"github.com/mtgo-labs/mtgo/internal/crypto"
 	"github.com/mtgo-labs/mtgo/internal/peerid"
 	"github.com/mtgo-labs/mtgo/internal/session"
+	"github.com/mtgo-labs/mtgo/internal/storage"
 	"github.com/mtgo-labs/mtgo/internal/transport"
 	"github.com/mtgo-labs/mtgo/mtproxy"
-
-	"github.com/mtgo-labs/mtgo/internal/storage"
-
-	tgconv "github.com/mtgo-labs/session-converter"
 
 	"github.com/mtgo-labs/mtgo/telegram/peers"
 	"github.com/mtgo-labs/mtgo/telegram/types"
@@ -1682,7 +1679,7 @@ func (c *Client) importSessionString(st storage.Storage) error {
 	if c.sessionStringInvalidated.Load() {
 		return nil
 	}
-	src, _, err := tgconv.Decode(c.config().SessionString)
+	src, _, err := decodeSessionString(c.config().SessionString)
 	if err != nil {
 		return fmt.Errorf("telegram: decode session string: %w", err)
 	}
@@ -4138,7 +4135,7 @@ func (c *Client) ExportSessionString() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("telegram: export session test_mode: %w", err)
 	}
-	s := &tgconv.Session{
+	s := &sessionStringData{
 		DCID:        dcID,
 		AuthKey:     authKey,
 		AppID:       apiID,
@@ -4148,14 +4145,14 @@ func (c *Client) ExportSessionString() (string, error) {
 		APIHash:     apiHash,
 		PhoneNumber: c.config().PhoneNumber,
 	}
-	if encoded, encodeErr := tgconv.EncodeSession(s); encodeErr == nil {
+	if encoded, encodeErr := encodeMTGOSession(s); encodeErr == nil {
 		return encoded, nil
 	}
 	if c.config().hasOverrideDC() {
 		if apiID == 0 {
 			return "", fmt.Errorf("telegram: cannot export session: api_id not stored")
 		}
-		return tgconv.EncodePyrogram(s)
+		return encodePyrogramSession(s)
 	}
 	return st.ExportSessionString()
 }

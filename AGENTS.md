@@ -79,7 +79,7 @@ If a TL type is missing or wrong, fix the schema/compiler (`compiler/`, `cmd/`) 
 
 **Peer-ID rule:** all raw↔marked ID conversions MUST go through `internal/peerid`. Re-deriving the arithmetic at call sites has historically produced five divergent copies.
 
-**Sibling repos are separate modules.** `mtgo-labs/session-converter` and `mtgo-labs/storage` live as sibling checkouts but there is no `go.work` — this module pins them by version in `go.mod`. Editing a sibling does not affect builds here until it's tagged and bumped. Session string conversion (Telethon, Pyrogram, GramJS, etc.) is provided by the external session-converter package.
+**Sibling repos are separate modules.** `mtgo-labs/storage` lives as a sibling checkout but there is no `go.work` — this module pins it by version in `go.mod`. Editing a sibling does not affect builds here until it's tagged and bumped. Session string conversion (Telethon, Pyrogram, GramJS, mtcute, MTKruto, gogram, gotgproto, MTGO1) is not a module: it is unexported code in the `telegram` package (`telegram/config.go`, "Session strings" section, tests in `config_session_string_test.go`), reached through `Config.SessionString` and `Client.ExportSessionString`.
 
 ## Conventions
 

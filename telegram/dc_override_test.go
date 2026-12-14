@@ -16,7 +16,6 @@ import (
 
 	"github.com/mtgo-labs/mtgo/internal/session"
 	"github.com/mtgo-labs/mtgo/tg"
-	tgconv "github.com/mtgo-labs/session-converter"
 )
 
 type dcSpyStorage struct {
@@ -297,7 +296,7 @@ func TestOverrideDCInitStorageUsesAuthoritativeDC(t *testing.T) {
 
 func TestOverrideDCImportSessionStringIgnoresEmbeddedDC(t *testing.T) {
 	s := mtgoTestSession() // DCID == 4
-	str, err := tgconv.EncodeSession(s)
+	str, err := encodeMTGOSession(s)
 	if err != nil {
 		t.Fatalf("EncodeSession: %v", err)
 	}
@@ -483,7 +482,7 @@ func TestOverrideDCExportSessionStringUsesOverrideDC(t *testing.T) {
 		if got := spy.dcReads.Load(); got != 0 {
 			t.Fatalf("storage.DCID() reads = %d, want 0", got)
 		}
-		decoded, _, err := tgconv.Decode(exported)
+		decoded, _, err := decodeSessionString(exported)
 		if err != nil {
 			t.Fatalf("Decode: %v", err)
 		}
@@ -518,7 +517,7 @@ func TestOverrideDCExportSessionStringUsesOverrideDC(t *testing.T) {
 		if got := spy.dcReads.Load(); got != 0 {
 			t.Fatalf("storage.DCID() reads = %d, want 0", got)
 		}
-		decoded, _, err := tgconv.Decode(exported)
+		decoded, _, err := decodeSessionString(exported)
 		if err != nil {
 			t.Fatalf("Decode: %v", err)
 		}
