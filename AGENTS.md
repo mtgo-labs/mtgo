@@ -2,24 +2,6 @@
 
 ## Agent Tools — Use First
 
-This repository uses CodeGraph locally. Run `codegraph init -i` after cloning the project. Do not commit `.codegraph/` (it's in `.gitignore`).
-
-**Always prefer CodeGraph MCP over grep/Read for code exploration.** It is the pre-built semantic index — re-deriving its answers with grep + Read wastes tokens and time.
-
-**CodeGraph tool selection:**
-
-| Tool | Use for |
-|------|---------|
-| `codegraph_context` | First call for any task/feature/bug — composes search + node + callers + callees in one shot |
-| `codegraph_trace` | "How does X reach Y?" — full call path with inline source at each hop |
-| `codegraph_explore` | Survey several related symbols' source in one budget-capped call |
-| `codegraph_search` | Find a symbol by name |
-| `codegraph_callers` / `codegraph_callees` | Walk call flow one hop |
-| `codegraph_impact` | Check what's affected before editing |
-| `codegraph_node` | Single symbol source/signature |
-
-Source returned by CodeGraph is verbatim live file content — treat it as already Read. Only use Read/Grep to confirm a detail CodeGraph didn't cover.
-
 **AgentMemory MCP** is available for persisting decisions, patterns, and session context across conversations.
 
 - **At session start:** `memory_recall` to check for prior decisions, conventions, or long-running task context before re-deriving them.
