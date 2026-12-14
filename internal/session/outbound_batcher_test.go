@@ -100,6 +100,10 @@ func TestSessionSendLowPriorityUsesBatcher(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("low-priority RPC was not sent")
 	}
+	// The transport publishes the frame before the writer updates its counters.
+	if err := s.outboundBatcher.Close(); err != nil {
+		t.Fatalf("close batcher: %v", err)
+	}
 	if snap := s.BatcherSnapshot(); snap.MessagesPacked != 1 || snap.ContainersSent != 1 {
 		t.Fatalf("low-priority RPC did not go through the batcher: %+v", snap)
 	}

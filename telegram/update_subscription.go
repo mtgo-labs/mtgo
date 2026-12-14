@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/mtgo-labs/mtgo/internal/session"
 	"github.com/mtgo-labs/mtgo/tgerr"
 )
 
@@ -40,8 +41,13 @@ func (c *Client) markUpdateReceived() {
 //     (https://core.telegram.org/api/updates lists server-side session loss
 //     as a mandatory gap-recovery trigger).
 //
+// Only a ready, current main session can restore its subscription.
 // Single-flight: concurrent triggers coalesce into one resubscribe.
-func (c *Client) resubscribeUpdates(reason string) {
+func (c *Client) resubscribeUpdates(sess *session.Session, reason string) {
+	current, pending := c.mainSessionReadiness()
+	if current != sess || pending != nil || !c.ownsMainSession(sess) {
+		return
+	}
 	if !c.resubscribing.CompareAndSwap(false, true) {
 		c.Log.Debugf("update resubscribe already in flight (trigger: %s)", reason)
 		return
@@ -60,7 +66,11 @@ func (c *Client) resubscribeUpdates(reason string) {
 
 	c.Log.Debugf("update resubscribe (%s): re-identifying session and fetching update state", reason)
 	rpc := c.Raw()
-	if _, err := rpc.UpdatesGetState(context.Background()); err != nil {
+	_, err := rpc.UpdatesGetState(context.Background())
+	if !c.ownsMainSession(sess) {
+		return
+	}
+	if err != nil {
 		if rpcErr, ok := tgerr.As(err); ok && rpcErr.Code == 401 {
 			c.Log.Debug("update resubscribe skipped: not authorized (", rpcErr.Type, ")")
 		} else {
@@ -134,7 +144,8 @@ func (c *Client) updateSilenceLoop(ctx context.Context, timeout time.Duration, d
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if !c.state.IsConnected() {
+			sess, pending := c.mainSessionReadiness()
+			if pending != nil || !c.ownsMainSession(sess) {
 				continue
 			}
 			last := c.lastUpdateAt.Load()
@@ -145,7 +156,7 @@ func (c *Client) updateSilenceLoop(ctx context.Context, timeout time.Duration, d
 			// resubscribe, not a storm.
 			c.markUpdateReceived()
 			c.Log.Warnf("no updates for %v — re-establishing update subscription", timeout)
-			c.resubscribeUpdates("update-silence")
+			c.resubscribeUpdates(sess, "update-silence")
 		}
 	}
 }

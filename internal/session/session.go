@@ -1881,10 +1881,13 @@ func (s *Session) storeFutureSalts(fs *tg.FutureSalts) {
 	s.saltMgr.StoreFromFutureSalts(saltEntriesFromFuture(fs.Salts))
 }
 
-// sendServiceMessage packs and writes a service message. ctx is only
-// consulted for the PFS recovery marker (see writeEncryptedDirect); a nil ctx
-// is an ordinary service write and honors the recovery pause.
+// sendServiceMessage packs and writes a service message unless ctx is canceled.
+// A nil ctx is allowed; the PFS recovery marker bypasses the recovery pause
+// (see writeEncryptedDirect).
 func (s *Session) sendServiceMessage(ctx context.Context, body tg.TLObject) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	select {
 	case <-s.done:
 		return ErrSessionClosed
@@ -1898,6 +1901,9 @@ func (s *Session) sendServiceMessage(ctx context.Context, body tg.TLObject) erro
 		return fmt.Errorf("session: pack service message: %w", err)
 	}
 	if err := s.writeEncryptedDirect(ctx, encrypted, 10*time.Second); err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if s.log != nil {
 			s.log.Warnf("session: service message write failed (%T): %v", body, err)
 		}
@@ -2418,6 +2424,9 @@ func (s *Session) ackLoop(ctx context.Context) error {
 	defer ticker.Stop()
 
 	flush := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if len(buf) == 0 {
 			return nil
 		}
@@ -2438,7 +2447,6 @@ func (s *Session) ackLoop(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			_ = flush()
 			return ctx.Err()
 		case msgID := <-s.ackCh:
 			if _, ok := seen[msgID]; ok {

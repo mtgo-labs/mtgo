@@ -1691,20 +1691,14 @@ func TestSessionAckLoopFlushesAcks(t *testing.T) {
 	s.done = make(chan struct{})
 	s.ackCh = make(chan int64, 1024)
 
-	// Use a cancellable context so we can trigger the final flush.
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	go func() { _ = s.ackLoop(ctx) }()
 
 	s.addAck(1)
 	s.addAck(2)
 	s.addAck(1)
 	s.addAck(2)
-
-	// Give ackLoop time to consume acks from the channel.
-	time.Sleep(50 * time.Millisecond)
-
-	// Cancel the context to trigger ackLoop's best-effort final flush.
-	cancel()
 
 	select {
 	case data := <-mt.sendCh:
@@ -1720,9 +1714,8 @@ func TestSessionAckLoopFlushesAcks(t *testing.T) {
 			t.Fatalf("ack ids = %v, want [1 2]", ack.MsgIds)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("ackLoop did not flush on context cancellation")
+		t.Fatal("ackLoop did not flush buffered acknowledgements")
 	}
-	close(s.done)
 }
 
 func TestSessionStartIgnoresInvalidIncomingFrame(t *testing.T) {
