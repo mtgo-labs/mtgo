@@ -176,16 +176,14 @@ for {
 ```go
 sessionStr, err := client.ExportSessionString()
 
-import "github.com/mtgo-labs/mtgo/session"
-str, err := session.String("AQFvs2s...")
 client, _ := telegram.NewClient(apiID, apiHash, &telegram.Config{
-    SessionString: str,
+    SessionString: sessionStr,
     InMemory:      true,
     SavePeers:     true,
 })
 ```
 
-Auto-detects format (Telethon, Pyrogram, GramJS, mtcute, mtgo).
+Auto-detects format (Telethon, Pyrogram, GramJS, mtcute, MTKruto, gogram, gotgproto, MTGO1).
 
 ## Advanced RPC
 
