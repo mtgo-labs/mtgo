@@ -1519,7 +1519,7 @@ func streamFileRPCWithMigration(ctx context.Context, rpc *tg.RPCClient, location
 				})
 			}
 
-			if fileSize > 0 && offset >= fileSize {
+			if len(file.Bytes) < int(chunkSize) || fileSize > 0 && offset >= fileSize {
 				return
 			}
 			if chunks >= limit {

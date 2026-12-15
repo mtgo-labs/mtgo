@@ -1881,10 +1881,13 @@ func (s *Session) storeFutureSalts(fs *tg.FutureSalts) {
 	s.saltMgr.StoreFromFutureSalts(saltEntriesFromFuture(fs.Salts))
 }
 
-// sendServiceMessage packs and writes a service message. ctx is only
-// consulted for the PFS recovery marker (see writeEncryptedDirect); a nil ctx
-// is an ordinary service write and honors the recovery pause.
+// sendServiceMessage packs and writes a service message unless ctx is canceled.
+// A nil ctx is allowed; the PFS recovery marker bypasses the recovery pause
+// (see writeEncryptedDirect).
 func (s *Session) sendServiceMessage(ctx context.Context, body tg.TLObject) error {
+	if ctx != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
 	select {
 	case <-s.done:
 		return ErrSessionClosed
@@ -1898,6 +1901,9 @@ func (s *Session) sendServiceMessage(ctx context.Context, body tg.TLObject) erro
 		return fmt.Errorf("session: pack service message: %w", err)
 	}
 	if err := s.writeEncryptedDirect(ctx, encrypted, 10*time.Second); err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		if s.log != nil {
 			s.log.Warnf("session: service message write failed (%T): %v", body, err)
 		}
@@ -2174,23 +2180,14 @@ func (s *Session) pingLoop(ctx context.Context) error {
 		return ctx.Err()
 	}
 
-	if jitter := time.Duration(uint64(s.sessionID) % uint64(s.pingInterval)); jitter > 0 {
-		timer := time.NewTimer(jitter)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			return ctx.Err()
-		case <-timer.C:
-		}
+	firstPingDelay := time.Duration(uint64(s.SessionID()) % uint64(s.pingInterval))
+	if firstPingDelay == 0 {
+		firstPingDelay = s.pingInterval
 	}
 
-	ticker := time.NewTicker(s.pingInterval)
-	defer ticker.Stop()
+	// Stagger the first ping within one interval, not one interval plus jitter.
+	pingTimer := time.NewTimer(firstPingDelay)
+	defer pingTimer.Stop()
 	pongTimer := time.NewTimer(time.Hour)
 	if !pongTimer.Stop() {
 		<-pongTimer.C
@@ -2201,8 +2198,9 @@ func (s *Session) pingLoop(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ticker.C:
+		case <-pingTimer.C:
 		}
+		pingTimer.Reset(s.pingInterval)
 
 		pingID := time.Now().UnixNano()
 		pongCh := make(chan struct{})
@@ -2418,6 +2416,9 @@ func (s *Session) ackLoop(ctx context.Context) error {
 	defer ticker.Stop()
 
 	flush := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if len(buf) == 0 {
 			return nil
 		}
@@ -2438,7 +2439,6 @@ func (s *Session) ackLoop(ctx context.Context) error {
 	for {
 		select {
 		case <-ctx.Done():
-			_ = flush()
 			return ctx.Err()
 		case msgID := <-s.ackCh:
 			if _, ok := seen[msgID]; ok {

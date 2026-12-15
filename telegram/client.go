@@ -974,9 +974,13 @@ func configureSessionDispatch(sess *session.Session, c *Client) {
 	// updatesrecovery plugin's getDifference runs against a session the
 	// server will push updates to again.
 	sess.SetOnNewSession(func(firstMsgID, uniqueID, serverSalt int64) {
+		current, pending := c.mainSessionReadiness()
+		if current != sess || pending != nil || !c.ownsMainSession(sess) {
+			return
+		}
 		c.Log.Warnf("session: new_session_created (first_msg_id=%d, unique_id=%d, server_salt=%d) — re-establishing update subscription (identify + state + gap recovery)",
 			firstMsgID, uniqueID, serverSalt)
-		go c.resubscribeUpdates("new_session_created")
+		go c.resubscribeUpdates(sess, "new_session_created")
 	})
 }
 

@@ -1070,7 +1070,7 @@ func (rm *reconnectManager) loop(ctx context.Context, immediate bool, done chan 
 			// update subscription on the new session (identification + state +
 			// reconnect hooks) and fires the hooks itself.
 			if rm.client.authLossError() == nil && rm.client.ownsMainSession(postSession) {
-				rm.client.resubscribeUpdates("reconnect")
+				rm.client.resubscribeUpdates(postSession, "reconnect")
 			}
 		}
 	}()
