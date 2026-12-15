@@ -265,8 +265,9 @@ func (c *AdvancedMethods) InvokeJSON(ctx context.Context, functionName string, p
 }
 
 // isSessionDeadErr reports whether err indicates the underlying session is no
-// longer usable (closed, draining, or disconnected). These are the errors that
-// trigger reconnect-retry when RetryRPCOnReconnect is enabled.
+// longer usable (closed, draining, disconnected, or a failed reconnect). These
+// are the errors that trigger reconnect-retry when RetryRPCOnReconnect is
+// enabled.
 func isSessionDeadErr(err error) bool {
 	if _, ok := errors.AsType[*session.DeliveryError](err); ok {
 		return true
@@ -274,7 +275,8 @@ func isSessionDeadErr(err error) bool {
 	return errors.Is(err, session.ErrSessionClosed) ||
 		errors.Is(err, session.ErrDraining) ||
 		errors.Is(err, session.ErrNotConnected) ||
-		errors.Is(err, ErrNotConnected)
+		errors.Is(err, ErrNotConnected) ||
+		errors.Is(err, ErrReconnectFailed)
 }
 
 // waitForConnect blocks until the client reports a connected state, the context

@@ -1051,6 +1051,16 @@ func (c *Client) ensureConnectedContext(ctx context.Context) error {
 	if stateErr == nil {
 		return c.waitMainReadiness(ctx)
 	}
+	// While the background reconnect manager owns recovery, wait for it instead
+	// of failing fast. Calls issued during the reconnect window observe
+	// Reconnecting, redial Connecting, or post-failure Disconnected states here
+	// and would otherwise surface ErrReconnectFailed/ErrNotConnected even though
+	// a connection is moments away (prepareRPC only covers the Invoke path).
+	// Without a running manager (pre-Connect, ReconnectEnabled=false, terminal
+	// reconnect failure) keep the fail-fast behavior.
+	if c.config().ReconnectEnabled && c.reconnectMgr != nil && c.reconnectMgr.IsRunning() && !c.state.IsClosed() {
+		return c.waitForConnect(ctx)
+	}
 	if !c.config().AutoConnect {
 		return stateErr
 	}
