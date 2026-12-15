@@ -11,6 +11,12 @@ import (
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
+type uploadPoolCreation struct {
+	done   chan struct{}
+	cancel context.CancelFunc
+	err    error
+}
+
 // uploadSessionPool manages N independent MTProto sessions on the home DC for
 // parallel file transfers (uploads and same-DC downloads). Each session shares
 // the main session's permanent auth key (no DH exchange) but has its own TCP
@@ -19,10 +25,13 @@ import (
 // "we do not set temp auth keys for media connections, as they are ephemeral
 // and dc-bound."
 type uploadSessionPool struct {
-	mu      sync.RWMutex
-	entries []*dcSessionEntry
-	client  *Client
-	size    int
+	creating  *uploadPoolCreation
+	replacing map[int]*uploadPoolCreation
+	closed    bool
+	mu        sync.RWMutex
+	entries   []*dcSessionEntry
+	client    *Client
+	size      int
 }
 
 func newUploadSessionPool(client *Client, size int) *uploadSessionPool {
@@ -35,27 +44,35 @@ func newUploadSessionPool(client *Client, size int) *uploadSessionPool {
 // ensureCreated lazily creates the pool sessions. It is safe to call
 // concurrently; the first caller creates the pool, subsequent callers reuse it.
 func (p *uploadSessionPool) ensureCreated(ctx context.Context) error {
-	p.mu.RLock()
-	if len(p.entries) >= p.size {
-		p.mu.RUnlock()
-		return nil
-	}
-	p.mu.RUnlock()
-
 	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return ErrNotConnected
+	}
 	if len(p.entries) >= p.size {
 		p.mu.Unlock()
 		return nil
 	}
+	if creation := p.creating; creation != nil {
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-creation.done:
+			return creation.err
+		}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	creation := &uploadPoolCreation{done: make(chan struct{}), cancel: cancel}
+	p.creating = creation
 	needed := p.size - len(p.entries)
 	p.mu.Unlock()
+	defer cancel()
 
-	// Create sessions in parallel. Use a channel to collect entries without
-	// holding p.mu during creation (avoids lock-ordering deadlock).
+	// Network setup must not hold the pool mutex: shutdown needs to cancel it.
 	errCh := make(chan error, needed)
 	entryCh := make(chan *dcSessionEntry, needed)
 	var wg sync.WaitGroup
-
 	for range needed {
 		wg.Add(1)
 		go func() {
@@ -66,33 +83,40 @@ func (p *uploadSessionPool) ensureCreated(ctx context.Context) error {
 				return
 			}
 			entryCh <- entry
-			errCh <- nil
 		}()
 	}
 	wg.Wait()
 	close(errCh)
 	close(entryCh)
 
-	var firstErr error
+	firstErr := ctx.Err()
 	for err := range errCh {
-		if err != nil && firstErr == nil {
+		if firstErr == nil {
 			firstErr = err
 		}
 	}
+	p.mu.Lock()
+	if p.closed && firstErr == nil {
+		firstErr = ErrNotConnected
+	}
+	if firstErr == nil {
+		for entry := range entryCh {
+			p.entries = append(p.entries, entry)
+		}
+	}
+	p.mu.Unlock()
 	if firstErr != nil {
-		// Close any successfully created entries on failure.
 		for entry := range entryCh {
 			entry.close()
 		}
-		return fmt.Errorf("upload pool: %w", firstErr)
+		firstErr = fmt.Errorf("upload pool: %w", firstErr)
 	}
-
 	p.mu.Lock()
-	for entry := range entryCh {
-		p.entries = append(p.entries, entry)
-	}
+	creation.err = firstErr
+	p.creating = nil
+	close(creation.done)
 	p.mu.Unlock()
-	return nil
+	return firstErr
 }
 
 // rpcClients returns one RPC client per pool entry.
@@ -112,11 +136,19 @@ func (p *uploadSessionPool) rpcClients() []*tg.RPCClient {
 // close terminates all pool sessions.
 func (p *uploadSessionPool) close() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, e := range p.entries {
-		e.close()
+	p.closed = true
+	if p.creating != nil {
+		p.creating.cancel()
 	}
+	for _, creation := range p.replacing {
+		creation.cancel()
+	}
+	entries := p.entries
 	p.entries = nil
+	p.mu.Unlock()
+	for _, entry := range entries {
+		entry.close()
+	}
 }
 
 // entry returns the pool entry at idx, or nil if out of range.
@@ -134,11 +166,10 @@ func (e *dcSessionEntry) isAlive() bool {
 	return e != nil && !e.retired.Load() && e.sess != nil && e.sess.IsConnected()
 }
 
-// tryReplace replaces a dead entry at idx with a fresh shared-key session.
-// Non-blocking: if creation fails, the old (dead) entry remains.
+// tryReplace coalesces concurrent replacements of the same dead entry.
 func (p *uploadSessionPool) tryReplace(ctx context.Context, idx int) {
 	p.mu.Lock()
-	if idx >= len(p.entries) {
+	if p.closed || idx < 0 || idx >= len(p.entries) {
 		p.mu.Unlock()
 		return
 	}
@@ -147,23 +178,35 @@ func (p *uploadSessionPool) tryReplace(ctx context.Context, idx int) {
 		p.mu.Unlock()
 		return
 	}
-	p.mu.Unlock()
-
-	// Create replacement outside lock to avoid blocking other readers.
-	newEntry, err := p.client.createUploadSession(ctx)
-	if err != nil {
+	if creation := p.replacing[idx]; creation != nil {
+		p.mu.Unlock()
+		select {
+		case <-ctx.Done():
+		case <-creation.done:
+		}
 		return
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	creation := &uploadPoolCreation{done: make(chan struct{}), cancel: cancel}
+	if p.replacing == nil {
+		p.replacing = make(map[int]*uploadPoolCreation)
+	}
+	p.replacing[idx] = creation
+	p.mu.Unlock()
+
+	newEntry, err := p.client.createUploadSession(ctx)
 	p.mu.Lock()
-	if idx < len(p.entries) && !p.entries[idx].isAlive() {
-		old := p.entries[idx]
+	installed := err == nil && ctx.Err() == nil && !p.closed && idx < len(p.entries) && p.entries[idx] == current
+	if installed {
 		p.entries[idx] = newEntry
-		p.mu.Unlock()
-		if old != nil {
-			old.close()
-		}
+	}
+	delete(p.replacing, idx)
+	close(creation.done)
+	p.mu.Unlock()
+	if installed {
+		current.close()
 	} else {
-		p.mu.Unlock()
 		newEntry.close()
 	}
 }
@@ -177,7 +220,9 @@ type uploadPoolInvoker struct {
 }
 
 func (u *uploadPoolInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, decode func(*tg.Reader) (tg.TLObject, error)) (tg.TLObject, error) {
-	size := u.pool.size
+	u.pool.mu.RLock()
+	size := min(u.pool.size, len(u.pool.entries))
+	u.pool.mu.RUnlock()
 	for range size {
 		idx := int(u.next.Add(1)-1) % size
 		entry := u.pool.entry(idx)
@@ -192,15 +237,18 @@ func (u *uploadPoolInvoker) RPCInvoke(ctx context.Context, input tg.TLObject, de
 		if err == nil {
 			return result, nil
 		}
-		if isTransferSessionDeadErr(err) {
-			entry.retire()
+		if !isTransferSessionDeadErr(err) {
+			return nil, err
 		}
+		entry.retire()
 	}
 	return u.client.Raw().Invoke(ctx, input, decode)
 }
 
 func (u *uploadPoolInvoker) RPCInvokeRaw(ctx context.Context, input tg.TLObject) ([]byte, error) {
-	size := u.pool.size
+	u.pool.mu.RLock()
+	size := min(u.pool.size, len(u.pool.entries))
+	u.pool.mu.RUnlock()
 	for range size {
 		idx := int(u.next.Add(1)-1) % size
 		entry := u.pool.entry(idx)
@@ -215,9 +263,10 @@ func (u *uploadPoolInvoker) RPCInvokeRaw(ctx context.Context, input tg.TLObject)
 		if err == nil {
 			return data, nil
 		}
-		if isTransferSessionDeadErr(err) {
-			entry.retire()
+		if !isTransferSessionDeadErr(err) {
+			return nil, err
 		}
+		entry.retire()
 	}
 	return u.client.Raw().InvokeWithRawResult(ctx, input)
 }
@@ -240,9 +289,11 @@ func (c *Client) ensureHomeTransferPool(ctx context.Context, size int) (*uploadS
 	if c.downloadPool == nil {
 		c.downloadPool = newUploadSessionPool(c, size)
 	}
+	c.downloadPool.mu.Lock()
 	if c.downloadPool.size < size {
 		c.downloadPool.size = size
 	}
+	c.downloadPool.mu.Unlock()
 	if err := c.downloadPool.ensureCreated(ctx); err != nil {
 		return nil, err
 	}
@@ -298,6 +349,11 @@ func (c *Client) createUploadSession(ctx context.Context) (*dcSessionEntry, erro
 		return nil, fmt.Errorf("upload pool: %w", err)
 	}
 	dc := baseDC.TransferDataCenter()
+	if c.floodGate != nil {
+		if err := c.floodGate.wait(ctx); err != nil {
+			return nil, err
+		}
+	}
 
 	// Dial the home DC's media-only endpoint when available: bulk transfers
 	// on the main API endpoint get throttled and culled by the frontends
