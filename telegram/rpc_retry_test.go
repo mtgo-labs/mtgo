@@ -21,6 +21,7 @@ func TestIsSessionDeadErr(t *testing.T) {
 		{"session draining", session.ErrDraining, true},
 		{"session not connected", session.ErrNotConnected, true},
 		{"client not connected", ErrNotConnected, true},
+		{"client reconnect failed", ErrReconnectFailed, true},
 		{"wrapped session closed", errors.New("wrap: " + session.ErrSessionClosed.Error()), false},
 		{"wrapped via fmt", wrapErr("test", session.ErrSessionClosed), true},
 		{"nil", nil, false},
@@ -67,6 +68,51 @@ func TestWaitForConnectClientClosed(t *testing.T) {
 
 	if err := c.waitForConnect(ctx); !errors.Is(err, ErrClientClosed) {
 		t.Fatalf("waitForConnect: expected ErrClientClosed, got %v", err)
+	}
+}
+
+func TestEnsureConnectedWaitsForRunningReconnectManager(t *testing.T) {
+	c, _ := NewClient(1, "hash", &Config{InMemory: true, ReconnectEnabled: true})
+	c.state.SetConnecting(2)
+	c.state.SetConnected()
+	c.state.SetReconnecting(errors.New("session died"))
+	// Simulate the reconnect manager being mid-recovery without running real
+	// dials, mirroring the state a caller observes during the reconnect window.
+	c.reconnectMgr.running.Store(true)
+
+	connected := make(chan struct{})
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		c.state.SetConnecting(2)
+		c.state.SetConnected()
+		c.signalReconnect()
+		c.reconnectMgr.running.Store(false)
+		close(connected)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := c.ensureConnectedContext(ctx); err != nil {
+		t.Fatalf("ensureConnectedContext while reconnecting: %v", err)
+	}
+	<-connected
+}
+
+func TestEnsureConnectedFailsFastWithoutReconnectManager(t *testing.T) {
+	c, _ := NewClient(1, "hash", &Config{InMemory: true, ReconnectEnabled: true})
+	c.state.SetConnecting(2)
+	c.state.SetConnected()
+	c.state.SetReconnecting(errors.New("session died"))
+	// Manager not running (e.g. terminal reconnect failure): keep fail-fast.
+
+	ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := c.ensureConnectedContext(ctx); !errors.Is(err, ErrReconnectFailed) {
+		t.Fatalf("expected ErrReconnectFailed, got %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > 50*time.Millisecond {
+		t.Fatalf("ensureConnectedContext blocked %v, want fail-fast", elapsed)
 	}
 }
 
