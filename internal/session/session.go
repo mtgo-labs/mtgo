@@ -2180,23 +2180,14 @@ func (s *Session) pingLoop(ctx context.Context) error {
 		return ctx.Err()
 	}
 
-	if jitter := time.Duration(uint64(s.sessionID) % uint64(s.pingInterval)); jitter > 0 {
-		timer := time.NewTimer(jitter)
-		select {
-		case <-ctx.Done():
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
-			return ctx.Err()
-		case <-timer.C:
-		}
+	firstPingDelay := time.Duration(uint64(s.SessionID()) % uint64(s.pingInterval))
+	if firstPingDelay == 0 {
+		firstPingDelay = s.pingInterval
 	}
 
-	ticker := time.NewTicker(s.pingInterval)
-	defer ticker.Stop()
+	// Stagger the first ping within one interval, not one interval plus jitter.
+	pingTimer := time.NewTimer(firstPingDelay)
+	defer pingTimer.Stop()
 	pongTimer := time.NewTimer(time.Hour)
 	if !pongTimer.Stop() {
 		<-pongTimer.C
@@ -2207,8 +2198,9 @@ func (s *Session) pingLoop(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-ticker.C:
+		case <-pingTimer.C:
 		}
+		pingTimer.Reset(s.pingInterval)
 
 		pingID := time.Now().UnixNano()
 		pongCh := make(chan struct{})
