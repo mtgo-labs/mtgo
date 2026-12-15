@@ -25,7 +25,6 @@ go doc github.com/mtgo-labs/mtgo/telegram/params SendMessage
 - `telegram/params` — SendMessage, SendPhoto, Download, ProgressInfo, entities
 - `tg` — generated TL types and RPC methods (low-level)
 - `tgerr` — generated error types and error constants
-- `session` — session string import/export (Telethon, Pyrogram, GramJS, mtcute)
 
 **Ecosystem packages:**
 - `github.com/mtgo-labs/storage/sqlite` — SQLite storage

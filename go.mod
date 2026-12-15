@@ -32,7 +32,4 @@ require (
 	go.opentelemetry.io/otel/log v1.48.0 // indirect
 )
 
-require (
-	github.com/mtgo-labs/session-converter v0.6.0
-	golang.org/x/sys v0.51.0
-)
+require golang.org/x/sys v0.51.0

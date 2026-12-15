@@ -123,19 +123,22 @@ client.QRLogin(context.Background())
 
 ### Session Strings
 
-Import existing sessions from other frameworks:
+Import existing sessions from other frameworks directly via `Config.SessionString` (auto-detected across Telethon, Pyrogram, GramJS, mtcute, MTKruto, gogram, gotgproto, and native MTGO1):
 
 ```go
-import "github.com/mtgo-labs/mtgo/session"
-
-// From Telethon
+// From Telethon, Pyrogram, GramJS, mtcute, MTKruto, gogram, gotgproto, or MTGO1
 client, _ := telegram.NewClient(apiID, apiHash, &telegram.Config{
-    SessionString: session.MustTelethon("1BVusO..."),
+    InMemory:      true,
+    SessionString: "1BVusO...",
 })
+```
 
-// From Pyrogram
-client, _ := telegram.NewClient(apiID, apiHash, &telegram.Config{
-    SessionString: session.MustPyrogram("BAAJbwI..."),
+Native MTGO1 strings are self-contained (they carry the API credentials), so `apiID` and `apiHash` can be left empty:
+
+```go
+client, _ := telegram.NewClient(0, "", &telegram.Config{
+    InMemory:      true,
+    SessionString: "MTGO1.AQ...",
 })
 ```
 
