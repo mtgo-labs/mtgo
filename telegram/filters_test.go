@@ -167,8 +167,8 @@ func TestFilters_Media(t *testing.T) {
 		{"Media any", Media, mkCtx(&types.Message{Media: photo}), true},
 		{"HasMedia alias", HasMedia, mkCtx(&types.Message{Media: photo}), true},
 		{"Media nil", Media, mkCtx(&types.Message{}), false},
-		{"Caption media no text", Caption, mkCtx(&types.Message{Media: photo, Text: ""}), true},
-		{"Caption media with text", Caption, mkCtx(&types.Message{Media: photo, Text: "cap"}), false},
+		{"Caption media no caption", Caption, mkCtx(&types.Message{Media: photo}), false},
+		{"Caption media with caption", Caption, mkCtx(&types.Message{Media: photo, Text: "cap", Caption: "cap"}), true},
 		{"Caption no media", Caption, mkCtx(&types.Message{Text: ""}), false},
 	}
 	for _, c := range cases {

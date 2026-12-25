@@ -288,8 +288,8 @@ type Message struct {
 	// SenderChatID is the ID of the chat that sent the message on behalf of itself
 	// (used for anonymous admin messages in groups).
 	SenderChatID int64
-	// TopicID is the forum topic ID this message belongs to, or 0 if not in a
-	// forum topic.
+	// TopicID is the forum topic ID this message belongs to, or 0 if it is not
+	// in a forum topic or is in the General topic, which Telegram does not mark.
 	TopicID int32
 	// IsFromPending is true when the message is a local placeholder not yet
 	// confirmed by the server.
@@ -607,6 +607,7 @@ func parseRegularMessage(raw *tg.Message, pm *PeerMap) *Message {
 				m.ReplyToTopMessageID = rt.ReplyToTopID
 				m.MessageThreadID = rt.ReplyToTopID
 			}
+			m.TopicID = forumTopicID(rt)
 			if rt.TodoItemID != 0 {
 				m.ReplyToChecklistTaskID = rt.TodoItemID
 			}
@@ -784,6 +785,7 @@ func parseServiceMessage(raw *tg.MessageService, pm *PeerMap) *Message {
 				m.ReplyToTopMessageID = rt.ReplyToTopID
 				m.MessageThreadID = rt.ReplyToTopID
 			}
+			m.TopicID = forumTopicID(rt)
 			if rt.TodoItemID != 0 {
 				m.ReplyToChecklistTaskID = rt.TodoItemID
 			}
@@ -804,6 +806,19 @@ func parseServiceMessage(raw *tg.MessageService, pm *PeerMap) *Message {
 	}
 	m.Link = buildMessageLink(m.Chat, m.ID)
 	return m
+}
+
+// forumTopicID returns the forum topic a message belongs to, or 0. The header
+// of a message that replies to nothing in particular names the topic in
+// ReplyToMsgID; a reply names it in ReplyToTopID.
+func forumTopicID(reply *tg.MessageReplyHeader) int32 {
+	switch {
+	case !reply.ForumTopic:
+		return 0
+	case reply.ReplyToTopID != 0:
+		return reply.ReplyToTopID
+	}
+	return reply.ReplyToMsgID
 }
 
 func (m *Message) setDirectMediaFields(raw tg.MessageMediaClass) {
@@ -858,6 +873,16 @@ func (m *Message) setDirectMediaFields(raw tg.MessageMediaClass) {
 	}
 }
 
+// setJoinedMember lists the sender of the service message, who is the user that
+// joined, in NewChatMembers.
+func (m *Message) setJoinedMember(pm *PeerMap) {
+	if m.Sender != nil {
+		m.NewChatMembers = []*User{m.Sender}
+	} else if m.FromID > 0 {
+		m.NewChatMembers = []*User{userFromID(m.FromID, pm)}
+	}
+}
+
 func (m *Message) setDirectServiceFields(raw tg.MessageActionClass, pm *PeerMap) {
 	switch action := raw.(type) {
 	case *tg.MessageActionChatCreate:
@@ -882,13 +907,10 @@ func (m *Message) setDirectServiceFields(raw tg.MessageActionClass, pm *PeerMap)
 	case *tg.MessageActionChannelMigrateFrom:
 		m.SupergroupChatCreated = true
 		m.MigrateFromChatID = -action.ChatID
+	case *tg.MessageActionChatJoinedByLink:
+		m.setJoinedMember(pm)
 	case *tg.MessageActionChatJoinedByRequest:
-		// The user who joined is the sender of the service message.
-		if m.Sender != nil {
-			m.NewChatMembers = []*User{m.Sender}
-		} else if m.FromID > 0 {
-			m.NewChatMembers = []*User{userFromID(m.FromID, pm)}
-		}
+		m.setJoinedMember(pm)
 		m.ChatJoinType = ChatJoinTypeByRequest
 	case *tg.MessageActionChangeCommunity:
 		if action.CommunityID != 0 {
@@ -898,6 +920,7 @@ func (m *Message) setDirectServiceFields(raw tg.MessageActionClass, pm *PeerMap)
 		}
 	case *tg.MessageActionChatJoinedViaCommunity:
 		m.CommunityChatJoined = &CommunityChatJoined{Community: communityByID(pm, action.CommunityID)}
+		m.setJoinedMember(pm)
 	case *tg.MessageActionGramTransfer:
 		senderID := m.FromID
 		if senderID == 0 {

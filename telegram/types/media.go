@@ -80,6 +80,7 @@ type Document struct {
 	IsVoice             bool
 	IsRound             bool
 	IsAnimation         bool
+	IsSticker           bool
 	AlternativeVideos   []*Document
 	RawDocument         *tg.Document
 }
@@ -87,6 +88,9 @@ type Document struct {
 // MediaType returns the specific MessageMediaType derived from the document's
 // flags and MIME type.
 func (m *Document) MediaType() MessageMediaType {
+	if m.IsSticker {
+		return MessageMediaTypeSticker
+	}
 	if m.IsVoice {
 		return MessageMediaTypeVoice
 	}
@@ -528,6 +532,8 @@ func parseDocumentAttrs(doc *tg.Document, m *Document) {
 			}
 		case *tg.DocumentAttributeAnimated:
 			m.IsAnimation = true
+		case *tg.DocumentAttributeSticker:
+			m.IsSticker = true
 		}
 	}
 	if encoded, err := fileid.Encode(fileid.FileID{
