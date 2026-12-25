@@ -1146,6 +1146,27 @@ func TestEditMessageMediaFlag(t *testing.T) {
 	}
 }
 
+func TestEditMessageMediaShowCaptionAbove(t *testing.T) {
+	c, inv := newClientWithMock(t)
+	c.CachePeer(10, &tg.InputPeerChannel{ChannelID: 10, AccessHash: 20})
+
+	media := &tg.InputMediaPhoto{ID: &tg.InputPhoto{ID: 1}}
+	_, err := c.EditMessageMedia(
+		context.Background(), 10, 55, media,
+		&params.EditMessage{ShowCaptionAboveMedia: true},
+	)
+	if err != nil {
+		t.Fatalf("EditMessageMedia() error: %v", err)
+	}
+	req, ok := inv.lastCall().(*tg.MessagesEditMessageRequest)
+	if !ok {
+		t.Fatalf("expected MessagesEditMessageRequest, got %T", inv.lastCall())
+	}
+	if !req.InvertMedia || !req.Flags.Has(16) {
+		t.Fatalf("expected invert_media flag 16, flags=%032b", req.Flags)
+	}
+}
+
 func TestEditInlineFlags(t *testing.T) {
 	c, inv := newClientWithMock(t)
 	inv.setResult(tg.MessagesEditInlineBotMessageTypeID, &tg.BoolTrue{})

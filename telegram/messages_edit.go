@@ -91,8 +91,8 @@ func (c *MessageMethods) EditMessageCaption(ctx context.Context, chatID int64, m
 }
 
 // EditMessageMedia replaces the media content of an existing message (photo, video,
-// document, etc.) with new media. The message text/caption remains unchanged unless
-// also updated through the media object.
+// document, etc.) with new media. Set opts.Caption to change the caption as
+// well; it honors opts.ParseMode and opts.Entities.
 //
 // Parameters:
 //   - ctx: context for cancellation and deadlines
@@ -141,7 +141,8 @@ func (c *MessageMethods) EditMessageMedia(ctx context.Context, chatID int64, mes
 
 	var flags tg.Fields
 	flags.Set(14)
-	if opt.InvertMedia {
+	invertMedia := opt.InvertMedia || opt.ShowCaptionAboveMedia
+	if invertMedia {
 		flags.Set(16)
 	}
 	if sendCaption != "" {
@@ -152,12 +153,13 @@ func (c *MessageMethods) EditMessageMedia(ctx context.Context, chatID int64, mes
 		entities = parsedEntities
 	}
 	if len(entities) > 0 {
+		SortEntities(entities)
 		flags.Set(3)
 	}
 
 	req := &tg.MessagesEditMessageRequest{
 		Flags:       flags,
-		InvertMedia: opt.InvertMedia,
+		InvertMedia: invertMedia,
 		Peer:        peer,
 		ID:          messageID,
 		Media:       media,

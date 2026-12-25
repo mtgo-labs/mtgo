@@ -26,6 +26,7 @@ type mockBinder struct {
 	mediaCaption         string
 	mediaReplyTo         int32
 	editMedia            tg.InputMediaClass
+	editMediaOpts        []*params.EditMessage
 	answerID             int64
 	answerText           string
 	answerAlert          bool
@@ -104,6 +105,7 @@ func (m *mockBinder) EditMessageCaption(ctx context.Context, chatID int64, messa
 
 func (m *mockBinder) EditMessageMedia(ctx context.Context, chatID int64, messageID int32, media tg.InputMediaClass, opts ...*params.EditMessage) (*Message, error) {
 	m.editMedia = media
+	m.editMediaOpts = opts
 	return &Message{ID: 99}, nil
 }
 
@@ -576,12 +578,16 @@ func TestMessage_EditMedia(t *testing.T) {
 	m := &Message{ID: 5, ChatID: 30}
 	m.SetBinder(b)
 	media := &tg.InputMediaDocument{ID: &tg.InputDocument{ID: 999}}
-	_, err := m.EditMedia(media)
+	opt := &params.EditMessage{Caption: "new"}
+	_, err := m.EditMedia(media, opt)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if b.editMedia == nil {
 		t.Fatal("editMedia should be set")
+	}
+	if len(b.editMediaOpts) != 1 || b.editMediaOpts[0] != opt {
+		t.Fatalf("options not forwarded: %v", b.editMediaOpts)
 	}
 }
 
