@@ -1628,15 +1628,15 @@ func (m *Message) SendMediaContext(ctx context.Context, media tg.InputMediaClass
 
 // EditMedia replaces the media content of this message.
 // Returns ErrNoBinder if the message was not created by a client.
-func (m *Message) EditMedia(media tg.InputMediaClass) (*Message, error) {
-	return m.EditMediaContext(context.Background(), media)
+func (m *Message) EditMedia(media tg.InputMediaClass, opts ...*params.EditMessage) (*Message, error) {
+	return m.EditMediaContext(context.Background(), media, opts...)
 }
 
-func (m *Message) EditMediaContext(ctx context.Context, media tg.InputMediaClass) (*Message, error) {
+func (m *Message) EditMediaContext(ctx context.Context, media tg.InputMediaClass, opts ...*params.EditMessage) (*Message, error) {
 	if m.binder == nil {
 		return nil, ErrNoBinder
 	}
-	return m.binder.EditMessageMedia(ctx, m.ChatID, m.ID, media)
+	return m.binder.EditMessageMedia(ctx, m.ChatID, m.ID, media, opts...)
 }
 
 // EditReplyMarkup changes only the inline keyboard of this message.
