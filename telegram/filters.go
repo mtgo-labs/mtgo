@@ -547,13 +547,14 @@ var Forum Filter = func(ctx *Context) bool {
 }
 
 // Business matches updates related to Telegram Business connections.
-// These are messages exchanged through a Telegram Business account.
+// These are messages, new or edited, exchanged through a Telegram Business
+// account.
 //
 // Example:
 //
 //	client.OnMessage(handleBusinessMsg, telegram.Business)
 var Business Filter = func(ctx *Context) bool {
-	return ctx.BusinessMessage != nil
+	return ctx.BusinessMessage != nil || ctx.EditedBusinessMessage != nil
 }
 
 // GuestMessage matches messages sent by guest users pending approval in

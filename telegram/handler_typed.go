@@ -18,9 +18,11 @@ type typedHandler[T any] struct {
 	callbackAll    func(*Context, *Client, T)
 
 	// field accessors: isolate the only per-handler difference
-	isUpdateNil func(*Update) bool      // true if the relevant Update field is nil
-	fromCtx     func(*Context) T        // extract T from Context for Handle dispatch
-	setCtx      func(*Context, *Update) // set T on a filter-check Context
+	isUpdateNil func(*Update) bool // true if the relevant Update field is nil
+	fromCtx     func(*Context) T   // extract T from Context for Handle dispatch
+	// setCtx sets T on a filter-check Context. Every handler of a message kind
+	// also sets Context.Message, which is the field message filters read.
+	setCtx func(*Context, *Update)
 }
 
 // newTypedHandler builds a typedHandler[T] with the given field accessors and
@@ -235,7 +237,7 @@ func NewEditedMessageHandler(callback any, filters ...Filter) *EditedMessageHand
 		callback,
 		func(u *Update) bool { return u.EditedMessage == nil },
 		func(c *Context) *types.Message { return c.EditedMessage },
-		func(c *Context, u *Update) { c.EditedMessage = u.EditedMessage },
+		func(c *Context, u *Update) { c.EditedMessage, c.Message = u.EditedMessage, u.EditedMessage },
 		filters,
 	)
 }
@@ -253,7 +255,7 @@ func NewBusinessMessageHandler(callback any, filters ...Filter) *BusinessMessage
 		callback,
 		func(u *Update) bool { return u.BusinessMessage == nil },
 		func(c *Context) *types.Message { return c.BusinessMessage },
-		func(c *Context, u *Update) { c.BusinessMessage = u.BusinessMessage },
+		func(c *Context, u *Update) { c.BusinessMessage, c.Message = u.BusinessMessage, u.BusinessMessage },
 		filters,
 	)
 }
@@ -271,7 +273,9 @@ func NewEditedBusinessMessageHandler(callback any, filters ...Filter) *EditedBus
 		callback,
 		func(u *Update) bool { return u.EditedBusinessMessage == nil },
 		func(c *Context) *types.Message { return c.EditedBusinessMessage },
-		func(c *Context, u *Update) { c.EditedBusinessMessage = u.EditedBusinessMessage },
+		func(c *Context, u *Update) {
+			c.EditedBusinessMessage, c.Message = u.EditedBusinessMessage, u.EditedBusinessMessage
+		},
 		filters,
 	)
 }
