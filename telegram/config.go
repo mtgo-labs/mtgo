@@ -325,7 +325,10 @@ type Config struct {
 	// in production to prevent accidental credential leakage.
 	HidePassword bool
 	// LinkPreviewOptions sets global defaults for link previews on outgoing
-	// messages. Individual methods can override these per-call.
+	// text messages. Per-call options override them: a call that sets its own
+	// preview URL shows it even when IsDisabled is set here. Text edits take
+	// every default except URL. PreferSmallMedia and PreferLargeMedia need a
+	// URL, from here or from the call.
 	LinkPreviewOptions *types.LinkPreviewOptions
 	// Takeout enables a takeout session for exporting Telegram data. After the
 	// client connects and the account is authorized, the session is

@@ -115,6 +115,32 @@ func entityLength(e tg.MessageEntityClass) int32 {
 	return 0
 }
 
+// resolveLinkPreview merges the link preview options of one call with the
+// client-wide defaults (Config.LinkPreviewOptions). Per-call options win: an
+// explicit URL shows its preview even when previews are disabled by default.
+// A disabled preview never carries a URL.
+func resolveLinkPreview(call types.LinkPreviewOptions, defaults *types.LinkPreviewOptions) types.LinkPreviewOptions {
+	if defaults != nil && call.URL == "" && defaults.IsDisabled {
+		call.IsDisabled = true
+	}
+	if call.IsDisabled {
+		call.URL = ""
+		return call
+	}
+	if defaults == nil {
+		return call
+	}
+	if call.URL == "" {
+		call.URL = defaults.URL
+	}
+	if !call.PreferSmallMedia && !call.PreferLargeMedia {
+		call.PreferSmallMedia = defaults.PreferSmallMedia
+		call.PreferLargeMedia = defaults.PreferLargeMedia
+	}
+	call.ShowAboveText = call.ShowAboveText || defaults.ShowAboveText
+	return call
+}
+
 // SendMessage sends a plain text message to the specified chat. It is the primary
 // method for delivering text and supports optional parameters for reply targets,
 // inline keyboards, formatting entities, scheduling, silent delivery, and more.
@@ -158,6 +184,18 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		}
 	}
 	opt := params.GetOptDef(&params.SendMessage{}, opts...)
+	preview := resolveLinkPreview(types.LinkPreviewOptions{
+		IsDisabled:       opt.DisableWebPagePreview,
+		URL:              opt.LinkPreviewURL,
+		PreferSmallMedia: opt.LinkPreferSmallMedia,
+		PreferLargeMedia: opt.LinkPreferLargeMedia,
+		ShowAboveText:    opt.InvertMedia || opt.ShowCaptionAboveMedia,
+	}, c.LinkPreviewOptions())
+	// A rich message cannot travel as web-page media, so it does not take the
+	// default preview URL.
+	if opt.RichMessage != nil && opt.LinkPreviewURL == "" {
+		preview.URL = ""
+	}
 
 	// Parse formatted text when no pre-built entities are provided.
 	sendText := text
@@ -172,7 +210,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 	}
 
 	var flags tg.Fields
-	if opt.DisableWebPagePreview {
+	if preview.IsDisabled {
 		flags.Set(1)
 	}
 	if opt.Silent || opt.DisableNotification {
@@ -187,8 +225,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 	if opt.NoForwards {
 		flags.Set(14)
 	}
-	invertMedia := opt.InvertMedia || opt.ShowCaptionAboveMedia
-	if invertMedia {
+	if preview.ShowAboveText {
 		flags.Set(16)
 	}
 
@@ -210,22 +247,24 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 
 	// An ephemeral message goes through its own request. One with a preview
 	// URL is sent by the media path below, which takes the same turn.
-	if opt.Ephemeral != nil && opt.LinkPreviewURL == "" {
-		return c.sendEphemeralMessage(ctx, peer, nil, sendText, entities, opt)
+	if opt.Ephemeral != nil && preview.URL == "" {
+		ephemeralOpt := *opt
+		ephemeralOpt.InvertMedia = preview.ShowAboveText
+		return c.sendEphemeralMessage(ctx, peer, nil, sendText, entities, &ephemeralOpt)
 	}
 
-	// An explicit preview URL turns the text into a web-page media message.
-	if opt.LinkPreviewURL != "" {
+	// A preview URL turns the text into a web-page media message.
+	if preview.URL != "" {
 		// The text is already parsed; hand over its entities so the media
 		// path does not parse again.
 		mediaOpt := *opt
 		mediaOpt.ParseMode = params.ParseModeDisabled
 		mediaOpt.Entities = entities
-		mediaOpt.InvertMedia = invertMedia
+		mediaOpt.InvertMedia = preview.ShowAboveText
 		return c.sendMediaInternal(ctx, peer, &tg.InputMediaWebPage{
-			URL:             opt.LinkPreviewURL,
-			ForceLargeMedia: opt.LinkPreferLargeMedia,
-			ForceSmallMedia: opt.LinkPreferSmallMedia,
+			URL:             preview.URL,
+			ForceLargeMedia: preview.PreferLargeMedia,
+			ForceSmallMedia: preview.PreferSmallMedia,
 			Optional:        true,
 		}, sendText, &mediaOpt)
 	}
@@ -242,7 +281,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		Background:  opt.Background,
 		ClearDraft:  opt.ClearDraft,
 		Noforwards:  opt.NoForwards,
-		InvertMedia: invertMedia,
+		InvertMedia: preview.ShowAboveText,
 		Peer:        peer,
 		ReplyTo:     replyTo,
 		Message:     sendText,
@@ -422,6 +461,13 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 	}
 
 	opt := params.GetOptDef(&params.EditMessage{}, opts...)
+	preview := resolveLinkPreview(types.LinkPreviewOptions{
+		IsDisabled:       opt.DisableWebPagePreview,
+		URL:              opt.LinkPreviewURL,
+		PreferSmallMedia: opt.LinkPreferSmallMedia,
+		PreferLargeMedia: opt.LinkPreferLargeMedia,
+		ShowAboveText:    opt.InvertMedia,
+	}, c.LinkPreviewOptions())
 
 	// Parse formatted text when no pre-built entities are provided.
 	sendText := text
@@ -436,7 +482,7 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 	}
 
 	var flags tg.Fields
-	if opt.DisableWebPagePreview {
+	if preview.IsDisabled {
 		flags.Set(1)
 	}
 	if opt.ReplyMarkup != nil {
@@ -453,7 +499,7 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 	if sendText != "" {
 		flags.Set(11)
 	}
-	if opt.InvertMedia {
+	if preview.ShowAboveText {
 		flags.Set(16)
 	}
 	if opt.RichMessage != nil {
@@ -462,7 +508,7 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 
 	req := &tg.MessagesEditMessageRequest{
 		Flags:       flags,
-		InvertMedia: opt.InvertMedia,
+		InvertMedia: preview.ShowAboveText,
 		Peer:        peer,
 		ID:          messageID,
 		Message:     sendText,
@@ -471,6 +517,17 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 	}
 	if opt.RichMessage != nil {
 		req.RichMessage = opt.RichMessage
+	} else if opt.LinkPreviewURL != "" && preview.URL != "" {
+		// Only a URL given for this edit is attached. The default URL is not:
+		// the target may be a photo or document whose caption is being
+		// edited, and Media would ask the server to replace it.
+		req.Media = &tg.InputMediaWebPage{
+			URL:             preview.URL,
+			ForceLargeMedia: preview.PreferLargeMedia,
+			ForceSmallMedia: preview.PreferSmallMedia,
+			Optional:        true,
+		}
+		req.Flags.Set(14)
 	}
 	if opt.ScheduleDate != nil {
 		req.ScheduleDate = *opt.ScheduleDate
@@ -745,6 +802,7 @@ func (c *Client) sendMediaInternal(ctx context.Context, peer tg.InputPeerClass, 
 		Message:     sendCaption,
 		ReplyMarkup: opt.ReplyMarkup,
 		Entities:    entities,
+		SendAs:      opt.SendAs,
 	}
 	if opt.ScheduleDate != nil {
 		req.ScheduleDate = *opt.ScheduleDate
