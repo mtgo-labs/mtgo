@@ -161,17 +161,16 @@ var Outgoing Filter = func(ctx *Context) bool {
 	return ctx.Message != nil && ctx.Message.Out
 }
 
-// Caption matches messages that have a media attachment but no text body.
-// This is useful when you want to handle media that carries its description
-// in the caption field instead of the main text.
+// Caption matches media messages that have a caption. The caption is available
+// in Message.Caption. Text messages with a link preview do not match.
 //
 // Example:
 //
 //	client.OnMessage(func(ctx *telegram.Context) {
-//	    log.Print("received media with caption only")
+//	    log.Printf("caption: %s", ctx.Message.Caption)
 //	}, telegram.Caption)
 var Caption Filter = func(ctx *Context) bool {
-	return ctx.Message != nil && hasAnyMedia(ctx) && ctx.Message.Text == ""
+	return hasAnyMedia(ctx) && !WebPage(ctx) && ctx.Message.Caption != ""
 }
 
 // Audio matches messages containing audio attachments (e.g. MP3, FLAC).
@@ -603,7 +602,8 @@ var Forwarded Filter = func(ctx *Context) bool {
 }
 
 // Reply matches messages that are replies to another message. The parent
-// message ID is available in Message.ReplyToID.
+// message ID is available in Message.ReplyToID. Messages merely posted in a
+// forum topic do not match, although Telegram gives them the topic as parent.
 //
 // Example:
 //
@@ -611,7 +611,11 @@ var Forwarded Filter = func(ctx *Context) bool {
 //	    log.Printf("reply to message %d", ctx.Message.ReplyToID)
 //	}, telegram.Reply)
 var Reply Filter = func(ctx *Context) bool {
-	return ctx.Message != nil && ctx.Message.ReplyToID != 0
+	msg := ctx.Message
+	if msg == nil || msg.ReplyToID == 0 {
+		return false
+	}
+	return msg.TopicID == 0 || msg.ReplyToID != msg.TopicID || msg.Quote != nil
 }
 
 // Mentioned matches messages where the current user was @mentioned.
@@ -650,7 +654,8 @@ var Pinned Filter = func(ctx *Context) bool {
 	return ctx.Message != nil && ctx.Message.Pinned
 }
 
-// NewChatMembers matches service messages for new members joining a group.
+// NewChatMembers matches service messages for new members joining a group:
+// added by someone, or joining by invite link, approved request or community.
 // Access the new member list through the service message fields.
 //
 // Example:
@@ -659,8 +664,17 @@ var Pinned Filter = func(ctx *Context) bool {
 //	    ctx.Message.Reply("Welcome to the group!")
 //	}, telegram.NewChatMembers)
 var NewChatMembers Filter = func(ctx *Context) bool {
-	return ctx.Message != nil && ctx.Message.Service != nil &&
-		ctx.Message.Service.Type == types.ServiceActionGroupAddMembers
+	if ctx.Message == nil || ctx.Message.Service == nil {
+		return false
+	}
+	switch ctx.Message.Service.Type {
+	case types.ServiceActionGroupAddMembers,
+		types.ServiceActionGroupJoinedByLink,
+		types.ServiceActionGroupJoinedByRequest,
+		types.ServiceActionCommunityChatJoined:
+		return true
+	}
+	return false
 }
 
 // LeftChatMember matches service messages for a member leaving or being
@@ -961,6 +975,7 @@ func Chat(chatIDs ...int64) Filter {
 
 // Topic returns a filter that matches messages from specific forum topics.
 // Topic IDs are set by the supergroup when topics (threads) are enabled.
+// The General topic cannot be matched: Telegram does not mark its messages.
 //
 // Parameters:
 //   - topicIDs: one or more forum topic IDs to match.
