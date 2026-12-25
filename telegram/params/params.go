@@ -144,7 +144,7 @@ type SendMessage struct {
 type EditMessage struct {
 	DisableWebPagePreview bool
 	// LinkPreviewURL previews this URL instead of the first URL found in the
-	// text. It applies to text edits of regular messages, not inline ones.
+	// text. It applies to text edits only, not captions or ephemeral messages.
 	LinkPreviewURL string
 	// LinkPreferLargeMedia enlarges the preview media and
 	// LinkPreferSmallMedia shrinks it. Both need LinkPreviewURL.

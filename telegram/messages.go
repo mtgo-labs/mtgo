@@ -141,6 +141,16 @@ func resolveLinkPreview(call types.LinkPreviewOptions, defaults *types.LinkPrevi
 	return call
 }
 
+// linkPreviewMedia builds the web-page media that shows the preview URL.
+func linkPreviewMedia(preview types.LinkPreviewOptions) *tg.InputMediaWebPage {
+	return &tg.InputMediaWebPage{
+		URL:             preview.URL,
+		ForceLargeMedia: preview.PreferLargeMedia,
+		ForceSmallMedia: preview.PreferSmallMedia,
+		Optional:        true,
+	}
+}
+
 // SendMessage sends a plain text message to the specified chat. It is the primary
 // method for delivering text and supports optional parameters for reply targets,
 // inline keyboards, formatting entities, scheduling, silent delivery, and more.
@@ -261,12 +271,7 @@ func (c *MessageMethods) SendMessage(ctx context.Context, chatID int64, text str
 		mediaOpt.ParseMode = params.ParseModeDisabled
 		mediaOpt.Entities = entities
 		mediaOpt.InvertMedia = preview.ShowAboveText
-		return c.sendMediaInternal(ctx, peer, &tg.InputMediaWebPage{
-			URL:             preview.URL,
-			ForceLargeMedia: preview.PreferLargeMedia,
-			ForceSmallMedia: preview.PreferSmallMedia,
-			Optional:        true,
-		}, sendText, &mediaOpt)
+		return c.sendMediaInternal(ctx, peer, linkPreviewMedia(preview), sendText, &mediaOpt)
 	}
 	if opt.SendAs != nil {
 		flags |= (1 << 13)
@@ -521,12 +526,7 @@ func (c *MessageMethods) EditMessageText(ctx context.Context, chatID int64, mess
 		// Only a URL given for this edit is attached. The default URL is not:
 		// the target may be a photo or document whose caption is being
 		// edited, and Media would ask the server to replace it.
-		req.Media = &tg.InputMediaWebPage{
-			URL:             preview.URL,
-			ForceLargeMedia: preview.PreferLargeMedia,
-			ForceSmallMedia: preview.PreferSmallMedia,
-			Optional:        true,
-		}
+		req.Media = linkPreviewMedia(preview)
 		req.Flags.Set(14)
 	}
 	if opt.ScheduleDate != nil {

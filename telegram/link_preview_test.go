@@ -128,3 +128,52 @@ func TestEditMessageTextLinkPreview(t *testing.T) {
 		}
 	})
 }
+
+func TestEditInlineTextLinkPreview(t *testing.T) {
+	edit := func(t *testing.T, defaults *types.LinkPreviewOptions, opts ...*EditInlineOpts) *tg.MessagesEditInlineBotMessageRequest {
+		t.Helper()
+		c, inv := newPreviewClient(t, defaults)
+		inv.setResult(tg.MessagesEditInlineBotMessageTypeID, &tg.BoolTrue{})
+		if _, err := c.EditInlineText(t.Context(), &tg.InputBotInlineMessageID{ID: 2}, "hi", opts...); err != nil {
+			t.Fatal(err)
+		}
+		return sentRequest[*tg.MessagesEditInlineBotMessageRequest](t, inv)
+	}
+	t.Run("disabled default", func(t *testing.T) {
+		req := edit(t, &types.LinkPreviewOptions{IsDisabled: true})
+		if !req.NoWebpage || !req.Flags.Has(1) {
+			t.Errorf("no_webpage not set, flags=%032b", req.Flags)
+		}
+	})
+	t.Run("default URL is not attached", func(t *testing.T) {
+		req := edit(t, &types.LinkPreviewOptions{URL: "https://a.b", ShowAboveText: true})
+		if req.Media != nil || req.Flags.Has(14) {
+			t.Errorf("media = %#v", req.Media)
+		}
+		if !req.InvertMedia || !req.Flags.Has(16) {
+			t.Errorf("invert_media not set, flags=%032b", req.Flags)
+		}
+	})
+	t.Run("call URL overrides disabled", func(t *testing.T) {
+		req := edit(t, &types.LinkPreviewOptions{IsDisabled: true}, &EditInlineOpts{LinkPreviewURL: "https://a.b", LinkPreferLargeMedia: true})
+		page, ok := req.Media.(*tg.InputMediaWebPage)
+		if !ok || page.URL != "https://a.b" || !page.ForceLargeMedia || !req.Flags.Has(14) || req.NoWebpage || req.Flags.Has(1) {
+			t.Errorf("media = %#v, flags=%032b", req.Media, req.Flags)
+		}
+	})
+}
+
+func TestCallbackQueryInlineEditForwardsLinkPreview(t *testing.T) {
+	c, inv := newPreviewClient(t, nil)
+	inv.setResult(tg.MessagesEditInlineBotMessageTypeID, &tg.BoolTrue{})
+	cb := &types.CallbackQuery{InlineMessageID: &tg.InputBotInlineMessageID{ID: 2}}
+	cb.SetBinder(c)
+	if _, _, err := cb.EditMessageText("hi", &params.EditMessage{LinkPreviewURL: "https://a.b", LinkPreferSmallMedia: true}); err != nil {
+		t.Fatal(err)
+	}
+	req := sentRequest[*tg.MessagesEditInlineBotMessageRequest](t, inv)
+	page, ok := req.Media.(*tg.InputMediaWebPage)
+	if !ok || page.URL != "https://a.b" || !page.ForceSmallMedia {
+		t.Errorf("media = %#v", req.Media)
+	}
+}

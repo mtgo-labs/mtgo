@@ -24,6 +24,13 @@ type EditInlineOpts struct {
 	// RichMessage replaces the inline message content with a rich message
 	// (flag 23).
 	RichMessage tg.InputRichMessageClass
+	// LinkPreviewURL previews this URL instead of the first URL found in the
+	// text. It applies to text edits only.
+	LinkPreviewURL string
+	// LinkPreferLargeMedia enlarges the preview media and
+	// LinkPreferSmallMedia shrinks it. Both need LinkPreviewURL.
+	LinkPreferLargeMedia bool
+	LinkPreferSmallMedia bool
 }
 
 // AnswerInlineQueryOption configures how inline query results are presented to
