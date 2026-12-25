@@ -129,6 +129,9 @@ func (d *HandlerDispatcher) Dispatch(client *Client, update *Update) {
 		ctx = context.Background()
 	}
 
+	if update != nil {
+		update.client = client
+	}
 	for _, he := range handlers {
 		if he.handler.Check(update) {
 			c := client.NewContext(ctx)

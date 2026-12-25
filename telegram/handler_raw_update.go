@@ -115,7 +115,7 @@ func (h *RawUpdateHandler) Check(update *Update) bool {
 	if h.filters == nil {
 		return true
 	}
-	ctx := &Context{Update: update}
+	ctx := update.filterContext()
 	return h.filters(ctx)
 }
 

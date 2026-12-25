@@ -64,7 +64,7 @@ func (h *typedHandler[T]) Check(update *Update) bool {
 	if h.filters == nil {
 		return true
 	}
-	ctx := &Context{Update: update}
+	ctx := update.filterContext()
 	h.setCtx(ctx, update)
 	return h.filters(ctx)
 }

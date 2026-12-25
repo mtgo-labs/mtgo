@@ -1,6 +1,8 @@
 package telegram
 
 import (
+	"context"
+
 	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
 	"github.com/mtgo-labs/mtgo/tg/e2e"
@@ -92,6 +94,15 @@ type Update struct {
 	// SecretMessage is populated when a new encrypted message is received in a
 	// secret chat. It contains the decrypted message layer.
 	SecretMessage *e2e.DecryptedMessageLayer
+
+	// client is set by HandlerDispatcher.Dispatch so that filters, which run
+	// from Handler.Check, can reach the client that received the update.
+	client *Client
+}
+
+// filterContext returns the Context that filters evaluate this update with.
+func (u *Update) filterContext() *Context {
+	return &Context{Client: u.client, Ctx: context.Background(), Update: u}
 }
 
 func (u *Update) reset() {
