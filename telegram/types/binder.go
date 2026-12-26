@@ -217,12 +217,15 @@ func editInlineOptsFromParams(opts ...*params.EditMessage) []*params.EditInlineO
 	}
 	p := opts[0]
 	return []*params.EditInlineOpts{{
-		NoWebpage:   p.DisableWebPagePreview,
-		InvertMedia: p.InvertMedia,
-		ReplyMarkup: p.ReplyMarkup,
-		Entities:    p.Entities,
-		ParseMode:   p.ParseMode,
-		RichMessage: p.RichMessage,
+		NoWebpage:            p.DisableWebPagePreview,
+		InvertMedia:          p.InvertMedia,
+		ReplyMarkup:          p.ReplyMarkup,
+		Entities:             p.Entities,
+		ParseMode:            p.ParseMode,
+		RichMessage:          p.RichMessage,
+		LinkPreviewURL:       p.LinkPreviewURL,
+		LinkPreferLargeMedia: p.LinkPreferLargeMedia,
+		LinkPreferSmallMedia: p.LinkPreferSmallMedia,
 	}}
 }
 

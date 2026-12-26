@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/mtgo-labs/mtgo/telegram/types"
 	"github.com/mtgo-labs/mtgo/tg"
 )
 
@@ -17,6 +18,13 @@ import (
 func (c *MessageMethods) EditInlineText(ctx context.Context, inlineMessageID tg.InputBotInlineMessageIDClass, text string, opts ...*EditInlineOpts) (bool, error) {
 	c.Log.Debugf("EditInlineText")
 	opt := getEditInlineOpts(opts...)
+	preview := resolveLinkPreview(types.LinkPreviewOptions{
+		IsDisabled:       opt.NoWebpage,
+		URL:              opt.LinkPreviewURL,
+		PreferSmallMedia: opt.LinkPreferSmallMedia,
+		PreferLargeMedia: opt.LinkPreferLargeMedia,
+		ShowAboveText:    opt.InvertMedia,
+	}, c.LinkPreviewOptions())
 
 	// Parse formatted text when no pre-built entities are provided.
 	sendText := text
@@ -31,13 +39,13 @@ func (c *MessageMethods) EditInlineText(ctx context.Context, inlineMessageID tg.
 	}
 
 	var flags tg.Fields
-	if opt.NoWebpage {
+	if preview.IsDisabled {
 		flags.Set(1)
 	}
 	if text != "" {
 		flags.Set(11)
 	}
-	if opt.InvertMedia {
+	if preview.ShowAboveText {
 		flags.Set(16)
 	}
 	if opt.ReplyMarkup != nil {
@@ -56,8 +64,8 @@ func (c *MessageMethods) EditInlineText(ctx context.Context, inlineMessageID tg.
 
 	req := &tg.MessagesEditInlineBotMessageRequest{
 		Flags:       flags,
-		NoWebpage:   opt.NoWebpage,
-		InvertMedia: opt.InvertMedia,
+		NoWebpage:   preview.IsDisabled,
+		InvertMedia: preview.ShowAboveText,
 		ID:          inlineMessageID,
 		Message:     sendText,
 		ReplyMarkup: opt.ReplyMarkup,
@@ -65,6 +73,10 @@ func (c *MessageMethods) EditInlineText(ctx context.Context, inlineMessageID tg.
 	}
 	if opt.RichMessage != nil {
 		req.RichMessage = opt.RichMessage
+	} else if opt.LinkPreviewURL != "" && preview.URL != "" {
+		// As in EditMessageText, the default URL is never attached to an edit.
+		req.Media = linkPreviewMedia(preview)
+		req.Flags.Set(14)
 	}
 
 	rpc, err := c.inlineEditRPC(ctx, inlineMessageID)
