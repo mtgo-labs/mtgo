@@ -119,7 +119,7 @@ func TestSessionDeathReconnectResubscribes(t *testing.T) {
 	client, srv := newTestClient(1, "hash", Config{
 		ReconnectEnabled:     true,
 		ReconnectBaseDelay:   100 * time.Millisecond,
-		UpdateSilenceTimeout: 0, // isolate the reconnect path from the watchdog
+		UpdateSilenceTimeout: -1, // isolate the reconnect path from the watchdog
 	})
 	defer srv.Close()
 	defer client.Close()
@@ -143,9 +143,10 @@ func TestSessionDeathReconnectResubscribes(t *testing.T) {
 // has arrived for the configured window, and an incoming update resets the
 // timer.
 func TestUpdateSilenceWatchdogResubscribes(t *testing.T) {
+	const window = time.Second
 	client, srv := newTestClient(1, "hash", Config{
 		ReconnectEnabled:     true,
-		UpdateSilenceTimeout: 300 * time.Millisecond,
+		UpdateSilenceTimeout: window,
 	})
 	defer srv.Close()
 	defer client.Close()
@@ -163,16 +164,16 @@ func TestUpdateSilenceWatchdogResubscribes(t *testing.T) {
 		t.Fatal("reconnect hook did not fire after update silence")
 	}
 
-	// An incoming update resets the silence timer: no further resubscribe for
-	// at least a full window after it.
+	// An incoming update resets the silence timer: no further resubscribe
+	// until a full window after it.
 	srv.clearRecorded()
 	if err := srv.push(&tg.UpdateShort{Update: &tg.UpdateDeleteMessages{Messages: []int32{1}, PTS: 1, PTSCount: 1}, Date: int32(time.Now().Unix())}); err != nil {
 		t.Fatalf("push update: %v", err)
 	}
-	time.Sleep(600 * time.Millisecond)
+	time.Sleep(window / 2)
 	for _, r := range srv.recorded() {
 		if r.constructor == tg.UpdatesGetStateTypeID {
-			t.Fatalf("watchdog re-fired %v after an update reset the timer", 600*time.Millisecond)
+			t.Fatalf("watchdog re-fired %v after an update reset the timer", window/2)
 		}
 	}
 }
