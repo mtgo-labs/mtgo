@@ -482,6 +482,21 @@ func TestRetryRPCOnReconnectDoesNotWaitForInitialConnection(t *testing.T) {
 	}
 }
 
+func TestNewClientKeepsTimeouts(t *testing.T) {
+	for _, want := range []time.Duration{-1, time.Second} {
+		c, err := NewClient(1, "hash", &Config{UpdateSilenceTimeout: want, PeerIndexTTL: want})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.config().UpdateSilenceTimeout; got != want {
+			t.Errorf("UpdateSilenceTimeout = %v, want %v", got, want)
+		}
+		if got := c.config().PeerIndexTTL; got != want {
+			t.Errorf("PeerIndexTTL = %v, want %v", got, want)
+		}
+	}
+}
+
 func TestNewClientAppliesRetriesConfig(t *testing.T) {
 	c, err := NewClient(12345, "hash", &Config{Retries: 3})
 	if err != nil {
