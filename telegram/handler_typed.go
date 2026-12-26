@@ -1,6 +1,8 @@
 package telegram
 
 import (
+	"context"
+
 	"github.com/mtgo-labs/mtgo/telegram/types"
 )
 
@@ -58,13 +60,23 @@ func newTypedHandler[T any](
 // Check reports whether the incoming update contains a non-nil payload for
 // this handler type and passes the configured filters.
 func (h *typedHandler[T]) Check(update *Update) bool {
-	if h.isUpdateNil(update) {
+	return h.check(nil, context.Background(), update)
+}
+
+// CheckWithClient is Check for ClientAwareChecker: the filters also receive
+// the client and the dispatch context.
+func (h *typedHandler[T]) CheckWithClient(client *Client, ctx context.Context, update *Update) bool {
+	return h.check(client, ctx, update)
+}
+
+func (h *typedHandler[T]) check(client *Client, dispatchCtx context.Context, update *Update) bool {
+	if update == nil || h.isUpdateNil(update) {
 		return false
 	}
 	if h.filters == nil {
 		return true
 	}
-	ctx := update.filterContext()
+	ctx := &Context{Client: client, Ctx: dispatchCtx, Update: update}
 	h.setCtx(ctx, update)
 	return h.filters(ctx)
 }

@@ -85,7 +85,8 @@ func (d *HandlerDispatcher) RemoveHandler(h Handler) {
 // and no further handlers are invoked.
 //
 // When client.cfg.HandlerTimeout is positive, the per-handler context carries a
-// deadline; otherwise a plain Background context is used.
+// deadline; otherwise a plain Background context is used. Filters are evaluated
+// with that same context and with the client that received the update.
 //
 // Example:
 //
@@ -129,11 +130,8 @@ func (d *HandlerDispatcher) Dispatch(client *Client, update *Update) {
 		ctx = context.Background()
 	}
 
-	if update != nil {
-		update.client = client
-	}
 	for _, he := range handlers {
-		if he.handler.Check(update) {
+		if checkHandler(he.handler, client, ctx, update) {
 			c := client.NewContext(ctx)
 			c.Update = update
 			populateContext(c, update)
@@ -143,6 +141,16 @@ func (d *HandlerDispatcher) Dispatch(client *Client, update *Update) {
 			}
 		}
 	}
+}
+
+// checkHandler evaluates a handler's filters. A handler that can use the
+// client receives it together with the dispatch context; any other handler is
+// asked with Check alone.
+func checkHandler(h Handler, client *Client, ctx context.Context, update *Update) bool {
+	if cc, ok := h.(ClientAwareChecker); ok {
+		return cc.CheckWithClient(client, ctx, update)
+	}
+	return h.Check(update)
 }
 
 func (d *HandlerDispatcher) DispatchSafe(client *Client, update *Update) (err error) {

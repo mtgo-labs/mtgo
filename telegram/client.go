@@ -734,6 +734,18 @@ func (c *Client) Me() *types.User {
 	return me
 }
 
+// cachedMe returns the authenticated user as cached, without fetching it. It
+// is for code that must not do I/O, such as filters. complete is false when no
+// user is cached or when it is still the partial one a restored session starts
+// with; Me and GetMe refresh that on first use.
+func (c *Client) cachedMe() (me *types.User, complete bool) {
+	c.mu.RLock()
+	me = c.me
+	complete = me != nil && !c.mePartial
+	c.mu.RUnlock()
+	return me, complete
+}
+
 // Session returns the primary MTProto session, or nil if not connected.
 func (c *Client) Session() *session.Session {
 	c.mu.RLock()

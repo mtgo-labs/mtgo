@@ -37,7 +37,8 @@ func Text(s string) Filter {
 // Command returns a Filter that matches messages starting with one of the given
 // bot commands (e.g. "/start", "/help"). The leading "/" is prepended automatically.
 // Commands are matched case-sensitively. A command addressed to a username
-// ("/start@my_bot") matches only when the username belongs to this client.
+// ("/start@my_bot") matches only when the username belongs to this client;
+// until the client's own profile is loaded, every command matches.
 //
 // Example:
 //
@@ -74,14 +75,18 @@ func splitCommand(text string) (command, mention string) {
 
 // addressedToClient reports whether a command carrying the given @username is
 // meant for the client. Commands without a username are meant for every bot.
-// When the client's own user is unknown, or is a bot whose username is
-// unknown, the command is accepted rather than silently dropped.
+//
+// It reads the cached user and never fetches it: a filter runs inside update
+// dispatch and must not block on the network. When that user is unknown, or
+// is still the partial one a restored session starts with, the command is
+// accepted rather than silently dropped. Client.Me or GetMe completes the
+// profile once called; until then, commands addressed to other bots match too.
 func addressedToClient(c *Client, mention string) bool {
 	if mention == "" || c == nil {
 		return true
 	}
-	me := c.Me()
-	if me == nil {
+	me, complete := c.cachedMe()
+	if !complete {
 		return true
 	}
 	known := me.Username != ""
