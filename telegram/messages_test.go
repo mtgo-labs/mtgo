@@ -1503,3 +1503,55 @@ func TestDeleteWrappersRevokeDefault(t *testing.T) {
 		}
 	})
 }
+
+func TestEditMessageCaptionShowCaptionAbove(t *testing.T) {
+	c, inv := newClientWithMock(t)
+	c.CachePeer(10, &tg.InputPeerChannel{ChannelID: 10, AccessHash: 20})
+
+	for name, tc := range map[string]struct {
+		opt  *params.EditMessage
+		want bool
+	}{
+		"default":               {&params.EditMessage{}, false},
+		"InvertMedia":           {&params.EditMessage{InvertMedia: true}, true},
+		"ShowCaptionAboveMedia": {&params.EditMessage{ShowCaptionAboveMedia: true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := c.EditMessageCaption(context.Background(), 10, 55, "caption", tc.opt); err != nil {
+				t.Fatalf("EditMessageCaption() error: %v", err)
+			}
+			req, ok := inv.lastCall().(*tg.MessagesEditMessageRequest)
+			if !ok {
+				t.Fatalf("expected MessagesEditMessageRequest, got %T", inv.lastCall())
+			}
+			if req.InvertMedia != tc.want || req.Flags.Has(16) != tc.want {
+				t.Errorf("InvertMedia = %t, flag 16 = %t, want %t", req.InvertMedia, req.Flags.Has(16), tc.want)
+			}
+		})
+	}
+}
+
+func TestEditMessageCaptionSortsEntities(t *testing.T) {
+	c, inv := newClientWithMock(t)
+	c.CachePeer(10, &tg.InputPeerChannel{ChannelID: 10, AccessHash: 20})
+
+	_, err := c.EditMessageCaption(context.Background(), 10, 55, "bold italic", &params.EditMessage{
+		Entities: []tg.MessageEntityClass{
+			&tg.MessageEntityItalic{Offset: 5, Length: 6},
+			&tg.MessageEntityBold{Offset: 0, Length: 4},
+		},
+	})
+	if err != nil {
+		t.Fatalf("EditMessageCaption() error: %v", err)
+	}
+	req, ok := inv.lastCall().(*tg.MessagesEditMessageRequest)
+	if !ok {
+		t.Fatalf("expected MessagesEditMessageRequest, got %T", inv.lastCall())
+	}
+	if len(req.Entities) != 2 {
+		t.Fatalf("got %d entities, want 2", len(req.Entities))
+	}
+	if _, ok := req.Entities[0].(*tg.MessageEntityBold); !ok {
+		t.Errorf("first entity = %T, want the one with the lowest offset", req.Entities[0])
+	}
+}

@@ -17,7 +17,8 @@ import (
 //   - chatID: the chat containing the message to edit
 //   - messageID: the ID of the media message whose caption should be changed
 //   - caption: the new caption text
-//   - opts: optional EditMessage parameters (reply markup, schedule, invert media)
+//   - opts: optional EditMessage parameters (parse mode, entities, reply markup,
+//     schedule, caption above media)
 //
 // Returns the edited message on success.
 //
@@ -58,7 +59,8 @@ func (c *MessageMethods) EditMessageCaption(ctx context.Context, chatID int64, m
 
 	var flags tg.Fields
 	flags.Set(11)
-	if opt.InvertMedia {
+	invertMedia := opt.InvertMedia || opt.ShowCaptionAboveMedia
+	if invertMedia {
 		flags.Set(16)
 	}
 	entities := opt.Entities
@@ -66,12 +68,13 @@ func (c *MessageMethods) EditMessageCaption(ctx context.Context, chatID int64, m
 		entities = parsedEntities
 	}
 	if len(entities) > 0 {
+		SortEntities(entities)
 		flags.Set(3)
 	}
 
 	req := &tg.MessagesEditMessageRequest{
 		Flags:       flags,
-		InvertMedia: opt.InvertMedia,
+		InvertMedia: invertMedia,
 		Peer:        peer,
 		ID:          messageID,
 		Message:     sendCaption,
@@ -99,7 +102,8 @@ func (c *MessageMethods) EditMessageCaption(ctx context.Context, chatID int64, m
 //   - chatID: the chat containing the message to edit
 //   - messageID: the ID of the message whose media should be replaced
 //   - media: the new media to attach (InputMediaPhoto, InputMediaDocument, etc.)
-//   - opts: optional EditMessage parameters (reply markup, schedule, invert media)
+//   - opts: optional EditMessage parameters (caption, parse mode, entities,
+//     reply markup, schedule, caption above media)
 //
 // Returns the edited message on success.
 //
