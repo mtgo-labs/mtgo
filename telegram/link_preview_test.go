@@ -17,7 +17,8 @@ func TestResolveLinkPreview(t *testing.T) {
 		want     o
 	}{
 		{"no defaults", o{URL: "a", ShowAboveText: true}, nil, o{URL: "a", ShowAboveText: true}},
-		{"disabled call drops URL", o{IsDisabled: true, URL: "a"}, nil, o{IsDisabled: true}},
+		{"call URL beats call disable", o{IsDisabled: true, URL: "a"}, nil, o{URL: "a"}},
+		{"call URL beats call disable and default", o{IsDisabled: true, URL: "a"}, &o{IsDisabled: true, ShowAboveText: true}, o{URL: "a", ShowAboveText: true}},
 		{"disabled call beats defaults", o{IsDisabled: true}, &o{URL: "d", ShowAboveText: true}, o{IsDisabled: true}},
 		{"disabled default", o{}, &o{IsDisabled: true, URL: "d"}, o{IsDisabled: true}},
 		{"disabled default keeps call position", o{ShowAboveText: true}, &o{IsDisabled: true}, o{IsDisabled: true, ShowAboveText: true}},
@@ -68,6 +69,16 @@ func TestSendMessageLinkPreviewDefaults(t *testing.T) {
 		}
 		sentRequest[*tg.MessagesSendMediaRequest](t, inv)
 	})
+	t.Run("call URL beats call disable", func(t *testing.T) {
+		c, inv := newPreviewClient(t, nil)
+		if _, err := c.SendMessage(t.Context(), 10, "hi", &params.SendMessage{DisableWebPagePreview: true, LinkPreviewURL: "https://a.b"}); err != nil {
+			t.Fatal(err)
+		}
+		req := sentRequest[*tg.MessagesSendMediaRequest](t, inv)
+		if page, ok := req.Media.(*tg.InputMediaWebPage); !ok || page.URL != "https://a.b" {
+			t.Errorf("media = %#v, want the call's preview URL", req.Media)
+		}
+	})
 	t.Run("default URL keeps SendAs and caller options", func(t *testing.T) {
 		c, inv := newPreviewClient(t, &types.LinkPreviewOptions{URL: "https://a.b", PreferLargeMedia: true, ShowAboveText: true})
 		opt := &params.SendMessage{SendAs: &tg.InputPeerSelf{}}
@@ -114,6 +125,16 @@ func TestEditMessageTextLinkPreview(t *testing.T) {
 		}
 		if req := sentRequest[*tg.MessagesEditMessageRequest](t, inv); req.Media != nil || req.Flags.Has(14) {
 			t.Errorf("media = %#v", req.Media)
+		}
+	})
+	t.Run("call URL beats call disable", func(t *testing.T) {
+		c, inv := newPreviewClient(t, nil)
+		if _, err := c.EditMessageText(t.Context(), 10, 5, "hi", &params.EditMessage{DisableWebPagePreview: true, LinkPreviewURL: "https://a.b"}); err != nil {
+			t.Fatal(err)
+		}
+		req := sentRequest[*tg.MessagesEditMessageRequest](t, inv)
+		if page, ok := req.Media.(*tg.InputMediaWebPage); !ok || page.URL != "https://a.b" || req.Flags.Has(1) {
+			t.Errorf("media = %#v, flags=%032b; want the call's preview URL and no no_webpage", req.Media, req.Flags)
 		}
 	})
 	t.Run("call URL with default size", func(t *testing.T) {

@@ -329,7 +329,8 @@ type Config struct {
 	// preview URL shows it even when IsDisabled is set here. Text edits take
 	// every default except URL. PreferSmallMedia and PreferLargeMedia need a
 	// URL, from here or from the call.
-	// Inline query results do not use these defaults.
+	// Inline query results do not use these defaults. Ephemeral messages do
+	// not take IsDisabled: the request that sends them has no flag for it.
 	LinkPreviewOptions *types.LinkPreviewOptions
 	// Takeout enables a takeout session for exporting Telegram data. After the
 	// client connects and the account is authorized, the session is

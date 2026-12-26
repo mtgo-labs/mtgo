@@ -116,15 +116,18 @@ func entityLength(e tg.MessageEntityClass) int32 {
 }
 
 // resolveLinkPreview merges the link preview options of one call with the
-// client-wide defaults (Config.LinkPreviewOptions). Per-call options win: an
-// explicit URL shows its preview even when previews are disabled by default.
-// A disabled preview never carries a URL.
+// client-wide defaults (Config.LinkPreviewOptions). Per-call options win: a
+// call's own preview URL shows its preview even when previews are disabled,
+// by the same call or by default, as it did before defaults existed. A
+// disabled preview never carries a URL.
 func resolveLinkPreview(call types.LinkPreviewOptions, defaults *types.LinkPreviewOptions) types.LinkPreviewOptions {
+	if call.URL != "" {
+		call.IsDisabled = false
+	}
 	if defaults != nil && call.URL == "" && defaults.IsDisabled {
 		call.IsDisabled = true
 	}
 	if call.IsDisabled {
-		call.URL = ""
 		return call
 	}
 	if defaults == nil {
