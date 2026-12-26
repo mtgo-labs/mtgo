@@ -39,7 +39,9 @@ type Context struct {
 	PluginData map[string]any
 
 	// Message is populated when the update contains a new incoming message
-	// from a user or group. Nil for all other update types.
+	// from a user or group. Nil for all other update types, except in filters
+	// of edited, business and edited business message handlers, which also find
+	// their message here. See Filter.
 	Message *types.Message
 
 	// EditedMessage is populated when the update contains a message that was
