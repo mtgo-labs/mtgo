@@ -46,6 +46,12 @@ type ClientAwareChecker interface {
 // updates a handler responds to (e.g. only text messages, only messages from a
 // specific chat). Filters compose with And, Or, and Not.
 //
+// Filters of edited, business and edited business message handlers also find
+// the message in Context.Message, so one filter works for every kind of
+// message. The handler callback finds it only in the field of its own kind,
+// such as Context.EditedMessage. To tell the kinds apart in a filter, check
+// those fields instead of whether Context.Message is nil.
+//
 // Example:
 //
 //	IsText := func(ctx *telegram.Context) bool {
