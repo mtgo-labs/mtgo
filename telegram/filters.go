@@ -35,10 +35,10 @@ func Text(s string) Filter {
 }
 
 // Command returns a Filter that matches messages starting with one of the given
-// bot commands (e.g. "/start", "/help"). The leading "/" is prepended automatically.
-// Commands are matched case-sensitively. A command addressed to a username
-// ("/start@my_bot") matches only when the username belongs to this client;
-// until the client's own profile is loaded, every command matches.
+// bot commands (e.g. "start", "help"). A leading "/" is added automatically if
+// omitted. Commands are matched case-insensitively. A command addressed to a
+// username ("/start@my_bot") matches only when the username belongs to this
+// client; until the client's own profile is loaded, every command matches.
 //
 // Example:
 //
@@ -52,25 +52,44 @@ func Text(s string) Filter {
 func Command(commands ...string) Filter {
 	normalized := make(map[string]bool, len(commands))
 	for _, c := range commands {
-		normalized["/"+c] = true
+		cmd := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(c), "/"))
+		if cmd != "" {
+			normalized["/"+cmd] = true
+		}
 	}
 	return func(ctx *Context) bool {
-		if ctx.Message == nil || ctx.Message.Text == "" {
+		if ctx == nil || ctx.Message == nil || ctx.Message.Text == "" {
 			return false
 		}
-		command, mention := splitCommand(ctx.Message.Text)
-		return normalized[command] && addressedToClient(ctx.Client, mention)
+		command, mention, ok := parseCommandToken(ctx.Message.Text)
+		if !ok {
+			return false
+		}
+		return normalized[strings.ToLower(command)] && addressedToClient(ctx.Client, mention)
 	}
 }
 
-// splitCommand returns the first word of text, split at '@' into the command
-// and the username it is addressed to. The username is empty when absent.
-func splitCommand(text string) (command, mention string) {
+// parseCommandToken trims leading whitespace and splits the first word at '@'.
+func parseCommandToken(text string) (command, mention string, ok bool) {
+	text = strings.TrimLeftFunc(text, unicode.IsSpace)
+	if text == "" {
+		return "", "", false
+	}
+	return splitCommandWord(text)
+}
+
+// splitCommandWord returns the first whitespace-delimited word of text, split
+// at '@' into the command and the username it is addressed to.
+// Malformed mentions ("/start@" or "/start@a@b") return ok=false.
+func splitCommandWord(text string) (command, mention string, ok bool) {
 	if idx := strings.IndexFunc(text, unicode.IsSpace); idx >= 0 {
 		text = text[:idx]
 	}
-	command, mention, _ = strings.Cut(text, "@")
-	return command, mention
+	command, mention, hasMention := strings.Cut(text, "@")
+	if hasMention && (mention == "" || strings.ContainsRune(mention, '@')) {
+		return "", "", false
+	}
+	return command, mention, true
 }
 
 // addressedToClient reports whether a command carrying the given @username is
@@ -1156,16 +1175,20 @@ type CommandFilter struct {
 // Returns:
 //   - true if the message matches a configured command, false otherwise.
 func (cf *CommandFilter) Check(ctx *Context) bool {
-	if ctx.Message == nil || ctx.Message.Text == "" {
+	if ctx == nil || ctx.Message == nil || ctx.Message.Text == "" {
 		return false
 	}
-	text := ctx.Message.Text
-	if len(text) == 0 {
+	text := strings.TrimLeftFunc(ctx.Message.Text, unicode.IsSpace)
+	if text == "" {
 		return false
+	}
+	prefixes := cf.prefixes
+	if len(prefixes) == 0 {
+		prefixes = []string{"/"}
 	}
 	prefixOK := false
-	for _, p := range cf.prefixes {
-		if strings.HasPrefix(text, p) {
+	for _, p := range prefixes {
+		if p != "" && strings.HasPrefix(text, p) {
 			prefixOK = true
 			text = text[len(p):]
 			break
@@ -1174,12 +1197,12 @@ func (cf *CommandFilter) Check(ctx *Context) bool {
 	if !prefixOK {
 		return false
 	}
-	if !cf.caseSensitive {
-		text = strings.ToLower(text)
+	command, mention, ok := splitCommandWord(text)
+	if !ok || command == "" {
+		return false
 	}
-	command, mention := splitCommand(text)
 	for _, cmd := range cf.commands {
-		if command == cmd {
+		if (cf.caseSensitive && command == cmd) || (!cf.caseSensitive && strings.EqualFold(command, cmd)) {
 			return addressedToClient(ctx.Client, mention)
 		}
 	}
