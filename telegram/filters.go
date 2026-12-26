@@ -606,7 +606,7 @@ var Forum Filter = func(ctx *Context) bool {
 //
 // Example:
 //
-//	client.OnMessage(handleBusinessMsg, telegram.Business)
+//	client.OnBusinessMessage(handleBusinessMsg, telegram.Business)
 var Business Filter = func(ctx *Context) bool {
 	return ctx.BusinessMessage != nil || ctx.EditedBusinessMessage != nil
 }
