@@ -190,7 +190,7 @@ func TestCommand(t *testing.T) {
 		{"/help", true},
 		{"/start@mybot", true},
 		{"/start arg1 arg2", true},
-		{"/START", false}, // NOTE: Command matching is case-sensitive despite the doc comment
+		{"/START", false}, // case-sensitive
 		{"/unknown", false},
 		{"start", false}, // missing leading slash
 		{"", false},

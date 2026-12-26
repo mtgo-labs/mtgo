@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"context"
 	"reflect"
 )
 
@@ -106,6 +107,19 @@ func NewRawUpdateHandler(callback any, filters ...Filter) *RawUpdateHandler {
 // Check reports whether the incoming update matches the handler's type filter
 // (for typed handlers) and passes any configured filters.
 func (h *RawUpdateHandler) Check(update *Update) bool {
+	return h.check(nil, context.Background(), update)
+}
+
+// CheckWithClient is Check for ClientAwareChecker: the filters also receive
+// the client and the dispatch context.
+func (h *RawUpdateHandler) CheckWithClient(client *Client, ctx context.Context, update *Update) bool {
+	return h.check(client, ctx, update)
+}
+
+func (h *RawUpdateHandler) check(client *Client, dispatchCtx context.Context, update *Update) bool {
+	if update == nil {
+		return false
+	}
 	// Typed handler: verify raw update matches the expected type.
 	if h.updateType != nil {
 		if update.Raw == nil || reflect.TypeOf(update.Raw) != h.updateType {
@@ -115,8 +129,7 @@ func (h *RawUpdateHandler) Check(update *Update) bool {
 	if h.filters == nil {
 		return true
 	}
-	ctx := &Context{Update: update}
-	return h.filters(ctx)
+	return h.filters(&Context{Client: client, Ctx: dispatchCtx, Update: update})
 }
 
 // Handle invokes the callback. For typed handlers the matched update is passed

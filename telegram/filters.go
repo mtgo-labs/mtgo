@@ -3,6 +3,7 @@ package telegram
 import (
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/mtgo-labs/mtgo/telegram/types"
 )
@@ -35,7 +36,9 @@ func Text(s string) Filter {
 
 // Command returns a Filter that matches messages starting with one of the given
 // bot commands (e.g. "/start", "/help"). The leading "/" is prepended automatically.
-// Commands are matched case-insensitively and support @bot_username suffixes.
+// Commands are matched case-sensitively. A command addressed to a username
+// ("/start@my_bot") matches only when the username belongs to this client;
+// until the client's own profile is loaded, every command matches.
 //
 // Example:
 //
@@ -55,18 +58,51 @@ func Command(commands ...string) Filter {
 		if ctx.Message == nil || ctx.Message.Text == "" {
 			return false
 		}
-		text := ctx.Message.Text
-		if text[0] != '/' {
-			return false
-		}
-		if idx := strings.IndexByte(text, '@'); idx > 0 {
-			text = text[:idx]
-		}
-		if idx := strings.IndexByte(text, ' '); idx > 0 {
-			text = text[:idx]
-		}
-		return normalized[text]
+		command, mention := splitCommand(ctx.Message.Text)
+		return normalized[command] && addressedToClient(ctx.Client, mention)
 	}
+}
+
+// splitCommand returns the first word of text, split at '@' into the command
+// and the username it is addressed to. The username is empty when absent.
+func splitCommand(text string) (command, mention string) {
+	if idx := strings.IndexFunc(text, unicode.IsSpace); idx >= 0 {
+		text = text[:idx]
+	}
+	command, mention, _ = strings.Cut(text, "@")
+	return command, mention
+}
+
+// addressedToClient reports whether a command carrying the given @username is
+// meant for the client. Commands without a username are meant for every bot.
+//
+// It reads the cached user and never fetches it: a filter runs inside update
+// dispatch and must not block on the network. When that user is unknown, or
+// is still the partial one a restored session starts with, the command is
+// accepted rather than silently dropped. Client.Me or GetMe completes the
+// profile once called; until then, commands addressed to other bots match too.
+func addressedToClient(c *Client, mention string) bool {
+	if mention == "" || c == nil {
+		return true
+	}
+	me, complete := c.cachedMe()
+	if !complete {
+		return true
+	}
+	known := me.Username != ""
+	if strings.EqualFold(me.Username, mention) {
+		return true
+	}
+	for _, u := range me.Usernames {
+		if u == nil || !u.Active {
+			continue
+		}
+		known = true
+		if strings.EqualFold(u.Username, mention) {
+			return true
+		}
+	}
+	return me.IsBot && !known
 }
 
 // Regex returns a Filter that matches messages, callback queries, inline queries,
@@ -1091,7 +1127,7 @@ func Create(fn func(*Client, *Context) bool) Filter {
 
 // CommandFilter is a configurable command filter with custom prefixes and
 // case sensitivity. Unlike the Command function which always uses "/" as the
-// prefix and is case-insensitive, CommandFilter allows arbitrary prefixes
+// prefix and is case-sensitive, CommandFilter allows arbitrary prefixes
 // (e.g. "!", ".") and optional case-sensitive matching.
 //
 // Example:
@@ -1111,8 +1147,8 @@ type CommandFilter struct {
 }
 
 // Check evaluates whether the context's message matches any of the configured
-// commands. It strips the prefix, removes @bot suffixes, and compares the
-// resulting command string against the allowed list.
+// commands. It strips the prefix, compares the command against the allowed list,
+// and rejects commands addressed to the username of another bot.
 //
 // Parameters:
 //   - ctx: the update context to evaluate.
@@ -1141,15 +1177,10 @@ func (cf *CommandFilter) Check(ctx *Context) bool {
 	if !cf.caseSensitive {
 		text = strings.ToLower(text)
 	}
-	if idx := strings.IndexByte(text, '@'); idx > 0 {
-		text = text[:idx]
-	}
-	if idx := strings.IndexByte(text, ' '); idx > 0 {
-		text = text[:idx]
-	}
+	command, mention := splitCommand(text)
 	for _, cmd := range cf.commands {
-		if text == cmd {
-			return true
+		if command == cmd {
+			return addressedToClient(ctx.Client, mention)
 		}
 	}
 	return false

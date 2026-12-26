@@ -1,5 +1,7 @@
 package telegram
 
+import "context"
+
 // Handler is the interface for processing incoming Telegram updates. Implementations
 // define both a predicate (Check) to decide whether an update is relevant, and an
 // action (Handle) to execute when it is. Register handlers with
@@ -27,6 +29,17 @@ type Handler interface {
 	// Set Context.StopPropagation to true to short-circuit the dispatch loop and prevent
 	// lower-priority handlers from running.
 	Handle(ctx *Context)
+}
+
+// ClientAwareChecker is implemented by handlers whose filters can use the
+// Client that received the update. HandlerDispatcher.Dispatch calls
+// CheckWithClient instead of Check for such handlers. ctx is the context the
+// dispatcher created for the update; it carries Config.HandlerTimeout as a
+// deadline when one is set. The built-in handlers implement it. A Handler that
+// wraps another should forward it, or the wrapped filters see no client.
+type ClientAwareChecker interface {
+	Handler
+	CheckWithClient(client *Client, ctx context.Context, update *Update) bool
 }
 
 // Filter is a predicate over a dispatch Context. Use filters to narrow which
