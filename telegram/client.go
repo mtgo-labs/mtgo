@@ -638,6 +638,12 @@ func (c *Config) mergeConfig(src *Config) {
 	if src.HealthPongTimeout != 0 {
 		c.HealthPongTimeout = src.HealthPongTimeout
 	}
+	if src.UpdateSilenceTimeout != 0 {
+		c.UpdateSilenceTimeout = src.UpdateSilenceTimeout
+	}
+	if src.PeerIndexTTL != 0 {
+		c.PeerIndexTTL = src.PeerIndexTTL
+	}
 	c.Log = src.Log
 	if src.AlwaysObfuscate {
 		c.AlwaysObfuscate = true
