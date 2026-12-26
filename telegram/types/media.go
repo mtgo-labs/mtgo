@@ -105,8 +105,6 @@ func (m *Document) MediaType() MessageMediaType {
 		return MessageMediaTypeAudio
 	case "video/mp4", "video/webm":
 		return MessageMediaTypeVideo
-	case "image/webp":
-		return MessageMediaTypeSticker
 	}
 	return MessageMediaTypeDocument
 }
