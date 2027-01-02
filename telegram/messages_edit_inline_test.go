@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"bytes"
 	"context"
 	"sync"
 	"testing"
@@ -163,5 +164,54 @@ func TestInlineMessageDCExtraction(t *testing.T) {
 	dc, ok = inlineMessageDC(&tg.InputBotInlineMessageID64{DCID: 3, OwnerID: 1, ID: 1, AccessHash: 2})
 	if !ok || dc != 3 {
 		t.Fatalf("inlineMessageDC(InputBotInlineMessageID64) = (%d, %v), want (3, true)", dc, ok)
+	}
+}
+
+func TestEditInlineReplyMarkupEncoding(t *testing.T) {
+	ids := map[string]tg.InputBotInlineMessageIDClass{
+		"home32":    &tg.InputBotInlineMessageID{DCID: 2, ID: 7, AccessHash: 99},
+		"home64":    &tg.InputBotInlineMessageID64{DCID: 2, OwnerID: 7, ID: 7, AccessHash: 99},
+		"foreign32": &tg.InputBotInlineMessageID{DCID: 4, ID: 7, AccessHash: 99},
+		"foreign64": &tg.InputBotInlineMessageID64{DCID: 4, OwnerID: 7, ID: 7, AccessHash: 99},
+	}
+	markups := map[string]tg.ReplyMarkupClass{
+		"remove": nil,
+		"replace": &tg.ReplyInlineMarkup{Rows: []*tg.KeyboardInlineButtonRow{{
+			Buttons: []*tg.KeyboardInlineButton{{Text: "Open", Type: &tg.InlineButtonTypeURL{URL: "https://telegram.org"}}},
+		}}},
+	}
+	for idName, inlineID := range ids {
+		for action, markup := range markups {
+			t.Run(idName+"/"+action, func(t *testing.T) {
+				client, mainInvoker := newClientWithMock(t)
+				mainInvoker.setResult(tg.MessagesEditInlineBotMessageTypeID, &tg.BoolTrue{})
+				setDCPoolClientConnected(t, client, 2)
+				lastCall := mainInvoker.lastCall
+				if dc, _ := inlineMessageDC(inlineID); dc == 4 {
+					client.testInvoker = nil
+					foreignInvoker := &capturingDCInvoker{}
+					seedDCSession(t, client, 4, foreignInvoker)
+					lastCall = foreignInvoker.lastCall
+				}
+				ok, err := client.EditInlineReplyMarkup(context.Background(), inlineID, markup)
+				if err != nil || !ok {
+					t.Fatalf("EditInlineReplyMarkup() = (%v, %v)", ok, err)
+				}
+				req, ok := lastCall().(*tg.MessagesEditInlineBotMessageRequest)
+				if !ok {
+					t.Fatalf("inline edit call type = %T", lastCall())
+				}
+				var encoded bytes.Buffer
+				if err := req.Encode(&encoded); err != nil {
+					t.Fatalf("encode inline markup edit: %v", err)
+				}
+				if req.Flags.Has(2) != (markup != nil) || req.ReplyMarkup != markup {
+					t.Fatalf("markup flag/field mismatch: flags=%032b markup=%T", req.Flags, req.ReplyMarkup)
+				}
+				if req.ID != inlineID || req.Flags.Has(11) || req.Flags.Has(14) {
+					t.Fatal("markup edit changed the target, caption, or media")
+				}
+			})
+		}
 	}
 }

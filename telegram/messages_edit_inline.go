@@ -192,6 +192,7 @@ func (c *MessageMethods) EditInlineMedia(ctx context.Context, inlineMessageID tg
 }
 
 // EditInlineReplyMarkup replaces the inline keyboard of an inline message.
+// Passing nil removes the existing keyboard.
 //
 // Example:
 //
@@ -201,7 +202,9 @@ func (c *MessageMethods) EditInlineReplyMarkup(ctx context.Context, inlineMessag
 	c.Log.Debugf("EditInlineReplyMarkup")
 
 	var flags tg.Fields
-	flags.Set(2)
+	if replyMarkup != nil {
+		flags.Set(2)
+	}
 
 	req := &tg.MessagesEditInlineBotMessageRequest{
 		Flags:       flags,
